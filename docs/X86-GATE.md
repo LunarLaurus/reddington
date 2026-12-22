@@ -7,7 +7,7 @@ local checker an agent runs and the check the trusted node repeats are this same
 ## Usage
 
 ```
-reddington-x86gate --target WIDGET.EXE --function ww_0043c8a4 \
+reddington-x86gate --target TARGET.EXE --function fn_0043c8a4 \
                    --functions .reddington/functions.toml \
                    --compiler-dir <dir> [--runner native|wine] [--obj-format omf|coff] \
                    [--max-masked N] [--symbols symbols.toml] [--symbols-from-names] \
@@ -118,6 +118,41 @@ never from source text, and at most 256 bytes (a larger extent is `DIFFERENT`, n
 - Two references that put the same data segment at different addresses are `DIFFERENT`.
 - The `SAME` line gains `N data-table bytes checked` (literal bytes and resolved pointers compared).
 
+## Inline functions the object defines
+
+A Borland object holds, besides the module's own code, one communal segment for each inline function and record the compiler
+wrote for the file: a constructor or destructor written inline, a virtual table, a type descriptor (`@$xt$3Tab`). The linker keeps
+one copy. A call or pointer to such a symbol that resolves to the right address used to pass whatever the symbol's own bytes were,
+so a source could name a class differently from the original (the name sits in the type descriptor) and still pass.
+
+When a fixup resolves to the expected address and the object itself defines that symbol, the gate also compares the symbol's
+bytes with the target at that address. This applies to a fixup in the function's own code and to a pointer inside a data table
+it checks (a Borland exception table points to its type descriptors):
+
+- Literal bytes must be equal. The first difference is `DIFFERENT`, and the line names the address, the symbol and the byte
+  offset (`the code it uses at 0x00401100 (@$xt$3Tab) differs from the target at byte 12`), never the target's bytes.
+- A fixup inside it is resolved through the symbol map and must hold the expected value. One the gate cannot resolve counts as
+  masked, so `--max-masked 0` fails until the symbol map supplies it, and the masked-bytes line names the first such symbol and
+  the inline function that uses it.
+- The inline symbols it names are followed, each once, however deep the chain goes. More than 8192 bytes of inline code for one
+  function is `DIFFERENT` (refused, not cut short).
+- A symbol the object does not define (a function in another module) is still checked by its address only, and so is one
+  reached only through a reference the gate masks (a table in the BSS, a pointer it cannot place).
+- The `SAME` line gains `N inline functions the compiler wrote (M bytes) equal the target`.
+
+## Include directories, whole-file modules and code behind a function
+
+- `--include-dir DIR` (repeatable) adds a header directory to the compile, before the compiler's own. It must be a relative path
+  inside the tree, an existing directory, with no whitespace, wildcards, quotes, `;` or `:`.
+- A source that holds several functions (one header line `// 0x0044081d MATCH ...` per function, in address order) is a
+  whole-file module. When a list entry has no `symbol` and its name is not in the object, the gate takes the object's function at
+  the same position as the entry's header line, and only when the object defines exactly as many functions as the source has
+  headers; otherwise it is refused and says both counts.
+- `behind=N` on a function's header line (1 to 4096) says the compiler's symbol holds N bytes of the file's own unnamed code after
+  the function (the static init and exit code it writes for global objects). The compiled extent must then be size + N, and all
+  of it is compared with the target; the `SAME` line says `N bytes behind the function ... equal the target`. Without it, a longer
+  symbol is a size difference, as before.
+
 ## Member functions
 
 The function list names every function `fn_XXXXXXXX`, and a source names its function that way. A destructor or a constructor cannot:
@@ -131,7 +166,7 @@ symbol that is not found is still not found. `tools/symbols_list.py` in a projec
 ## Names that carry an address
 
 With `--symbols-from-names`, a fixup target whose name contains `fn_` or `g_` followed by exactly eight hex digits is
-resolved to that address, as if the symbol map listed it. A Widget Workshop source names every extern after the address it
+resolved to that address, as if the symbol map listed it. A project can name every extern after the address it
 claims (`fn_0043f799`, `g_00494af4`), so the gate checks that claim against the original bytes. Borland decorates the
 names, and the compiler's own spellings are matched: `@fn_0043f799$qv` for a function, `_g_00494af4` for a global,
 `@S@fn_00433706$qv` for a member. A name part counts only when it stands alone: `xfn_0043f799`, `fn_0043f79` (seven

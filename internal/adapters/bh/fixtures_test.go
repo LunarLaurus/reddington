@@ -35,13 +35,12 @@ func TestExampleConfigRecordsRealBodyHarvestFacts(t *testing.T) {
 			t.Errorf("example config is missing %q", want)
 		}
 	}
-	// The ROM hash is now known (verified against the local dump and recorded in
-	// C:/Users/example/Documents/example-project/pins.toml); the test above
-	// locks that fact in. The file itself is still never bundled.
+	// The ROM hash is known (verified against a local dump); the test above locks
+	// that fact in. The file itself is never bundled.
 }
 
 func TestDocsListEveryVendoredToolchainFile(t *testing.T) {
-	doc := readFixture(t, "../../../docs/bodymarvest.md")
+	doc := readFixture(t, "../../../docs/N64-IDO53.md")
 	// Exact contents of tools/ido5.3_recomp on master (GitHub contents API).
 	vendored := []string{
 		"acpp", "as0", "as1", "cc", "cfe", "copt", "err.english.cc",
@@ -49,7 +48,7 @@ func TestDocsListEveryVendoredToolchainFile(t *testing.T) {
 	}
 	for _, name := range vendored {
 		if !strings.Contains(doc, name) {
-			t.Errorf("bodymarvest.md does not document vendored file %q", name)
+			t.Errorf("N64-IDO53.md does not document vendored file %q", name)
 		}
 	}
 	for _, fact := range []string{
@@ -57,7 +56,7 @@ func TestDocsListEveryVendoredToolchainFile(t *testing.T) {
 		"rnc_propack_source", "venv", "assets.json", "baserom.us.z64",
 	} {
 		if !strings.Contains(doc, fact) {
-			t.Errorf("bodymarvest.md does not mention %q", fact)
+			t.Errorf("N64-IDO53.md does not mention %q", fact)
 		}
 	}
 }

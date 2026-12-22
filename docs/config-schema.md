@@ -14,8 +14,8 @@ which prints `project_id` and `config_hash`, and exits `0` on success, `1` on a
 parse/validation failure, or `2` on a wrong number of arguments.
 
 > **Placeholder warning.** The example in
-> `internal/config/testdata/body-harvest.toml` uses the real Body Harvest
-> repository URL and `tools/ido5.3_recomp` compiler directory, but every hex
+> `internal/config/testdata/body-harvest.toml` (an N64 project built with IDO 5.3)
+> uses a real public repository URL and its `tools/ido5.3_recomp` compiler directory, but every hex
 > digest and the public key are **synthetic placeholders clearly marked in the
 > file**. They are shaped so the example validates; they are not real upstream
 > pins and must be replaced with computed values before use.
@@ -121,8 +121,8 @@ generator.
   stale automatically.
 - `repoSlug(repo)` lowercases the URL host and path and collapses every run of
   non-alphanumeric characters to a single `-`, trimming leading/trailing `-`.
-  For the Body Harvest repository it is
-  `github-com-jaytheham-body-harvest-decompilation`.
+  For `https://github.com/example/some-decomp` it is
+  `github-com-example-some-decomp`.
 - `ProjectID(c)` is `repoSlug(repo) + "-" + first12(ConfigHash)` and is stable
   across runs. A hyphen (not a colon) keeps the derived id compatible with the
   server registry pattern and with Windows paths. It validates the config first

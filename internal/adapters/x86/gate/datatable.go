@@ -22,10 +22,13 @@ const (
 type dataTables struct {
 	base map[int]uint32
 	seen map[int][]bool
+	// inline is the walk through the inline code the object defines, shared with the function's own fixups so that a
+	// symbol reached both ways is compared and counted once.
+	inline *communalState
 }
 
 func newDataTables() *dataTables {
-	return &dataTables{base: map[int]uint32{}, seen: map[int][]bool{}}
+	return &dataTables{base: map[int]uint32{}, seen: map[int][]bool{}, inline: newCommunalState()}
 }
 
 // dataTableState accumulates what one walk found.
@@ -136,6 +139,10 @@ func walkDataTable(obj *object.Object, segIdx int, offset, address, site uint32,
 					where, at, fx.Symbol, want, found)
 			}
 			st.dataBytes += 4
+			// A type descriptor or other record the object defines itself: its bytes are compared too, not only its address.
+			if bad := verifyInline(obj, fx.Symbol, target, img, syms, dt.inline); bad != "" {
+				return bad
+			}
 		case fx.TargetSegment-1 == segIdx:
 			want := base + stored
 			if found != want {

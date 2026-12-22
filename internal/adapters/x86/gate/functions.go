@@ -37,6 +37,14 @@ type Function struct {
 
 	// Address is AddressText parsed; LoadFunctions fills it.
 	Address uint32 `toml:"-"`
+	// Ordinal is the 1-based position of this function's header among the function headers of its source file, and Total is
+	// how many headers the file has; Check fills both. They let a class member in a whole-file module, which has no declared
+	// symbol, be taken as the object's function at the same position. Both are 0 when the position is not known.
+	Ordinal, Total int `toml:"-"`
+	// Behind is the behind=N the function's own header line declares: bytes of the file's unnamed code (its static init and exit
+	// functions) that the compiler's symbol holds after the function. The compared extent is Size + Behind, all of it checked
+	// against the target. 0 when the header declares none; Check fills it.
+	Behind int `toml:"-"`
 }
 
 type functionFile struct {

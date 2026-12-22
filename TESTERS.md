@@ -5,31 +5,37 @@ list of releases. The day-to-day history lives elsewhere and is not part of this
 
 ## What to try first: the x86 gate
 
-`reddington-x86gate` checks whether a source file, compiled with the pinned Borland compiler, produces the same bytes as one
-function of a Win32 executable. It is what decides a match for the Widget Workshop decompilation, and the thing most worth running
-on your own machine.
+`reddington-x86gate` checks whether a source file, compiled with the project's pinned compiler (Borland C++ 4.5x today; MSVC is
+not supported yet), produces the same bytes as one function of a Win32 executable. It is what decides a match for an x86
+project, and the thing most worth running on your own machine.
 
 ```sh
 go build -o reddington-x86gate ./cmd/reddington-x86gate
 
 # one function
-./reddington-x86gate --target WIDGET.EXE --functions list.toml --function ww_0043c8a4 \
-    --compiler-dir /path/to/your/BC45 --symbols symbols.toml --symbols-from-names --flags-from-header
+./reddington-x86gate --target TARGET.EXE --functions list.toml --function fn_0043c8a4 \
+    --compiler-dir /path/to/your/BC45 --include-dir include --symbols symbols.toml --symbols-from-names --flags-from-header
 
 # a whole list
-./reddington-x86gate regress --target WIDGET.EXE --functions list.toml --compiler-dir /path/to/your/BC45 \
-    --symbols symbols.toml --symbols-from-names --flags-from-header --max-masked 0
+./reddington-x86gate regress --target TARGET.EXE --functions list.toml --compiler-dir /path/to/your/BC45 \
+    --include-dir include --symbols symbols.toml --symbols-from-names --flags-from-header --max-masked 0
 ```
 
 You supply the executable and the compiler yourself: neither is in this repository and neither is licensed by it. The gate pins the
 function list and the symbol map by SHA-256 (`--functions-sha256`, `--symbols-sha256`); checking that your executable is the right
-build is up to you (the Widget Workshop project publishes the hash it uses). `docs/X86-GATE.md` has every flag, every exit code and
+build is up to you (a project publishes the hash it uses). `docs/X86-GATE.md` has every flag, every exit code and
 what each check does.
 
-**Known limits, so they do not cost you an afternoon.** The gate does not yet pass an include path, so a source that includes the
-project's own `include/` headers (the whole-file gadget modules, for example) fails with COMPILE-FAILED; it also expects each list
-entry to carry a `symbol`, which a class member in a multi-function file does not. Both are next on the list. Switch sets other than
-the allow-listed ones are refused (exit 2), on purpose.
+**What changed in this release.** `--include-dir` passes a project's header directory to the compiler; a source that holds
+several functions is matched by the position of each function's header line; `behind=N` on a header covers the static
+init and exit code the compiler writes after a function; and the inline code and type descriptors the compiler writes for a file
+are compared byte for byte, so a source that names a class differently from the original no longer passes. The client takes
+`--target` for your copy of the target, ROM or executable.
+
+**Known limits, so they do not cost you an afternoon.** A reference to a static or a symbol the project's symbol map does not
+hold is masked, so `--max-masked 0` fails until the map supplies it; when the reference sits in inline code, the line names the
+first missing symbol. Switch sets
+other than the allow-listed ones are refused (exit 2), on purpose. MSVC objects are read but not supported: see `docs/X86.md`.
 
 When a function does not match, the one-line answer ends with a distance:
 

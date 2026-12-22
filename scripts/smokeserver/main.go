@@ -1,7 +1,7 @@
 // Command smokeserver is the credential-free fixture server used by the
 // binary-level smoke test in docs/smoke-test.md. It generates a stand-in ROM
 // and a tiny asset, serves a signed manifest and the asset over loopback HTTP,
-// then executes the REAL reddington binary with --once --rom and checks what it
+// then executes the REAL reddington binary with --once --target and checks what it
 // did. No real ROM, token, tunnel or external network is involved, and every
 // fixture hash is computed from bytes generated here - never invented.
 package main
@@ -32,7 +32,7 @@ import (
 )
 
 // Measured once with internal/verify.HashDir at this public-repo commit;
-// see docs/bodymarvest.md. It only makes the temporary config strict-valid.
+// see docs/N64-IDO53.md. It only makes the temporary config strict-valid.
 const (
 	measuredCompilerDirSHA256 = "dd80453f18d1aaf87ccd2be74e0aa4887474b146fb35e89c0140ded63d02866c"
 	pinnedPublicCommit        = "a1f8ceaca117b1e23c7a345d1d1be3846d859c3c"
@@ -241,7 +241,7 @@ salt = "%s"
 		"--config", localPath,
 		"--repo", configPath,
 		"--server", serverURL,
-		"--once", "--rom", romPath,
+		"--once", "--target", romPath,
 	}
 	userData := filepath.Join(workDir, "user-data")
 	if err := os.MkdirAll(userData, 0o750); err != nil {
@@ -269,7 +269,7 @@ salt = "%s"
 	out := stdout.String()
 	for _, want := range []string{
 		"asset smoke-asset.bin: ready (" + strconv.Itoa(len(assetBytes)) + " bytes)",
-		"ROM baserom.us.z64: verified locally (" + strconv.Itoa(len(romBytes)) + " bytes, sha256 " + romHash + ")",
+		"target baserom.us.z64: verified locally (" + strconv.Itoa(len(romBytes)) + " bytes, sha256 " + romHash + ")",
 		"one-shot setup complete; status page not started",
 	} {
 		if !strings.Contains(out, want) {

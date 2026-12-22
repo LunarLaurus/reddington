@@ -22,7 +22,7 @@ candidates for a registered Reddington project.
    needed, the operator configures it in the OS keychain for the trusted
    launcher; the agent does not touch it.
 6. A queued candidate is only a proposal. Say so explicitly. Do not claim a
-   match, a PR or credit — the trusted node re-verifies with the real build
+   match, a PR or credit - the trusted node re-verifies with the real build
    before anything is accepted.
 
 ## Reporting

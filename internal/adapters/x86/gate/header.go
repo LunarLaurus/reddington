@@ -7,6 +7,65 @@ import (
 	"strings"
 )
 
+// headerLine is a function header comment: "// 0x0044081d MATCH ..." or OPEN, at the start of its line.
+var headerLine = regexp.MustCompile(`^//\s*0x([0-9a-fA-F]{8})\s+(MATCH|OPEN)\b`)
+
+// HeaderOrdinal finds where the function at address stands among all the function header lines of a source file: its 1-based
+// position, the number of such lines, and whether the address has one. Only a line that starts with the header comment counts,
+// so a trailing comment or a string literal that looks like one is not read. A whole-file module holds one header per function,
+// in address order, which is the order the compiler writes its functions.
+func HeaderOrdinal(source []byte, address uint32) (index, total int, found bool) {
+	for _, line := range strings.Split(string(source), "\n") {
+		m := headerLine.FindStringSubmatch(strings.TrimSpace(line))
+		if m == nil {
+			continue
+		}
+		total++
+		if v, err := strconv.ParseUint(m[1], 16, 32); err == nil && uint32(v) == address && !found {
+			index, found = total, true
+		}
+	}
+	return index, total, found
+}
+
+// maxBehind bounds how much code a header may say lies behind its function inside the compiler's symbol.
+const maxBehind = 4096
+
+// HeaderBehind reads the behind=N token on the header line of the function at address: the number of bytes of the file's own
+// unnamed code (the static init and exit functions the compiler writes for global objects) that the compiler's symbol holds
+// after the function, so the compiled extent is size + N. The author states it and the gate checks it, byte for byte, against
+// the target: nothing is inferred. It is not found when the address has no header or the line has no such token, and it is an
+// error when the token is not one plain decimal number from 1 to 4096 or appears twice.
+func HeaderBehind(source []byte, address uint32) (n int, found bool, err error) {
+	for _, line := range strings.Split(string(source), "\n") {
+		line = strings.TrimSpace(line)
+		m := headerLine.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		if v, perr := strconv.ParseUint(m[1], 16, 32); perr != nil || uint32(v) != address {
+			continue
+		}
+		for _, field := range strings.Fields(line) {
+			value, isToken := strings.CutPrefix(field, "behind=")
+			if !isToken {
+				continue
+			}
+			if found {
+				return 0, false, fmt.Errorf("the header of 0x%08x has behind= twice", address)
+			}
+			count, cerr := strconv.Atoi(value)
+			if cerr != nil || value == "" || strings.TrimLeft(value, "0123456789") != "" || count < 1 || count > maxBehind {
+				return 0, false, fmt.Errorf("the header of 0x%08x has behind=%s: it must be a plain number from 1 to %d",
+					address, value, maxBehind)
+			}
+			n, found = count, true
+		}
+		return n, found, nil
+	}
+	return 0, false, nil
+}
+
 // headerFlagsToken finds a flags= token that starts a word, so "myflags=" is not one.
 var headerFlagsToken = regexp.MustCompile(`(?:^|[^A-Za-z0-9_])flags=`)
 

@@ -36,6 +36,10 @@ type Config struct {
 	Runner string
 	// ObjFormat is "omf" (Borland, the default) or "coff" (MSVC).
 	ObjFormat string
+	// IncludeDirs are the project's own include directories, relative to the scratch tree, searched before the compiler's.
+	// They come from the operator or the pinned command, never from the patch, and every one must be a plain directory
+	// that resolves inside the tree, which ScanTree scans, headers included.
+	IncludeDirs []string
 	// MaxMasked is how many unresolved fixup-covered bytes a Same verdict may contain.
 	MaxMasked int
 	// Symbols maps a symbol name to its address in the target. A fixup whose symbol is here is resolved: the value the
@@ -116,6 +120,9 @@ func Check(ctx context.Context, cfg Config, run Runner) (Verdict, error) {
 	if err != nil {
 		return Verdict{}, err
 	}
+	if cfg.Function, err = withHeader(cfg.Function); err != nil {
+		return Verdict{}, &RefusedError{Token: "a source header the gate cannot accept: " + err.Error()}
+	}
 	return compare(obj, cfg.Function, img, targetBytes, cfg.MaxMasked, cfg.resolver())
 }
 
@@ -178,13 +185,16 @@ func Compile(ctx context.Context, cfg Config, run Runner) (*object.Object, error
 		return nil, err
 	}
 
+	if err := checkIncludeDirs(cfg.IncludeDirs); err != nil {
+		return nil, err
+	}
 	dir, err := os.MkdirTemp("", "x86gate-")
 	if err != nil {
 		return nil, fmt.Errorf("make scratch directory: %w", err)
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 	objPath := filepath.Join(dir, "out.obj")
-	name, args, err := buildCommand(fam, cfg.Runner, cfg.CompilerDir, objPath, fn.Source, flags)
+	name, args, err := buildCommand(fam, cfg.Runner, cfg.CompilerDir, objPath, fn.Source, flags, cfg.IncludeDirs)
 	if err != nil {
 		return nil, err
 	}
@@ -206,6 +216,28 @@ func Compile(ctx context.Context, cfg Config, run Runner) (*object.Object, error
 // addressSpelledSymbol is a list entry's symbol that names the function by its address, as every generated list does.
 var addressSpelledSymbol = regexp.MustCompile(`^fn_[0-9a-fA-F]{8}$`)
 
+// withHeader records what fn's own header line says: where it stands among the headers of its source file, and how many bytes
+// of the file's unnamed code the compiler's symbol holds behind it. Compile has already checked that the source lies inside
+// the scratch tree, so reading it again here reads the same file. A source that cannot be read, or has no header for the
+// address, leaves both unknown; a behind= that is not a plain number is an error.
+func withHeader(fn Function) (Function, error) {
+	src, err := os.ReadFile(fn.Source) //nolint:gosec // G304: the source path was checked to lie inside the scratch tree
+	if err != nil {
+		return fn, nil
+	}
+	if index, total, found := HeaderOrdinal(src, fn.Address); found {
+		fn.Ordinal, fn.Total = index, total
+	}
+	behind, found, err := HeaderBehind(src, fn.Address)
+	if err != nil {
+		return fn, err
+	}
+	if found {
+		fn.Behind = behind
+	}
+	return fn, nil
+}
+
 // Select finds the function fn describes in the object: its Symbol, else its Name, else the object's only function. A symbol spelled
 // fn_XXXXXXXX that is not in the object also gives the object's only function (see addressSpelledSymbol).
 func Select(obj *object.Object, fn Function) (object.Function, error) {
@@ -221,6 +253,21 @@ func Select(obj *object.Object, fn Function) (object.Function, error) {
 		if all, lerr := obj.Functions(); lerr == nil && len(all) == 1 {
 			return all[0], nil
 		}
+	}
+	if errors.Is(err, object.ErrNotFound) && fn.Symbol == "" && fn.Ordinal > 0 && fn.Total > 1 {
+		// A class member in a whole-file module has no declared symbol, and the compiler's own name for it is not one the list
+		// can know. The file holds one header per function in address order, which is the order the compiler writes its
+		// functions, so the function at the header's position is the one. Only when the counts agree: a file whose headers and
+		// object disagree is never guessed at.
+		all, lerr := obj.Functions()
+		switch {
+		case lerr != nil:
+			return f, err
+		case len(all) != fn.Total:
+			return f, fmt.Errorf("the source has %d function headers but the object defines %d functions, so the function at "+
+				"position %d cannot be picked by position", fn.Total, len(all), fn.Ordinal)
+		}
+		return all[fn.Ordinal-1], nil
 	}
 	return f, err
 }
@@ -341,14 +388,28 @@ func compare(obj *object.Object, fn Function, img imageReader, target []byte, ma
 		}
 		return Verdict{}, &CompileError{Err: err}
 	}
+	// A header may declare that the compiler's symbol holds the file's own unnamed code after the function. The whole extent is
+	// then compared, so those bytes are verified against the target and not trusted.
+	declared := fn.Size + fn.Behind
+	if fn.Behind > 0 && len(f.Bytes) == declared {
+		extended, rerr := img.ReadAt(fn.Address, declared)
+		if rerr != nil {
+			return Verdict{}, fmt.Errorf("read the target bytes behind the function: %w", rerr)
+		}
+		fn.Size, target = declared, extended
+	}
 	measured := Measure(f.Bytes, f.Mask, target, img.Contains)
 	miss := func(v Verdict) (Verdict, error) {
 		v.Distance = &measured
 		return v, nil
 	}
 	if len(f.Bytes) != fn.Size {
-		return miss(Verdict{Reason: fmt.Sprintf("size differs: the object's function %q is %d bytes, declared %d",
-			f.Name, len(f.Bytes), fn.Size)})
+		note := ""
+		if fn.Behind > 0 {
+			note = fmt.Sprintf(" (the header declares %d bytes behind the function)", fn.Behind)
+		}
+		return miss(Verdict{Reason: fmt.Sprintf("size differs: the object's function %q is %d bytes, declared %d%s",
+			f.Name, len(f.Bytes), declared, note)})
 	}
 	if fn.Gap > fn.Size && !endsInRet(f.Bytes) && !endsInRetBeforeOwnData(obj, f) {
 		// A declared size short of the gap must be the function's real end: a candidate that equals only the first bytes of
@@ -363,6 +424,7 @@ func compare(obj *object.Object, fn Function, img imageReader, target []byte, ma
 	faultAt := -1
 	selfSegment, dataBytes, tableMasked := 0, 0, 0
 	tables := newDataTables()
+	inline := tables.inline
 	for _, fx := range f.Fixups {
 		addr, known := syms.resolve(fx.Symbol)
 		if fx.Symbol == "" || !known || fx.Width != 4 {
@@ -403,8 +465,17 @@ func compare(obj *object.Object, fn Function, img imageReader, target []byte, ma
 				fn.Address+fx.Offset, fx.Symbol, wantAddr, foundAddr)
 		} else if found == expected {
 			resolved++
+			// The call went to the right address. When the object itself defines that function (an inline constructor or
+			// destructor the compiler wrote), its own bytes are compared with the target's too: they hold, among other things,
+			// the class name the compiler writes into a destructor, which an address check cannot see.
+			if fixupFault == "" {
+				if detail := verifyInline(obj, fx.Symbol, addr, img, syms, inline); detail != "" {
+					faultAt, fixupFault = at, detail
+				}
+			}
 		}
 	}
+	tableMasked += inline.masked
 	masked := tableMasked
 	for i, b := range f.Bytes {
 		if resolvedByte[i] {
@@ -425,7 +496,7 @@ func compare(obj *object.Object, fn Function, img imageReader, target []byte, ma
 	}
 	if masked > maxMasked {
 		return miss(Verdict{Resolved: resolved, SelfSegment: selfSegment, DataBytes: dataBytes, Masked: masked,
-			Reason: fmt.Sprintf("%d masked bytes exceed the limit of %d", masked, maxMasked)})
+			Reason: fmt.Sprintf("%d masked bytes exceed the limit of %d", masked, maxMasked) + inline.unresolvedNote()})
 	}
 	reason := fmt.Sprintf("%d bytes at 0x%08x (resolved %d, masked %d)", fn.Size, fn.Address, resolved, masked)
 	if selfSegment > 0 {
@@ -433,6 +504,10 @@ func compare(obj *object.Object, fn Function, img imageReader, target []byte, ma
 	}
 	if dataBytes > 0 {
 		reason += fmt.Sprintf("; %d data-table bytes checked", dataBytes)
+	}
+	reason += inline.summary()
+	if fn.Behind > 0 {
+		reason += fmt.Sprintf("; %d bytes behind the function, the file's own unnamed code, equal the target", fn.Behind)
 	}
 	if fn.Gap > fn.Size {
 		reason += fmt.Sprintf("; bytes %d..%d follow the function (not verified)", fn.Size, fn.Gap)

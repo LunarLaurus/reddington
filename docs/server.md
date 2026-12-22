@@ -35,9 +35,9 @@ the file does not exist. `SIGINT`/`SIGTERM` trigger a graceful shutdown.
   "lease_ttl_seconds": 300,
   "projects": [
     {
-      "project_id": "body-harvest",
+      "project_id": "some-decomp",
       "config_hash": "<64 hex chars: sha256 of canonical .reddington/config.toml>",
-      "repo": "https://github.com/jaytheham/body-harvest-decompilation",
+      "repo": "https://github.com/example/some-decomp",
       "base_commit": "<40 or 64 hex chars>",
       "public_key": "<base64 32-byte Ed25519 public key>"
     }
@@ -135,7 +135,7 @@ trusting the manifest.
 
 ```json
 {
-  "project": "body-harvest",
+  "project": "some-decomp",
   "hash": "<64 hex>",
   "generator": "permute",
   "contributor_id": "alice",

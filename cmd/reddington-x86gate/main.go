@@ -45,10 +45,25 @@ type common struct {
 	symbolsFile, functionsSHA, symbolsSHA                 *string
 	maxMasked                                             *int
 	strictPaths, fromNames, fromHeader                    *bool
+	includeDirs                                           *stringList
+}
+
+// stringList is a flag that can be given more than once and keeps its values in order.
+type stringList []string
+
+func (l *stringList) String() string { return strings.Join(*l, ",") }
+
+// Set appends one value.
+func (l *stringList) Set(v string) error {
+	*l = append(*l, v)
+	return nil
 }
 
 func addCommon(fs *flag.FlagSet) *common {
+	includes := &stringList{}
+	fs.Var(includes, "include-dir", "a project include directory, relative to the working tree and inside it; repeat for several")
 	return &common{
+		includeDirs:  includes,
 		target:       fs.String("target", "", "path of the target PE executable"),
 		functions:    fs.String("functions", ".reddington/functions.toml", "path of the function list"),
 		compilerDir:  fs.String("compiler-dir", "", "root of the unpacked compiler"),
@@ -110,6 +125,7 @@ func (c *common) load() (gate.Config, []gate.Function, error) {
 	cfg := gate.Config{
 		Target: *c.target, CompilerDir: *c.compilerDir,
 		Runner: *c.runnerMode, ObjFormat: *c.objFormat, MaxMasked: *c.maxMasked, SymbolsFromNames: *c.fromNames, FlagsFromHeader: *c.fromHeader,
+		IncludeDirs: []string(*c.includeDirs),
 	}
 	if *c.symbolsFile != "" {
 		if cfg.Symbols, err = gate.LoadSymbols(*c.symbolsFile, *c.symbolsSHA); err != nil {

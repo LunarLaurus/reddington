@@ -35,7 +35,8 @@ Useful flags:
 | `--once` | do one setup pass and exit (no status page) |
 | `--tidy` | preview the asset tidy-up; add `--confirm-tidy` to apply |
 | `--trust-server-fingerprint FP` | explicitly approve a server on first use |
-| `--rom PATH` | path to **your own** ROM; checked against the project's `sha256` set |
+| `--target PATH` | path to **your own** copy of the target (a ROM or an executable); checked against the project's `sha256` set |
+| `--rom PATH` | the same as `--target`, kept for existing setups; naming two different files is refused |
 
 Environment variables `REDDINGTON_REPO` and `REDDINGTON_SERVER` work as
 alternatives to the flags. Resolution order is:
@@ -46,15 +47,16 @@ CLI flag > REDDINGTON_* env > local settings in state dir > repo config > built-
 
 The local settings file is JSON (a simple `key = value` file also works). It
 stores only URLs, project/config identifiers, fingerprint pins, optional
-offline asset paths and your verified ROM's fingerprint — never tokens or
+offline asset paths and your verified target's fingerprint - never tokens or
 credentials.
 
-### Bringing your own ROM
+### Bringing your own copy of the target
 
-The project's config declares `rom.sha256` as a **set** of known-good hashes,
-covering alternate regional dumps. Pass `--rom PATH` once; the client streams
-your file, accepts it if it matches any declared hash, and records only the
-path, size and hash in local state. The ROM is never copied into the cache,
+The project's config declares `rom.sha256` (a ROM project) or `target.sha256`
+(an executable project) as a **set** of known-good hashes, covering regional
+dumps or several builds. Pass `--target PATH` once; the client streams your file,
+accepts it if it matches any declared hash, and records only the path, size and
+hash in local state. The file is never copied into the cache,
 uploaded or bundled. A mismatched file is refused with a clear error, and the
 authoritative build gate still runs on the trusted node before any PR.
 

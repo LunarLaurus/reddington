@@ -6,8 +6,8 @@ Python installation.
 
 ## The short version
 
-A decomp project publishes a **recipe**: which compiler to use, which ROM hashes
-are acceptable, how to build, how to check the build, and where the coordinator
+A decomp project publishes a **recipe**: which compiler to use, which hashes of
+the target (a ROM or an executable) are acceptable, how to build, how to check the build, and where the coordinator
 lives. A contributor runs a small program that fetches the recipe's tools and
 checks them byte-for-byte. The coordinator hands out small slices of work and
 stores only tiny result rows. Before any pull request is opened, the trusted
@@ -17,20 +17,22 @@ There are three roles:
 
 | Role | What they do | What they never do |
 |---|---|---|
-| **Decomp author** | Adds `.reddington/config.toml` to their repo and registers the project on the server | Bundle a ROM, embed a secret, hardcode a server hostname in client code |
-| **Contributor** | Runs the client, supplies their own ROM, lends CPU and memory | Send ROM bytes, hold a PAT, decide what counts as a match |
-| **Trusted server** | Publishes signed manifests, leases jobs, accepts rows, rebuilds and attributes | Trust a cached "match", store ROMs, expose private paths or identities in metrics |
+| **Decomp author** | Adds `.reddington/config.toml` to their repo and registers the project on the server | Bundle the target, embed a secret, hardcode a server hostname in client code |
+| **Contributor** | Runs the client, supplies their own copy of the target, lends CPU and memory | Send the target's bytes, hold a PAT, decide what counts as a match |
+| **Trusted server** | Publishes signed manifests, leases jobs, accepts rows, rebuilds and attributes | Trust a cached "match", store targets, expose private paths or identities in metrics |
 
 ## A walkthrough, step by step
 
 ### 1. The project writes one config file
 
-The decomp repo adds `.reddington/config.toml`. It is deliberately boring:
+The decomp repo adds `.reddington/config.toml`. It is deliberately boring. This
+one is for an N64 ROM built with IDO 5.3; an executable project has a `[target]`
+table instead of `[rom]` and checks one function at a time (see [x86 projects](X86.md)):
 
 ```toml
 [project]
-id = "body-harvest"
-repo = "https://github.com/jaytheham/body-harvest-decompilation"
+id = "some-decomp"
+repo = "https://github.com/example/some-decomp"
 base_commit = "0123456789abcdef0123456789abcdef01234567"
 
 [rom]
@@ -111,16 +113,18 @@ then atomically published into its namespace. A failed or truncated download nev
 overwrites a verified copy. On later runs, assets that still match their pins are
 reused without network access.
 
-### 5. Your ROM is checked, never taken
+### 5. Your copy of the target is checked, never taken
 
-The project declares one or more known-good SHA-256 digests. Pass `--rom PATH` and
-the client streams your file, accepting it if the hash matches any declared entry
-(useful for regional revisions). It records only name, path, size and hash in
-`state/rom.json`. No ROM bytes are copied into the cache, sent to the server or
-written to a result row. A bad file fails closed with a hash-mismatch error.
+The project declares one or more known-good SHA-256 digests for its target, a ROM
+or an executable. Pass `--target PATH` (`--rom PATH` is the same flag) and the
+client streams your file, accepting it if the hash matches any declared entry
+(useful for regional revisions or several builds). It records only name, path,
+size and hash in `state/rom.json`. None of the file's bytes are copied into the
+cache, sent to the server or written to a result row. A bad file fails closed with
+a hash-mismatch error.
 
-If you do not pass `--rom`, the client says so plainly and carries on with setup;
-it does not invent a ROM or silently skip the requirement.
+If you do not pass `--target`, the client says so plainly and carries on with
+setup; it does not invent a target or silently skip the requirement.
 
 ### 6. The status page and tidy-up
 
@@ -128,7 +132,7 @@ While running, the client serves a small HTML page on `127.0.0.1:7070`, bound to
 loopback only. It shows the project, the server, installed assets and their sizes.
 Its one action is **Preview tidy-up**, which lists downloaded assets that could be
 reclaimed and how many bytes would be freed. **Confirm tidy-up** applies it.
-Tidy-up removes only the assets subtree — state, logs and identity survive.
+Tidy-up removes only the assets subtree - state, logs and identity survive.
 
 ### 7. Work is handed out as small recipes
 
@@ -143,7 +147,7 @@ The server returns a short-lived signed lease for one shard. Shards are
 deterministic: for `n` positions, shard `i` owns every position where
 `pos % shard_count == i`. Two workers cannot both claim the same slot, and a job
 key commits to the project, config hash, generator, salt and shard index. Results
-come back as compact `(key, outcome)` rows — no file bodies — and are idempotent
+come back as compact `(key, outcome)` rows - no file bodies - and are idempotent
 by `(job_key, row.key)`. Everything is written to an atomic JSONL ledger, and a
 signed public metrics feed exposes counts only: jobs leased, rows accepted,
 matches, build errors.
@@ -154,7 +158,7 @@ This is the important rule. A contributor's "match" is a claim, not a verdict.
 Before a PR is opened, the authoritative gate:
 
 1. refuses unclaimed work or an invalid identity;
-2. refuses to trust a cached positive verdict — only negative verdicts with the
+2. refuses to trust a cached positive verdict - only negative verdicts with the
    exact matching input hash may be reused;
 3. hashes the pinned toolchain directory and requires it to match the config;
 4. copies the base tree into a fresh scratch directory and applies the candidate;
@@ -169,18 +173,18 @@ logs, ledgers, result rows or the local state file.
 
 ## What it looks like
 
-### Terminal — first run and setup
+### Terminal - first run and setup
 
 ```
-> reddington --repo https://github.com/jaytheham/body-harvest-decompilation
+> reddington --repo https://github.com/example/some-decomp
 reddington: server https://coordinator.example is not trusted: fingerprint a1b2…;
 re-run with --trust-server-fingerprint=a1b2… to approve it
 
-> reddington --repo https://github.com/jaytheham/body-harvest-decompilation \
+> reddington --repo https://github.com/example/some-decomp \
              --trust-server-fingerprint=a1b2… \
-             --rom D:\roms\baserom.us.z64
-asset ido5.3_recomp: ready (8941696 bytes)
-ROM baserom.us.z64: verified locally (33554432 bytes, sha256 c3d4…)
+             --target <your copy of the target>
+asset compiler: ready (… bytes)
+target <name>: verified locally (… bytes, sha256 c3d4…)
 status page: http://127.0.0.1:7070/
 ```
 
@@ -188,11 +192,11 @@ status page: http://127.0.0.1:7070/
 
 ```
 Reddington status
-Project: github-com-jaytheham-body-harvest-decompilation-d1c54e1a4542
+Project: github-com-example-some-decomp-d1c54e1a4542
 Server: https://coordinator.example
 
 Downloaded assets
-  • ido5.3_recomp — 8941696 bytes
+  • compiler - … bytes
 
 Tidy up downloaded assets
 The tidy-up removes only downloaded assets. State, logs and identity are preserved.
@@ -203,8 +207,8 @@ The tidy preview adds a reclaim total and a confirm button:
 
 ```
 Tidy-up preview
-Reclaimable: 8941696 bytes
-  • <user data dir>/reddington/assets/…/ido5.3_recomp
+Reclaimable: … bytes
+  • <user data dir>/reddington/assets/…/compiler
 [ Confirm tidy-up ]
 Back to status
 ```
@@ -214,7 +218,7 @@ Back to status
 ```
 <user data dir>/reddington/
   assets/<project_id>/<config_hash>/<asset_name>   # verified downloads
-  state/local.json                                 # URLs, ids, pins, ROM fingerprint
+  state/local.json                                 # URLs, ids, pins, target fingerprint
   state/rom.json                                   # fingerprint only
   state/signing.key                                # server only, 0600
   state/ledger.jsonl                               # server only, atomic JSONL
@@ -234,7 +238,7 @@ Back to status
 ```
 Reddington: verified match for job-1
 
-Project: body-harvest
+Project: some-decomp
 Config: <config_hash>
 Job: job-1
 
@@ -243,29 +247,27 @@ Co-authored-by: Ada Lovelace <ada@example.org>
 
 ## What never leaves your machine
 
-Your ROM bytes, your PAT or other credentials, private compiler paths and the
-contents of candidate files. The client sends compact result keys/outcomes and
-public identifiers; the server never asks for a ROM or a token. The optional
+The bytes of your copy of the target, your PAT or other credentials, private
+compiler paths and the contents of candidate files. The client sends compact
+result keys/outcomes and public identifiers; the server never asks for the target
+or a token. The optional
 agent surface is even more restricted: it can only queue candidates to a local
 outbox for the trusted launcher to sign.
 
 ## What this build does not yet do
 
 It is important to be precise about the gap between "implemented and tested"
-and "running in production":
+and "running in production". The supported targets and compilers are listed in
+the [README](../README.md#what-it-supports).
 
-- The Body Harvest compiler directory is pinned to a real measured digest
-  (`dd80453f…`, commit `a1f8ceac…`) and 16 real asset hashes are published in
-  `testdata/bh/assets.json`. The ROM hash and base commit remain clearly marked
-  placeholders: a real known-good ROM hash must come from the project owner, so
-  the pilot is not yet usable with a real ROM.
 - No live server has been deployed behind Cloudflare Tunnel and exercised by a
   released client. Tests use in-process servers, fake fetchers and a loopback
   smoke server (see [the smoke test](smoke-test.md)).
-- `permute` is the only generator declared in the config allowlist. Other
-  generator ideas are not advertised until they are implemented.
+- Only implemented generators are in the config allowlist (`permute` and the
+  `solve:*` kinds for ROM projects, `flags` and `author` for function projects;
+  see [Generators](GENERATORS.md)). Other ideas are not advertised.
 - Two binaries cover two roles. `reddington` performs contributor setup and the
-  status page; `reddington-worker` leases a shard, generates with `permute` and
+  status page; `reddington-worker` leases a shard, generates candidates and
   submits signed rows. With `--process` the worker also runs the authoritative
   gate and opens a dry-run attributed PR. Real PR creation needs an explicit
   `--real-pr` and a keyring token; no token is bundled or logged.
@@ -275,10 +277,11 @@ and "running in production":
 
 ## Where to go next
 
-- [Config schema](config-schema.md) — every field and validation rule
-- [Client](client.md) — all flags, trust prompt, tidy-up, offline bundle
-- [Server](server.md) — endpoints, key roles, ledger and metrics
-- [Architecture](ARCHITECTURE.md) — component diagram and invariants
-- [Protocol](protocol.md) — canonical JSON, signatures, sharding, row format
-- [Tier 1 MCP](mcp.md) — optional agent surface and its safety envelope
-- [Body Harvest](bodymarvest.md) — pilot project facts and gaps
+- [Config schema](config-schema.md) - every field and validation rule
+- [Client](client.md) - all flags, trust prompt, tidy-up, offline bundle
+- [Server](server.md) - endpoints, key roles, ledger and metrics
+- [Architecture](ARCHITECTURE.md) - component diagram and invariants
+- [Protocol](protocol.md) - canonical JSON, signatures, sharding, row format
+- [Tier 1 MCP](mcp.md) - optional agent surface and its safety envelope
+- [N64 projects (IDO 5.3)](N64-IDO53.md) - compiler assets, ROM gate, generator contract
+- [x86 projects](X86.md) - executables matched one function at a time

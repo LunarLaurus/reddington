@@ -11,11 +11,11 @@ node re-verifies before anything is accepted or attributed. No ROM bytes,
 private compiler paths, contributor tokens or file bodies travel over this
 protocol.
 
-## Canonical JSON — `CanonicalJSON(v any) ([]byte, error)`
+## Canonical JSON - `CanonicalJSON(v any) ([]byte, error)`
 
 All signing and hashing uses one canonical encoding:
 
-1. Every object key is sorted by byte order — **including struct field names**,
+1. Every object key is sorted by byte order - **including struct field names**,
    not just map keys. This is why the implementation re-decodes the first
    encoding into a generic value and re-encodes it: `encoding/json` emits
    struct fields in declaration order but sorts map keys.
@@ -29,14 +29,14 @@ All signing and hashing uses one canonical encoding:
 Golden fixture: `internal/protocol/testdata/canonical.golden` pins the encoded
 `Manifest` shape. It is reviewed in PR, not auto-updated in CI.
 
-## Signing — `SignEnvelope` / `VerifyEnvelope`
+## Signing - `SignEnvelope` / `VerifyEnvelope`
 
 - `SignedEnvelope{Payload, Signature}` carries already-canonical JSON bytes
   plus an Ed25519 signature over exactly those bytes (64 bytes).
 - `SignEnvelope` rejects a private key of any length other than 64 bytes and
   copies the payload; `ed25519.Sign` is deterministic for a key and payload.
 - `VerifyEnvelope` first checks the public key is 32 bytes and the signature is
-  exactly 64 bytes — a truncated or extended signature is an error, never a
+  exactly 64 bytes - a truncated or extended signature is an error, never a
   partial match. It returns a copy of the payload only when
   `ed25519.Verify(pub, payload, signature)` succeeds; otherwise it returns a
   descriptive error and no payload.
@@ -58,7 +58,7 @@ Golden fixture: `internal/protocol/testdata/canonical.golden` pins the encoded
 `Result` submissions are keyed by `(job_key, row.key)`; every row's key comes
 from `CandidateKey` below, so re-submitting the same result is idempotent.
 
-## Sharding — `internal/shard`
+## Sharding - `internal/shard`
 
 - `ShardIndexes(n, index, total)` returns positions `pos` in `[0,n)` with
   `pos%total == index`, ascending. It errors when `total <= 0`, when `index`
@@ -83,7 +83,7 @@ from `CandidateKey` below, so re-submitting the same result is idempotent.
 - Bumping any hash layout requires bumping the version tag from `v1` so old
   keys cannot be silently reinterpreted.
 
-## Rows and merge — `WriteRows`, `ReadRows`, `MergeRows`
+## Rows and merge - `WriteRows`, `ReadRows`, `MergeRows`
 
 - `WriteRows` emits one canonical JSON `ResultRow` per line with a trailing
   newline; a nil/empty slice writes nothing. Writer errors and short writes
@@ -101,7 +101,7 @@ from `CandidateKey` below, so re-submitting the same result is idempotent.
 - There is a fuzz target `FuzzReadRows` that asserts the no-partial-results
   invariant on hostile input.
 
-## Ledger — `internal/protocol/ledger.go`
+## Ledger - `internal/protocol/ledger.go`
 
 `OpenLedger(path)` opens or creates an append-only JSONL event log. Every line
 is a canonical `LedgerEvent` followed by `\n`.
@@ -113,7 +113,7 @@ is a canonical `LedgerEvent` followed by `\n`.
   locking (not part of this leg).
 - `OpenLedger` validates every existing line eagerly. A malformed line, blank
   line, unknown field, duplicate key, extra value, non-canonical encoding or
-  missing trailing newline is a hard error — the log is never silently
+  missing trailing newline is a hard error - the log is never silently
   repaired.
 - `ReadAll` returns a defensive copy in append order. Files are created with
   mode `0600`. Contributor IDs are allowed; tokens and PATs are never written

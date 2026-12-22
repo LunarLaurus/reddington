@@ -43,7 +43,7 @@ Each `solve:*` kind searches one code-generation axis with a fixed rewrite
 list. The list and its order are the kind's specification; changing either is a
 version change.
 
-### `solve:regs` — register pressure and evaluation order
+### `solve:regs` - register pressure and evaluation order
 
 | # | Rewrite | Transformation | Why it can change codegen |
 |---|---|---|---|
@@ -59,7 +59,7 @@ statements that mention no shared identifier and contain no call, so neither
 can observe the other. Both guards are regression-tested in
 `TestRewritesRefuseUnsoundSwaps`.
 
-### `solve:types` — explicit assignment conversions
+### `solve:types` - explicit assignment conversions
 
 | # | Rewrite | Transformation |
 |---|---|---|
@@ -71,7 +71,7 @@ change widening/narrowing instruction selection. Storage qualifiers
 (`static`, `const`, `volatile`, `extern`) stay in place; only the base type,
 including `signed`/`unsigned`, is used in the cast.
 
-### `solve:addr` — addressing modes
+### `solve:addr` - addressing modes
 
 | # | Rewrite | Transformation |
 |---|---|---|
@@ -81,7 +81,7 @@ Same address expression, different MIPS addressing mode (base+index versus
 scaled index). Array *declarations* such as `int a[10];` are excluded by a
 line-shape guard, and lines containing string literals are skipped.
 
-### `solve:rodata` — read-only data layout
+### `solve:rodata` - read-only data layout
 
 | # | Rewrite | Transformation |
 |---|---|---|
@@ -91,7 +91,7 @@ Independent constants keep their values; only their storage order changes,
 which can change the emitted `.rodata` layout. Only `const` declarations are
 eligible, so ordinary mutable globals are untouched.
 
-### `solve:literals` — literal spelling
+### `solve:literals` - literal spelling
 
 | # | Rewrite | Transformation |
 |---|---|---|
@@ -101,7 +101,7 @@ The parsed value and the literal's type (`int`) are identical. Conversion is
 limited to non-negative values that fit in a signed 32-bit int. String
 literals and preprocessor lines are skipped.
 
-### `solve:loops` — loop shapes
+### `solve:loops` - loop shapes
 
 | # | Rewrite | Transformation |
 |---|---|---|
@@ -112,7 +112,7 @@ The `for` form has no initialiser or increment, so control flow is identical.
 The increment clause's value is discarded, so pre- and post-increment are
 equivalent there. The rewrite only touches the third clause of a `for` header.
 
-### `solve:model` — struct access model
+### `solve:model` - struct access model
 
 | # | Rewrite | Transformation |
 |---|---|---|

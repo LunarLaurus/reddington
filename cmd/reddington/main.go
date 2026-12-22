@@ -170,11 +170,11 @@ func (a *app) Run(ctx context.Context, args []string, stdout, stderr io.Writer) 
 	if s.ROMName != "" && len(s.ROMHashes) > 0 {
 		romPath := firstNonEmpty(opts.ROM, local.ROMPath)
 		if romPath == "" {
-			_, _ = fmt.Fprintf(stdout, "ROM not supplied: pass --rom <path> to %s; Reddington never bundles or copies ROMs.\n", s.ROMName)
+			_, _ = fmt.Fprintf(stdout, "target %s not supplied: pass --target <path> to your own copy; Reddington never bundles or copies it.\n", s.ROMName)
 		} else {
 			verified, err := rom.Verify(romPath, rom.Declaration{Name: s.ROMName, Hashes: s.ROMHashes})
 			if err != nil {
-				return fmt.Errorf("verify ROM: %w", err)
+				return fmt.Errorf("verify target %s: %w", s.ROMName, err)
 			}
 			recordPath := filepath.Join(filepath.Dir(localPath), "rom.json")
 			if err := rom.Save(recordPath, verified); err != nil {
@@ -187,7 +187,7 @@ func (a *app) Run(ctx context.Context, args []string, stdout, stderr io.Writer) 
 					return err
 				}
 			}
-			_, _ = fmt.Fprintf(stdout, "ROM %s: verified locally (%d bytes, sha256 %s)\n", verified.Name, verified.Size, verified.SHA256)
+			_, _ = fmt.Fprintf(stdout, "target %s: verified locally (%d bytes, sha256 %s)\n", verified.Name, verified.Size, verified.SHA256)
 		}
 	}
 	if opts.Once {

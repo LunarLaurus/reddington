@@ -47,10 +47,17 @@ func parseOptions(args []string, stderr io.Writer) (options, error) {
 	fs.IntVar(&opts.StatusPort, "status-port", 7070, "local status page port (loopback only)")
 	fs.BoolVar(&opts.Once, "once", false, "set up assets and exit without the status page")
 	fs.StringVar(&opts.TrustFP, "trust-server-fingerprint", "", "explicitly approve a server fingerprint")
-	fs.StringVar(&opts.ROM, "rom", "", "path to your own ROM (verified by the project's sha256 set, never copied)")
+	var target string
+	fs.StringVar(&target, "target", "",
+		"path to your own copy of the target, a ROM or an executable (verified by the project's sha256 set, never copied)")
+	fs.StringVar(&opts.ROM, "rom", "", "the same as --target, kept for existing setups")
 	if err := fs.Parse(args); err != nil {
 		return options{}, err
 	}
+	if target != "" && opts.ROM != "" && target != opts.ROM {
+		return options{}, fmt.Errorf("--target and --rom name different files; give one")
+	}
+	opts.ROM = firstNonEmpty(target, opts.ROM)
 	if fs.NArg() != 0 {
 		return options{}, fmt.Errorf("unexpected positional arguments")
 	}
@@ -134,8 +141,10 @@ type settings struct {
 	Pinned          map[string]string
 	AssetManifest   string
 	AssetRoot       string
-	ROMName         string
-	ROMHashes       []string
+	// ROMName and ROMHashes declare the contributor's own copy of the target: the [rom] table of a ROM project, or the
+	// [target] table of an executable project.
+	ROMName   string
+	ROMHashes []string
 }
 
 // repoConfigHints is what the resolver needs from a project's config file.
@@ -158,6 +167,10 @@ func parseRepoConfigHints(data []byte) repoConfigHints {
 		hash, hashErr := config.ConfigHash(c)
 		id, idErr := config.ProjectID(c)
 		if hashErr == nil && idErr == nil {
+			name, hashes := c.ROM.Name, c.ROM.AcceptedHashes()
+			if c.Target != nil {
+				name, hashes = c.Target.Name, c.Target.AcceptedHashes()
+			}
 			return repoConfigHints{
 				ProjectID:       id,
 				ServerURL:       c.Server.URL,
@@ -165,8 +178,8 @@ func parseRepoConfigHints(data []byte) repoConfigHints {
 				AssetManifest:   c.Assets.Manifest,
 				ConfigBytes:     append([]byte(nil), data...),
 				ConfigHash:      hash,
-				ROMName:         c.ROM.Name,
-				ROMHashes:       c.ROM.AcceptedHashes(),
+				ROMName:         name,
+				ROMHashes:       hashes,
 			}
 		}
 	}
@@ -196,9 +209,9 @@ func parseRepoConfigHints(data []byte) repoConfigHints {
 			h.ServerPublicKey = value
 		case "assets.manifest":
 			h.AssetManifest = value
-		case "rom.name":
+		case "rom.name", "target.name":
 			h.ROMName = value
-		case "rom.sha256":
+		case "rom.sha256", "target.sha256":
 			trimmed := strings.TrimSpace(value)
 			trimmed = strings.Trim(trimmed, "[]")
 			for _, part := range strings.Split(trimmed, ",") {

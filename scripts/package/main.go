@@ -106,11 +106,12 @@ func main() {
 	}
 	readme := fmt.Sprintf(`Reddington %s bundle
 
-Thin launcher plus %d pinned assets. No ROM is bundled: supply your own
-legally obtained baserom.us.z64 and pass it with --rom.
+Thin launcher plus %d pinned assets. The target is not bundled: supply your
+own legally obtained copy (the ROM or executable the project names) and pass
+it with --target.
 
 Start the client:
-  %s --repo <decomp repo url> --once --rom <path to baserom.us.z64>
+  %s --repo <decomp repo url> --once --target <path to your copy>
 
 See QUICKSTART.md for the full contributor walkthrough.
 `, *name, countAssets(*manifestPath), binName)

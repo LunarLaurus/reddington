@@ -35,8 +35,9 @@ type family struct {
 	objFormat string
 	// exe is the compiler path under the compiler directory; sep is the path separator to use.
 	exe func(dir, sep string) string
-	// args builds the argument list for compiling src into obj with the given switches.
-	args func(dir, obj, src, sep string, flags []string) []string
+	// args builds the argument list for compiling src into obj with the given switches. incs are the project's own include
+	// directories, searched before the compiler's.
+	args func(dir, obj, src, sep string, flags, incs []string) []string
 	// allowed matches every switch the caller may pass. Anything else is refused, so a switch that names a file,
 	// an include path, a macro, an assembler or a response file can never reach the compiler.
 	allowed *regexp.Regexp
@@ -46,8 +47,11 @@ var families = map[string]family{
 	"omf": {
 		objFormat: "omf",
 		exe:       func(dir, sep string) string { return dir + sep + "BIN" + sep + "BCC32.EXE" },
-		args: func(dir, obj, src, sep string, flags []string) []string {
+		args: func(dir, obj, src, sep string, flags, incs []string) []string {
 			args := append([]string{"-c"}, flags...)
+			for _, inc := range incs {
+				args = append(args, "-I"+inc)
+			}
 			return append(args, "-I"+dir+sep+"INCLUDE", "-o"+obj, src)
 		},
 		allowed: borlandSwitches,
@@ -55,8 +59,11 @@ var families = map[string]family{
 	"coff": {
 		objFormat: "coff",
 		exe:       func(dir, sep string) string { return dir + sep + "bin" + sep + "cl.exe" },
-		args: func(dir, obj, src, sep string, flags []string) []string {
+		args: func(dir, obj, src, sep string, flags, incs []string) []string {
 			args := append([]string{"/c"}, flags...)
+			for _, inc := range incs {
+				args = append(args, "/I"+inc)
+			}
 			return append(args, "/I"+dir+sep+"include", "/Fo"+obj, src)
 		},
 		allowed: msvcSwitches,
@@ -90,14 +97,22 @@ var msvcSwitches = regexp.MustCompile(`^[/-](` + strings.Join([]string{
 
 // buildCommand returns the program and arguments for one compile. mode is "native" or "wine"; wine prefixes the program
 // and writes every path the Windows compiler sees in Windows form.
-func buildCommand(f family, mode, dir, obj, src string, flags []string) (string, []string, error) {
+func buildCommand(f family, mode, dir, obj, src string, flags, incs []string) (string, []string, error) {
 	switch mode {
 	case "", "native":
 		dir, obj, src = filepath.ToSlash(dir), filepath.ToSlash(obj), filepath.ToSlash(src)
-		return f.exe(dir, "/"), f.args(dir, obj, src, "/", flags), nil
+		slash := make([]string, len(incs))
+		for i, inc := range incs {
+			slash[i] = filepath.ToSlash(inc)
+		}
+		return f.exe(dir, "/"), f.args(dir, obj, src, "/", flags, slash), nil
 	case "wine":
 		dir, obj, src = WinePath(dir), WinePath(obj), WinePath(src)
-		return "wine", append([]string{f.exe(dir, `\`)}, f.args(dir, obj, src, `\`, flags)...), nil
+		windows := make([]string, len(incs))
+		for i, inc := range incs {
+			windows[i] = WinePath(inc)
+		}
+		return "wine", append([]string{f.exe(dir, `\`)}, f.args(dir, obj, src, `\`, flags, windows)...), nil
 	}
 	return "", nil, fmt.Errorf("runner %q is not native or wine", mode)
 }

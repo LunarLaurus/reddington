@@ -17,7 +17,7 @@ Files involved:
 | `docker/worker-x86/compiler.sh` | finds or fetches the compiler at start; stops with a clear error when there is none |
 | `cmd/reddington-assets` | `reddington-assets install`: downloads a manifest's assets, checks them, unpacks them (in the image) |
 | `scripts/worker-x86/idle-check.sh`, `regress.sh` | the idle check, and the capped, idle-gated regress of the matched list |
-| `docs/templates/widget-workshop/` | the host config and asset manifest templates |
+| `docs/templates/widget-workshop/` | the host config and asset manifest templates of one Borland project, a worked example |
 
 ## 1. Get the image
 
@@ -50,7 +50,7 @@ The data volume `reddington-worker-x86-data` is mounted at `/data`. It holds:
 
 | Path | Contents |
 |---|---|
-| `/data/compiler` | a compiler folder you staged by hand (optional, see "A host for Widget Workshop" for the fetched one) |
+| `/data/compiler` | a compiler folder you staged by hand (optional, see "A host for a Borland project" for the fetched one) |
 | `/data/assets` | assets fetched by `reddington-assets`: the download and `unpacked/<name>/` |
 | `/data/assets.json` | the asset manifest, when you keep it in the volume (optional) |
 | `/data/config.toml` | the project config filled in on this host (section 3); preferred over the checkout's |
@@ -63,15 +63,16 @@ Seed the compiler and the target from files you already have on this host. Nothi
 
 ```sh
 scripts/worker-x86/stage-compiler.sh /path/to/compiler-folder compiler
-scripts/worker-x86/stage-compiler.sh /path/to/WIDGET.EXE target
+scripts/worker-x86/stage-compiler.sh /path/to/TARGET.EXE target
 ```
 
 The source is mounted read-only. The copy in the volume has its write bits removed. Staging again replaces the previous copy.
 Reddington never supplies the target executable: use your own copy, and do not share it.
 
-## 3. A host for Widget Workshop
+## 3. A host for a Borland project
 
-The compiler is Borland C++ 4.5 from a CD image that lives on a private storage link. A host fetches it itself, once, with the
+The templates in `docs/templates/widget-workshop/` are a worked example for one project. In it the compiler is Borland C++ 4.5
+from a CD image that lives on a private storage link. A host fetches it itself, once, with the
 asset installer. The target executable is never fetched.
 
 **The compiler.** Copy `docs/templates/widget-workshop/assets.json.template` to a file, replace `<PRIVATE_STORAGE_URL>` with the
@@ -105,17 +106,17 @@ pins its SHA-256, so the host's own copy is the trust anchor. Three further limi
 secret), `reddington-assets` refuses a download URL that is not https or carries credentials, and the asset and subdirectory
 names must be single plain path components.
 
-**The target.** `WIDGET.EXE` is never in the image and never downloaded. You copy your own file there, once, out of band:
+**The target.** The executable is never in the image and never downloaded. You copy your own file there, once, out of band:
 
 ```sh
-scripts/worker-x86/stage-compiler.sh /path/to/WIDGET.EXE target             # /data/target
+scripts/worker-x86/stage-compiler.sh /path/to/TARGET.EXE target             # /data/target
 ```
 
 The worker hashes `/data/target` before it scores anything and refuses a file whose SHA-256 is not in the config's `[target]`
 list (`internal/worker/funcbytes.go`, `checkTarget`: "the target executable has SHA-256 ..., which is not in the config's
 [target] sha256 list"); the trusted verifier checks the same list again on its own copy.
 
-**The config.** `docs/templates/widget-workshop/config.toml.template` is the project config for this host. Replace its five
+**The config.** `docs/templates/widget-workshop/config.toml.template` is the example's project config for this host. Replace its five
 placeholders (`<SERVER_URL>`, `<BASE_COMMIT>`, `<FUNCTIONS_SHA256>`, `<OPEN_SHA256>` and `<SYMBOLS_SHA256>`, the last three with
 `sha256sum` of the two lists and the symbol map) on the host and put the result in the volume. It is **not** committed to the public project repository, because the
 server URL is an internal host name:
