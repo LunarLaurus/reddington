@@ -1,0 +1,98 @@
+[
+  {
+    "name": "acpp",
+    "url": "https://raw.githubusercontent.com/jaytheham/body-harvest-decompilation/a1f8ceaca117b1e23c7a345d1d1be3846d859c3c/tools/ido5.3_recomp/acpp",
+    "sha256": "90d76288e5482afa79b038d86617d6a1e92dfb10e97ff85e94e4b736006fbb1b",
+    "size": 145624
+  },
+  {
+    "name": "as0",
+    "url": "https://raw.githubusercontent.com/jaytheham/body-harvest-decompilation/a1f8ceaca117b1e23c7a345d1d1be3846d859c3c/tools/ido5.3_recomp/as0",
+    "sha256": "d498185511c4169c26b41492cad3c62d14eb915ceebf12e7233bb71232833656",
+    "size": 178392
+  },
+  {
+    "name": "as1",
+    "url": "https://raw.githubusercontent.com/jaytheham/body-harvest-decompilation/a1f8ceaca117b1e23c7a345d1d1be3846d859c3c/tools/ido5.3_recomp/as1",
+    "sha256": "16637028ca45a8c5b29cdee63ff62b6e879bcbba03d11ea8d42443404e60011b",
+    "size": 919768
+  },
+  {
+    "name": "cc",
+    "url": "https://raw.githubusercontent.com/jaytheham/body-harvest-decompilation/a1f8ceaca117b1e23c7a345d1d1be3846d859c3c/tools/ido5.3_recomp/cc",
+    "sha256": "d61fc62aa58e726d249663880fde0a180044abebd2a7eb8fd7de0e41771d24a0",
+    "size": 239832
+  },
+  {
+    "name": "cfe",
+    "url": "https://raw.githubusercontent.com/jaytheham/body-harvest-decompilation/a1f8ceaca117b1e23c7a345d1d1be3846d859c3c/tools/ido5.3_recomp/cfe",
+    "sha256": "151380ed2163321cd55e3a27ebd91fccffe81aaca62d673a4853af0c06cfbea4",
+    "size": 788704
+  },
+  {
+    "name": "copt",
+    "url": "https://raw.githubusercontent.com/jaytheham/body-harvest-decompilation/a1f8ceaca117b1e23c7a345d1d1be3846d859c3c/tools/ido5.3_recomp/copt",
+    "sha256": "1eee8348503641aa9052c097787422f498315fe2ed3ce38f800fe94c35ccf89d",
+    "size": 2889952
+  },
+  {
+    "name": "err.english.cc",
+    "url": "https://raw.githubusercontent.com/jaytheham/body-harvest-decompilation/a1f8ceaca117b1e23c7a345d1d1be3846d859c3c/tools/ido5.3_recomp/err.english.cc",
+    "sha256": "6f2d777730f0a70328bb932c116c1c195da765cb9bbdee8c6d3eaf7d6ad77e78",
+    "size": 44120
+  },
+  {
+    "name": "ld",
+    "url": "https://raw.githubusercontent.com/jaytheham/body-harvest-decompilation/a1f8ceaca117b1e23c7a345d1d1be3846d859c3c/tools/ido5.3_recomp/ld",
+    "sha256": "188182ab6e7ae9470691cd94d288991e783bc3751e1fd4bfaceed7c6ce44c85e",
+    "size": 633048
+  },
+  {
+    "name": "strip",
+    "url": "https://raw.githubusercontent.com/jaytheham/body-harvest-decompilation/a1f8ceaca117b1e23c7a345d1d1be3846d859c3c/tools/ido5.3_recomp/strip",
+    "sha256": "c04c2bc8436f6d900f5d393d52421b6110de3b5255e010edc3338f86681ac84b",
+    "size": 174296
+  },
+  {
+    "name": "ugen",
+    "url": "https://raw.githubusercontent.com/jaytheham/body-harvest-decompilation/a1f8ceaca117b1e23c7a345d1d1be3846d859c3c/tools/ido5.3_recomp/ugen",
+    "sha256": "98b21798864403087342fbefa448c219b7b4033cf1a1bfaa0bfe501860c4be2c",
+    "size": 596184
+  },
+  {
+    "name": "ujoin",
+    "url": "https://raw.githubusercontent.com/jaytheham/body-harvest-decompilation/a1f8ceaca117b1e23c7a345d1d1be3846d859c3c/tools/ido5.3_recomp/ujoin",
+    "sha256": "b4d73ad1ea20f36565f4bc721afda199c94d5efc8488544d249b6f0bd8413a74",
+    "size": 88208
+  },
+  {
+    "name": "uld",
+    "url": "https://raw.githubusercontent.com/jaytheham/body-harvest-decompilation/a1f8ceaca117b1e23c7a345d1d1be3846d859c3c/tools/ido5.3_recomp/uld",
+    "sha256": "9ea78c2627a0b6f3c060bbb3f931dbc524677961f40bccfb763c739d84fc4581",
+    "size": 633048
+  },
+  {
+    "name": "umerge",
+    "url": "https://raw.githubusercontent.com/jaytheham/body-harvest-decompilation/a1f8ceaca117b1e23c7a345d1d1be3846d859c3c/tools/ido5.3_recomp/umerge",
+    "sha256": "9755eb61f932f1e4b6dbaa0f8f3f801ff987b60a16a9e8966cc24abb1a962cd2",
+    "size": 137432
+  },
+  {
+    "name": "uopt",
+    "url": "https://raw.githubusercontent.com/jaytheham/body-harvest-decompilation/a1f8ceaca117b1e23c7a345d1d1be3846d859c3c/tools/ido5.3_recomp/uopt",
+    "sha256": "d4ec9719253ffd94a8cf7879166a05b5f1903e78b0b5b5b786dcb120a622da69",
+    "size": 669912
+  },
+  {
+    "name": "upas",
+    "url": "https://raw.githubusercontent.com/jaytheham/body-harvest-decompilation/a1f8ceaca117b1e23c7a345d1d1be3846d859c3c/tools/ido5.3_recomp/upas",
+    "sha256": "e92a791b97dcd63dffa065047484ecb9446604d81442f513c966ec329eb6de01",
+    "size": 727256
+  },
+  {
+    "name": "usplit",
+    "url": "https://raw.githubusercontent.com/jaytheham/body-harvest-decompilation/a1f8ceaca117b1e23c7a345d1d1be3846d859c3c/tools/ido5.3_recomp/usplit",
+    "sha256": "db37e1590144bb63d544198eaa37a6b84f0c0da8bb26cba3e9ad3a438e5c5fbe",
+    "size": 75920
+  }
+]

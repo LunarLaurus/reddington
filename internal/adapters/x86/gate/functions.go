@@ -1,0 +1,225 @@
+package gate
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"os"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/pelletier/go-toml/v2"
+
+	"reddington/internal/adapters/x86/pe"
+)
+
+// Function is one entry of a project's function list: where the source is, and what to match.
+type Function struct {
+	// Name is the entry's key, for example "ww_0043c8a4".
+	Name string `toml:"name"`
+	// Symbol is the function name to look for in the compiled object. It may be a declared name ("f") that is a
+	// substring of the compiler's mangled symbol ("@f$qp1S"). When empty, Name is tried, and then the object's only
+	// function if it defines exactly one.
+	Symbol string `toml:"symbol"`
+	// Source is a repository-relative path with no ".." segment.
+	Source string `toml:"source"`
+	// AddressText is the virtual address in the target, as "0x0043c8a4".
+	AddressText string `toml:"address"`
+	// Size is the function's size in bytes.
+	Size int `toml:"size"`
+	// Flags are the base compiler switches, separated by spaces.
+	Flags string `toml:"flags"`
+	// Gap is set instead of Size for an open function: the distance to the next function start, an upper bound on the size.
+	// An open function declares its size in its source header (size=N) and the gate checks it against the gap.
+	Gap int `toml:"gap"`
+
+	// Address is AddressText parsed; LoadFunctions fills it.
+	Address uint32 `toml:"-"`
+}
+
+type functionFile struct {
+	Function []Function `toml:"function"`
+}
+
+// MaxFunctionSize bounds a function's declared size.
+const MaxFunctionSize = 1 << 20
+
+// LoadFunctions reads a function list such as .reddington/functions.toml and validates every entry. When wantSHA256 is not
+// empty, the file's SHA-256 must equal it.
+func LoadFunctions(file, wantSHA256 string) ([]Function, error) {
+	raw, err := ReadPinned(file, wantSHA256)
+	if err != nil {
+		return nil, fmt.Errorf("function list: %w", err)
+	}
+	return ParseFunctions(raw)
+}
+
+// ReadPinned reads a file and, when wantSHA256 is not empty, requires its SHA-256 (64 hex digits) to match. The bytes that
+// were hashed are the bytes returned, so the file cannot change between the check and the use.
+func ReadPinned(file, wantSHA256 string) ([]byte, error) {
+	raw, err := os.ReadFile(file) //nolint:gosec // G304: the verifier names the file to pin and read; the gate reads it by design
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", file, err)
+	}
+	if wantSHA256 != "" {
+		sum := sha256.Sum256(raw)
+		if got := hex.EncodeToString(sum[:]); !strings.EqualFold(got, wantSHA256) {
+			return nil, fmt.Errorf("%s does not match its pinned SHA-256 (pinned %s, file is %s)", file, strings.ToLower(wantSHA256), got)
+		}
+	}
+	return raw, nil
+}
+
+// ParseFunctions parses and validates the text of a function list.
+func ParseFunctions(raw []byte) ([]Function, error) {
+	var ff functionFile
+	dec := toml.NewDecoder(strings.NewReader(string(raw)))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&ff); err != nil {
+		return nil, fmt.Errorf("parse function list: %w", err)
+	}
+	seen := map[string]bool{}
+	for i := range ff.Function {
+		fn := &ff.Function[i]
+		if err := fn.validate(); err != nil {
+			return nil, fmt.Errorf("function list entry %d (%q): %w", i+1, fn.Name, err)
+		}
+		if seen[fn.Name] {
+			return nil, fmt.Errorf("function list names %q twice", fn.Name)
+		}
+		seen[fn.Name] = true
+	}
+	return ff.Function, nil
+}
+
+func (f *Function) validate() error {
+	if f.Name == "" {
+		return fmt.Errorf("name is empty")
+	}
+	if err := checkSourcePath(f.Source); err != nil {
+		return err
+	}
+	addr, err := strconv.ParseUint(f.AddressText, 0, 32)
+	if err != nil {
+		return fmt.Errorf("address %q is not a 32-bit number: %v", f.AddressText, err)
+	}
+	f.Address = uint32(addr)
+	switch {
+	case f.Size != 0 && f.Gap != 0:
+		return fmt.Errorf("an entry has a size or a gap, not both")
+	case f.Size == 0 && f.Gap == 0:
+		return fmt.Errorf("an entry needs a size (a matched function) or a gap (an open one)")
+	case f.Size != 0 && (f.Size < 1 || f.Size > MaxFunctionSize):
+		return fmt.Errorf("size %d is not between 1 and %d", f.Size, MaxFunctionSize)
+	case f.Size == 0 && (f.Gap < 1 || f.Gap > MaxFunctionSize):
+		return fmt.Errorf("gap %d is not between 1 and %d", f.Gap, MaxFunctionSize)
+	}
+	return nil
+}
+
+// checkSourcePath requires a repository-relative path with no ".." segment.
+func checkSourcePath(p string) error {
+	if p == "" {
+		return fmt.Errorf("source is empty")
+	}
+	slashed := strings.ReplaceAll(p, "\\", "/")
+	if strings.HasPrefix(slashed, "/") || (len(slashed) > 1 && slashed[1] == ':') {
+		return fmt.Errorf("source %q must be repository-relative", p)
+	}
+	for _, seg := range strings.Split(slashed, "/") {
+		if seg == ".." {
+			return fmt.Errorf("source %q has a .. segment", p)
+		}
+	}
+	return nil
+}
+
+// FindFunction returns the entry called name.
+func FindFunction(list []Function, name string) (Function, error) {
+	for _, f := range list {
+		if f.Name == name {
+			return f, nil
+		}
+	}
+	return Function{}, fmt.Errorf("function %q is not in the function list", name)
+}
+
+// symbolAddressRe is the only spelling of an address a symbol map accepts: no decimal, octal, binary, sign or separator.
+var symbolAddressRe = regexp.MustCompile(`^0x[0-9a-fA-F]{1,8}$`)
+
+// symbolEntry is one `[[symbol]]` table of a symbol map.
+type symbolEntry struct {
+	Name        string `toml:"name"`
+	AddressText string `toml:"address"`
+}
+
+type symbolFile struct {
+	Symbol []symbolEntry `toml:"symbol"`
+}
+
+// LoadSymbols reads a symbol map: public names and virtual addresses, never bytes. When wantSHA256 is not empty, the file's
+// SHA-256 must equal it.
+func LoadSymbols(file, wantSHA256 string) (map[string]uint32, error) {
+	raw, err := ReadPinned(file, wantSHA256)
+	if err != nil {
+		return nil, fmt.Errorf("symbol map: %w", err)
+	}
+	return ParseSymbols(raw)
+}
+
+// ParseSymbols parses and validates the text of a symbol map.
+func ParseSymbols(raw []byte) (map[string]uint32, error) {
+	var sf symbolFile
+	dec := toml.NewDecoder(strings.NewReader(string(raw)))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&sf); err != nil {
+		return nil, fmt.Errorf("parse symbol map: %w", err)
+	}
+	out := make(map[string]uint32, len(sf.Symbol))
+	for i, e := range sf.Symbol {
+		if e.Name == "" {
+			return nil, fmt.Errorf("symbol map entry %d has no name", i+1)
+		}
+		if !symbolAddressRe.MatchString(e.AddressText) {
+			return nil, fmt.Errorf("symbol map entry %q: address %q is not 0x followed by one to eight hex digits", e.Name, e.AddressText)
+		}
+		addr, err := strconv.ParseUint(e.AddressText[2:], 16, 32)
+		if err != nil || addr == 0 {
+			return nil, fmt.Errorf("symbol map entry %q: address %q is not a non-zero 32-bit number", e.Name, e.AddressText)
+		}
+		if _, dup := out[e.Name]; dup {
+			return nil, fmt.Errorf("symbol map names %q twice", e.Name)
+		}
+		out[e.Name] = uint32(addr)
+	}
+	return out, nil
+}
+
+// ValidateSymbolsInImage refuses a symbol map that places a name outside the target image, so a map cannot claim an address
+// the executable does not have. It reads only the section table of the target.
+func ValidateSymbolsInImage(target string, syms map[string]uint32) error {
+	if len(syms) == 0 {
+		return nil
+	}
+	raw, err := os.ReadFile(target) //nolint:gosec // G304: the target is the executable the verifier was configured with
+	if err != nil {
+		return fmt.Errorf("symbol map: read the target: %w", err)
+	}
+	img, err := pe.Parse(raw)
+	if err != nil {
+		return fmt.Errorf("symbol map: %w", err)
+	}
+	names := make([]string, 0, len(syms))
+	for name := range syms {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		if !img.Contains(syms[name]) {
+			return fmt.Errorf("symbol map: %q is at 0x%08x, which is outside every section of the target", name, syms[name])
+		}
+	}
+	return nil
+}

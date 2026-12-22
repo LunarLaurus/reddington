@@ -1,0 +1,41 @@
+# Body Harvest - example .reddington/config.toml
+#
+# PLACEHOLDER HASHES: every digest and the public key in this file are
+# SYNTHETIC EXAMPLES, not real upstream values. They are shaped correctly so
+# the file validates, but they must never be treated as real pins. Replace
+# them with values computed from the pinned upstream tree before use.
+#
+# The repository URL and compiler directory are the real Body Harvest values.
+
+[project]
+id = "body-harvest"
+repo = "https://github.com/jaytheham/body-harvest-decompilation"
+base_commit = "0123456789abcdef0123456789abcdef01234567"
+
+[rom]
+name = "baserom.us.z64"
+sha256 = ["1111111111111111111111111111111111111111111111111111111111111111"]
+
+[server]
+url = "https://pah.example.com"
+public_key = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+
+[toolchain]
+mode = "local"
+compiler_dir = "tools/ido5.3_recomp"
+compiler_id = "ido5.3-recomp"
+compiler_dir_sha256 = "2222222222222222222222222222222222222222222222222222222222222222"
+extra_assets = ["mips-linux-gnu", "splat", "rnc_propack_source"]
+
+[assets]
+manifest = "assets.json"
+
+[build]
+command = "make -j{n} VERSION=us QUIET=1"
+verify_command = "make verify"
+match_gate = "rom-sha1"
+
+[work]
+generators = ["permute"]
+shard_count = 512
+salt = "0123456789abcdef"

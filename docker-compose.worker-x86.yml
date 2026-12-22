@@ -1,0 +1,72 @@
+# Reddington x86 worker (Wine). One service, resource-capped for shared hosts.
+#
+# Start it with the compose "up -d" command and this file (see docs/DEPLOYMENT-X86.md).
+#
+# Every setting below can be changed through the environment (or a .env file
+# that you keep out of git). Defaults are shown after ":-".
+#
+# Required (no default, the container refuses to start without them):
+#   REDDINGTON_SERVER_URL, REDDINGTON_PROJECT_REPO, REDDINGTON_CONTRIBUTOR_ID,
+#   REDDINGTON_SUBMISSION_KEY (or REDDINGTON_SUBMISSION_KEY_FILE, a path inside the container)
+# Optional:
+#   REDDINGTON_PROJECT_ID, REDDINGTON_PROJECT_REF, REDDINGTON_LOOP_SLEEP, REDDINGTON_GENERATOR, REDDINGTON_FUNCTION_BATCH
+# Resource caps (Docker refuses a cpus value above the host core count; lower X86_WORKER_CPUS on small hosts):
+#   X86_WORKER_CPUS        cores the container may use at most        (default 16)
+#   X86_WORKER_CPU_SHARES  relative weight under contention; 2 is the
+#                          lowest Docker allows, so other jobs win    (default 2)
+#   X86_WORKER_MEMORY      memory limit                               (default 16g)
+#   X86_WORKER_PIDS        maximum processes                          (default 2048)
+#   X86_WORKER_TMP_SIZE    size of the /tmp tmpfs                     (default 4g)
+#   X86_WORKER_IMAGE       image name                                 (default registry.example.com/reddington/reddington-worker-x86:latest)
+#   X86_WORKER_VOLUME      name of the data volume                    (default reddington-worker-x86-data)
+name: reddington-worker-x86
+
+services:
+  worker-x86:
+    # Built and published by CI. Hosts pull it; nothing is built here.
+    image: ${X86_WORKER_IMAGE:-registry.example.com/reddington/reddington-worker-x86:latest}
+    container_name: reddington-worker-x86
+    init: true
+    restart: unless-stopped
+    cpus: ${X86_WORKER_CPUS:-16}
+    cpu_shares: ${X86_WORKER_CPU_SHARES:-2}
+    mem_limit: ${X86_WORKER_MEMORY:-16g}
+    memswap_limit: ${X86_WORKER_MEMORY:-16g}
+    pids_limit: ${X86_WORKER_PIDS:-2048}
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,nosuid,size=${X86_WORKER_TMP_SIZE:-4g}
+    environment:
+      - REDDINGTON_SERVER_URL
+      - REDDINGTON_PROJECT_REPO
+      - REDDINGTON_CONTRIBUTOR_ID
+      - REDDINGTON_SUBMISSION_KEY
+      - REDDINGTON_SUBMISSION_KEY_FILE
+      - REDDINGTON_PROJECT_ID
+      - REDDINGTON_PROJECT_REF
+      - REDDINGTON_LOOP_SLEEP
+      - REDDINGTON_NICE
+      - REDDINGTON_CONFIG
+      - REDDINGTON_ASSET_MANIFEST
+      - REDDINGTON_COMPILER_ASSET
+      - REDDINGTON_COMPILER_SUBDIR
+      - REDDINGTON_ASSET_TOKEN
+      - REDDINGTON_GENERATOR
+      - REDDINGTON_FUNCTION_BATCH
+    volumes:
+      # Assets, the project checkout, the Wine prefix and state. No host paths.
+      - worker-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "kill -0 \"$$(cat /tmp/entrypoint.pid)\""]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 5m
+
+volumes:
+  worker-data:
+    name: ${X86_WORKER_VOLUME:-reddington-worker-x86-data}

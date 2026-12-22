@@ -1,0 +1,46 @@
+# Widget Workshop (Maxis, 1996, Win95 build): an x86 project, matched one function at a time.
+#
+# The repository URL, the base commit and the target hash are real and public.
+# Every OTHER digest, the compiler directory hash and the server address are
+# synthetic PLACEHOLDERS shaped so the file validates. Replace them with computed
+# values before use.
+
+[project]
+id = "widget-workshop-decomp"
+repo = "https://github.com/LunarLaurus/widget-workshop-decomp"
+base_commit = "03aae449e4e648dfde217d2370c96067e4acba70"
+
+[target]
+kind = "pe-exe"
+name = "WIDGET.EXE"
+sha256 = ["36eaaf6e37bbfe4a2a9400360953cbc24939e555b65ed1ecd4bae07d3c0f2f9c"]
+
+[server]
+url = "https://reddington.example.org"
+
+[toolchain]
+mode = "local"
+runner = "wine"
+compiler_id = "borland-cpp-4.5"
+compiler_dir = ".reddington/tools/bcc45"
+# PLACEHOLDER
+compiler_dir_sha256 = "1111111111111111111111111111111111111111111111111111111111111111"
+
+[assets]
+manifest = "assets.json"
+
+[build]
+command = "reddington-x86gate --target {target} --function {function} --compiler-dir {compiler_dir} --symbols-from-names"
+verify_command = "reddington-x86gate --target {target} --function {function} --compiler-dir {compiler_dir} --functions {functions} --functions-sha256 {functions_sha256} --runner {runner} --strict-paths --flags-from-header --symbols-from-names --max-masked 0"
+match_gate = "func-bytes"
+
+[work]
+generators = ["flags"]
+shard_count = 64
+salt = "0b5e11"
+functions = "functions.toml"
+# PLACEHOLDER
+functions_sha256 = "2222222222222222222222222222222222222222222222222222222222222222"
+
+[agent]
+mcp = "suggested"

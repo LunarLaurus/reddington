@@ -1,0 +1,11 @@
+[
+  {
+    "name": "bcc4.5.iso",
+    "url": "<PRIVATE_STORAGE_URL>",
+    "sha256": "38964eb9e25a7f9509e330f58603f0b25fc567228704cc44757e743f9add6779",
+    "size": 266217472,
+    "unpack": "iso9660",
+    "unpack_include": ["BC45/BIN", "BC45/INCLUDE", "BC45/LIB"],
+    "token_env": "REDDINGTON_ASSET_TOKEN"
+  }
+]

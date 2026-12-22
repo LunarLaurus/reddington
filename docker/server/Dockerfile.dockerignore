@@ -1,0 +1,9 @@
+.git
+.githooks
+**/*.exe
+**/*.dll
+**/*.iso
+**/*.key
+**/.env
+docs
+skills

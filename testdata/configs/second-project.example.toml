@@ -1,0 +1,35 @@
+# Example of a second project onboarded by config only.
+# All digests and keys are PLACEHOLDER values, not real upstream values.
+
+[project]
+id = "demo-open-compiler"
+repo = "https://github.com/example/demo-open-compiler-decomp"
+base_commit = "fedcba9876543210fedcba9876543210fedcba98"
+
+[rom]
+name = "demo.rom"
+sha256 = ["3333333333333333333333333333333333333333333333333333333333333333"]
+
+[server]
+url = "https://self-hosted.example.org"
+public_key = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+
+[toolchain]
+mode = "local"
+compiler_dir = "tools/open-compiler"
+compiler_id = "open-compiler"
+compiler_dir_sha256 = "4444444444444444444444444444444444444444444444444444444444444444"
+extra_assets = ["llvm"]
+
+[assets]
+manifest = "assets.json"
+
+[build]
+command = "make -j{n} QUIET=1"
+verify_command = "make verify"
+match_gate = "rom-sha1"
+
+[work]
+generators = ["permute"]
+shard_count = 128
+salt = "abcdef0123456789"

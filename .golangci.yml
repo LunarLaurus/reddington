@@ -1,0 +1,35 @@
+# The fleet's golangci-lint settings (a shared template), written in the version 2 schema.
+#
+# The fleet template keeps its test-file exclusion under `issues.exclude-rules` and its settings under
+# `linters-settings`, which are version 1 keys: golangci-lint 2.x ignores them, so the exclusion never applied. The
+# same intent is written here under `linters.exclusions` and `linters.settings`.
+version: "2"
+
+run:
+  timeout: 5m
+  go: "1.26"
+
+linters:
+  enable:
+    - errcheck
+    - gosec
+    - gocritic
+    - ineffassign
+    - staticcheck
+    - govet
+    - unused
+  settings:
+    errcheck:
+      check-type-assertions: true
+    gosec:
+      severity: medium
+  exclusions:
+    rules:
+      - path: _test\.go
+        linters:
+          - errcheck
+          - gosec
+
+formatters:
+  enable:
+    - gofmt

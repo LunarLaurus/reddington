@@ -1,0 +1,370 @@
+# The x86 gate: `reddington-x86gate`
+
+`reddington-x86gate` answers one question: does this source file, compiled with the pinned compiler, produce the same bytes as
+one function of the target executable? It is the verify command of an x86 project (see `X86.md` for the whole design). The
+local checker an agent runs and the check the trusted node repeats are this same program.
+
+## Usage
+
+```
+reddington-x86gate --target WIDGET.EXE --function ww_0043c8a4 \
+                   --functions .reddington/functions.toml \
+                   --compiler-dir <dir> [--runner native|wine] [--obj-format omf|coff] \
+                   [--max-masked N] [--symbols symbols.toml] [--symbols-from-names] \
+                   [--flags-from-header] [--functions-sha256 HEX] [--symbols-sha256 HEX] [--strict-paths] [--flags-file .reddington/flags]
+```
+
+Run it from the root of the scratch tree: the source path in the function list is relative to the current directory.
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--target` | none, required | the target PE executable (PE32, i386 only) |
+| `--function` | none, required | the `name` of an entry in the function list |
+| `--functions` | `.reddington/functions.toml` | the function list |
+| `--compiler-dir` | none, required | the root of the unpacked compiler |
+| `--runner` | `native` | `native` runs the compiler directly; `wine` runs it as `wine <tool>` |
+| `--obj-format` | `omf` | `omf` for Borland C++, `coff` for MSVC |
+| `--symbols` | none | a symbol map (below) used to resolve calls and globals |
+| `--symbols-from-names` | off | resolve a fixup target named `fn_XXXXXXXX` or `g_XXXXXXXX` to that address (below) |
+| `--functions-sha256` | none | pinned SHA-256 of the function list; a file that hashes differently is refused (exit 3) |
+| `--symbols-sha256` | none | the same for the symbol map; needs `--symbols` |
+| `--strict-paths` | off | require the function list and symbol map to lie outside the working directory (exit 3 otherwise) |
+| `--max-masked` | `0` | how many unresolved fixup-covered bytes a `SAME` may contain |
+| `--flags-from-header` | off | take the switch set from the source header `flags=` (below); the list entry is used when the header has none |
+| `--flags-file` | `.reddington/flags` | compiler switches that replace the list's `flags` when the file exists |
+
+The function list entry has the keys `name`, `source`, `address`, `size` and `flags` from `X86.md`, and one optional key:
+
+- `symbol`: the function's name as the compiler writes it, or any part of it that is unique. Borland writes `@f$qp1S` for
+  `char f(S*)`, so `symbol = "f"` finds it. When `symbol` is empty the gate tries `name`, and then, if the object defines
+  exactly one function, that one.
+
+## What it does
+
+1. Reads the list entry, then the target, and takes the function's `size` bytes at `address`. If those bytes are not all
+   file-backed bytes of one section, it stops with exit code 3.
+2. Scans the scratch tree before compiling. Every file with the extension `.c .cpp .cc .cxx .h .hpp .hh .inc` under the
+   working directory (not only the function's source) is read, and the gate refuses the whole run (exit 2) if one has:
+   `_emit`, `__emit__`, `__asm`, `_asm`, `asm`, `naked`, `__naked`, `__based`, `_based`, `__pragma` or `_Pragma` as a whole
+   word, or `.byte` anywhere; a `#pragma` other than `pack`, `warn`, `argsused`, `message`, `once` and `hdrstop` (so
+   `#pragma option`, `inline`, `startup`, `exit` and `comment` are refused); or an `#include` whose operand is not a quoted
+   or angle-bracket path, is absolute, or has a `..` segment. Comments and strings are scanned too. A symbolic link with
+   one of those extensions, a file over 4 MiB, and a source that resolves outside the tree through a link are refused.
+   The compiler switch text is scanned for the forbidden tokens as well.
+3. Compiles the source into an object in a private scratch directory, with no shell. Borland:
+   `<dir>/BIN/BCC32.EXE -c <flags> -I<dir>/INCLUDE -o<obj> <src>`. MSVC: `<dir>/bin/cl.exe /c <flags> /I<dir>/include /Fo<obj>
+   <src>`. Only switches on a per-compiler allow list are passed (see "Allowed switches"). With `--runner wine` the command
+   is prefixed with `wine` and every path is written for Windows (see "Wine"); that path is only unit-tested and has not
+   been run on a real Wine.
+4. Reads the object and finds the function: an exact symbol name first, then a unique part of a name. In an OMF object the
+   function's extent is its public symbol in `_TEXT` up to the next public symbol, or the end of the segment. Borland's
+   inline functions and template members live in virtual (communal) segments and are found by name too. In a COFF object the
+   extent is the symbol in its code section up to the next symbol in that section.
+5. Handles every fixup (OMF) or relocation (COFF), that is every call target or data address the linker fills in. If the
+   symbol map knows the fixup's symbol, the gate computes the value the linker would write and compares it with the target's
+   bytes at that place (see "Symbol map"). Any other fixup is masked: its bytes are skipped and counted.
+6. Compares the function with the target over the whole declared size. The object's function must be exactly `size` bytes
+   long: there is no allowance for trailing padding.
+
+The `DIFFERENT` line gives the position of the first differing byte and never the byte values, so the output does not
+copy target bytes. The one exception is a resolved fixup that does not match: the line names the symbol and gives the expected
+and the original address, never raw bytes (`fixup at 0x00401004 to "_printf": expected address 0x00402010, the target calls
+address 0x00402000`), so a contributor can see which reference is wrong.
+
+A masked byte is only a claim that the value comes from the linker. A `SAME` with masked bytes needs a link step or an address
+check to confirm the masked values. That is why `--max-masked` defaults to `0`: a project allows masking on purpose.
+
+## Symbol map
+
+`--symbols FILE` names a TOML file of public names and addresses, never bytes:
+
+```toml
+[[symbol]]
+name    = "_printf"
+address = "0x004043ac"
+```
+
+For a 4-byte fixup against a mapped symbol, the expected value is `address + addend` for an absolute reference, and
+`address + addend - (site + 4)` for a call or jump, where `site` is the virtual address of the fixup and the addend is the
+value the compiler left in the object (plus any displacement the fixup record carries). The gate compares that value with the
+target. A call to the wrong function is therefore a difference, not a masked byte. With a complete map, a function with calls
+is `SAME` with `masked 0`. A fixup whose symbol is not in the map, or that is not 4 bytes wide, or has no named target, is
+masked as before and limited by `--max-masked`. Names are the compiler's own (`_printf`, `@g$qv`, `?f@@YAXXZ`).
+
+A map is refused when it names a symbol twice, spells an address in any form but `0x` and one to eight hex digits (no decimal,
+octal, binary, sign or separator), uses address 0, or places a name outside every section of the target (the gate reads the
+section table before it compiles). An entry in the map wins over an address spelled in the same name.
+In a project config the map is `work.symbols` (a bare file name in `.reddington`) with `work.symbols_sha256`, both or neither;
+the worker, the agent bridge and the trusted verifier take the file with `--symbols` and fill `{symbols}` and `{symbols_sha256}`
+in the pinned verify command, and the pin always comes from the config, never from the caller.
+
+## Data tables
+
+A reference into the module's own initialised data that is not a string (a Borland exception-frame table is the usual case) is
+compared by content, not masked. The extent is the object's own: from the referenced offset to the end of that data segment,
+never from source text, and at most 256 bytes (a larger extent is `DIFFERENT`, not cut short).
+
+- The address the code loads must lie in a section of the target that holds initialised data and is not code, and the whole
+  extent must be file-backed bytes of that section; otherwise the verdict is `DIFFERENT`. A table in the BSS supplies no bytes
+  and stays masked.
+- Literal bytes must equal the target's. A fixup inside the extent is resolved by the usual rules: a named symbol through the
+  symbol map (a type descriptor such as `@$xt$3Tab` is named like any other symbol), and a pointer into the same data segment
+  against the segment's place in the target, which is the loaded address minus the offset. A fixup the gate cannot resolve is
+  counted as masked, so `--max-masked 0` fails until the symbol map supplies it. A relative fixup or a pointer to another
+  segment is masked too.
+- A pointer into the same segment is followed to its own extent, two levels deep (the table the code loads, and what its
+  pointers lead to). A pointer at the second level is checked as a value but its target is not walked, so bytes reachable only
+  through a third level are not compared.
+- Two references that put the same data segment at different addresses are `DIFFERENT`.
+- The `SAME` line gains `N data-table bytes checked` (literal bytes and resolved pointers compared).
+
+## Member functions
+
+The function list names every function `fn_XXXXXXXX`, and a source names its function that way. A destructor or a constructor cannot:
+the compiler names it after its class (`@Owner@$bdtr$qv`). When the list entry's symbol is spelled `fn_` and eight hex digits and the
+object has no function of that name, the gate takes the object's only code function. The code functions are the public functions in
+the module's code segment (inline functions are not among them). An object with none, or with two or more (a source that defines a
+helper next to the function), is refused and the verdict says how many code functions it defines. The named function wins when it is
+there. Nothing else changes: the chosen function must equal the original at the address, with the size and `ret` rules, and any other
+symbol that is not found is still not found. `tools/symbols_list.py` in a project follows the same rule.
+
+## Names that carry an address
+
+With `--symbols-from-names`, a fixup target whose name contains `fn_` or `g_` followed by exactly eight hex digits is
+resolved to that address, as if the symbol map listed it. A Widget Workshop source names every extern after the address it
+claims (`fn_0043f799`, `g_00494af4`), so the gate checks that claim against the original bytes. Borland decorates the
+names, and the compiler's own spellings are matched: `@fn_0043f799$qv` for a function, `_g_00494af4` for a global,
+`@S@fn_00433706$qv` for a member. A name part counts only when it stands alone: `xfn_0043f799`, `fn_0043f79` (seven
+digits), `fn_0043f7999` (nine) and a name that spells two different addresses stay unresolved and are masked like any
+other unmapped symbol. An entry in `--symbols` wins over a name. The option is off by default, and the `SAME` line format
+does not change (`SAME 6 bytes at 0x0044081d (resolved 1, masked 0)`).
+
+## References into the module's own segments
+
+A compiler also writes fixups that name no symbol but a segment of the same object: a `switch` jump table (its entries and the
+jump's operand point into `_TEXT`), a `double` or `float` constant (Borland puts it in `_TEXT` right after the function's
+`ret`) and a string literal (it points into `_DATA`). The compiler leaves the offset inside that segment in the bytes. The gate
+checks two kinds against the target and counts them in the `SAME` line, for example `resolved 7 self-segment references`:
+
+- **Code in the function itself.** The offset lands inside the function, so the target must hold the function's address plus
+  the distance from the function's start. A table entry or operand that points elsewhere is a difference, and the line says
+  which reference (`self-segment reference at 0x0040100e: ...`). The table and constant bytes themselves are part of the
+  function and are compared like any other byte.
+- **A string literal.** The offset starts a string of printable text that ends in a NUL, all supplied by the object. The target
+  must hold the same bytes at the address the function uses. A string that differs, or an address outside the image, is a
+  difference. The line never prints the target's bytes.
+
+Everything else stays masked and counts against `--max-masked`: a reference to the BSS or to initialised data that is not a
+string, to other code of the module, past the end of the function, to an empty string or one that is not text, any relative
+reference, and any that is not 4 bytes wide. So a function that uses a static variable or an initialised table must name it as
+an address-named extern (`g_XXXXXXXX`), as the packet rules say.
+
+Known weakness: the same text found anywhere in the target matches, even at an address other than the original's. Whether the
+data segment is laid out the same way is the business of the link and stitch steps, not of this check. Only OMF objects
+(Borland) carry this information; `coff` fixups are unchanged. `stitch` and `Patch` still leave such references unresolved.
+
+The ret rule for open functions (see above) is relaxed in one case: the bytes after the last ret may be a constant that the
+function's own code refers to, with up to three zero bytes of alignment between them.
+
+## Allowed switches
+
+The switches are an allow list, not a deny list: a switch not matching it is refused with exit 3 and the compiler never runs.
+The list holds the code-generation switches only.
+
+- Borland (`BCC32`): `-3 -4 -5`; `-O`, `-O1`, `-O2`, `-Od`, `-Ox`, `-Os`, `-Ot` and `-O<letter>` or `-O-<letter>` for
+  `a b c e g i l m p v z I W S`; `-r -r- -rd`; `-k -k-`; `-x -x- -xp -xd`; `-RT -RT-`; `-p -pr -pc -ps`; `-a -a1 -a2 -a4 -a8`
+  (and `-a-`); `-K -K2 -K-`; `-d -b -u -N -C -A -Z` (each also with a trailing `-`); `-f -ff -fp -f87 -f287` (and `-f-`
+  forms); `-v- -vi -vi-`; `-V`, `-V<char>`; `-Jg`; and warnings `-w`, `-w-`, `-wxxx`, `-w-xxx`.
+- Left out on purpose: `-I -L -D -U` (paths and macros), `-B -E -T` (assembler), `-S -P -H` (assembly output, forced mode,
+  pre-compiled headers), `-o -n -e -l` (file names, linker), `-M -R` (map and browser files), `-W -tW` (target type), `-g -j`,
+  `-v` (debug information) and `@file` (response file).
+- MSVC (`cl`): `/O1 /O2 /Od /Ox /Os /Ot /Oy /Ob0-2 /Og /Oi`, `/G3`-`/G6 /GB /Gd /Gr /Gz /Gy /GF /GR /GX /Gs`, `/ML /MT /MD`,
+  `/W0`-`/W4 /w`, `/Za /Ze /Zp[n]`, `/EHs /EHsc`, `/arch:xxx`; with `/` or `-` as the prefix.
+
+The function list or `.reddington/flags` can therefore choose how to compile but not where to write, what to include, what
+to define or which assembler to run. The gate adds `-c`, `-I<dir>/INCLUDE` and `-o<obj>` itself.
+
+## Wine
+
+With `--runner wine` the gate writes every path the Windows compiler sees in Windows form, the way the kit's `bcwine` does:
+an absolute Unix path such as `/opt/bc5/BIN/BCC32.EXE` becomes `Z:\opt\bc5\BIN\BCC32.EXE` (Wine maps the Unix root to
+drive `Z:`), a path with a drive keeps it, and every separator is a backslash, so `-I`, `-o` and the source path read
+`-IZ:\opt\bc5\INCLUDE`, `-oZ:\tmp\...\out.obj` and `src\f.cpp`. BCC32 does not treat a leading `/` as a switch (it takes
+it as a file name), so the conversion is for Wine's sake, not to avoid a switch. The conversion is unit-tested
+(`WinePath`); it has not been run on a real Wine.
+
+## Trust boundary
+
+A patch is written into the same scratch tree the gate runs in. The gate therefore treats everything in the tree as
+contributor-controlled, except what the verifier pins or places outside it:
+
+- Pass `--functions` and `--symbols` as paths outside the patched tree and add `--strict-paths`, which refuses a list or map
+  that lies inside the working directory, whether it is written there or only reaches there through a link (a link in the tree that points out is still refused, because a patch can repoint it). The scratch copy of either file is then never read.
+- Pass `--functions-sha256` and `--symbols-sha256` with the hashes pinned in the project config. The gate hashes the bytes it
+  is about to use and refuses a mismatch (exit 3), so a patch that replaces the list (for example to change a size) is caught
+  even if the verifier forgets `--strict-paths`.
+- `.reddington/flags` is read from the tree on purpose (the `flags` generator writes it), but every switch in it must be on
+  the allow list.
+- The gate cannot tell which files a patch changed (it has no baseline); the verifier decides which paths a patch may write
+  and the gate scans all of the tree's sources and headers regardless.
+
+## `regress`: check a whole list
+
+```
+reddington-x86gate regress --target T --functions list.toml --compiler-dir D \
+                   [--symbols FILE] [--symbols-from-names] [--max-masked N] [--jobs N] [--json]
+```
+
+`regress` runs the single-function check for every entry of the list, each with its own scratch directory and under the same
+refusals, pins (`--functions-sha256`, `--symbols-sha256`) and `--strict-paths` as a single check. The switches come from the
+list; `.reddington/flags` applies to the single-function mode only. It prints one line per function in list order,
+
+```
+ww_0044081d 0x0044081d 6 SAME 6 bytes at 0x0044081d (resolved 1, masked 0)
+```
+
+and a summary:
+
+```
+130 functions: 130 SAME, 0 DIFFERENT, 0 refused, 0 compile failed, 63 resolved references, 0 masked
+```
+
+A function that could not be checked at all (its address is outside the file data, its source is missing) prints
+`ERROR ...` and adds ` N errors,` to the summary. `--jobs` (default 2) is how many functions are checked at once; a larger
+number is cut to 4, and a number below 1 is a bad argument. Exit codes, highest first: `3` any error or bad arguments, `2` any
+compile failure or refused source, `1` any DIFFERENT, `0` every function SAME. A forbidden file anywhere in the tree refuses
+every function, as it does in a single check.
+
+`--json` prints one JSON document instead of the lines: `functions` (each with `name`, `address`, `size`, `verdict`
+(`SAME`, `DIFFERENT`, `REFUSED`, `COMPILE-FAILED`, `ERROR`), `resolved`, `masked`, `first_diff` (the position inside the
+function of the first difference, or null) and `detail`), `summary` (the counts) and `exit_code`. The order of the keys is
+fixed. It holds names, addresses, sizes, verdicts, counts and positions, never target bytes.
+
+## `stitch`: write the compiled bytes into a copy of the image
+
+```
+reddington-x86gate stitch --target T --functions list.toml --compiler-dir D \
+                   [--symbols FILE] [--symbols-from-names] --out stitched.exe [--report FILE] [--from-zero]
+```
+
+`stitch` compiles every function of the list as the gate does, and writes the bytes the linker would write (the compiler's
+bytes with every fixup replaced by the value computed from the symbol map or the name-encoded address, the same value the
+comparison uses) into a copy of the target at the function's address. The address is mapped to a file offset through the PE
+section table. Bytes outside the functions stay exactly as in the original. Per function:
+
+- `STITCHED`: its bytes were written.
+- `SKIPPED`: a fixup is unresolved (not in the map, not 4 bytes wide, or no name). The original bytes stay, and the reason
+  names the fixup. A skip is not an error.
+- `REFUSED`: it did not compile or was refused (exit 2), its compiled size is not the declared size or it is not in the
+  object (exit 1), or its address is not inside the file data of one section (exit 3). The original bytes stay.
+
+Two functions whose ranges overlap are refused for the whole run (exit 3). The report ends with the counts and the proof line:
+
+```
+functions stitched: 30
+bytes stitched: 612
+functions skipped: 2
+functions refused: 0
+stitched image equals the original: yes, 0 differing bytes
+```
+
+When every stitched function is a verified match, the image equals the original, so `no` (exit 1) means a function that
+compiles to other bytes, or a bug. `--from-zero` starts from an image whose function ranges are zero-filled instead of a copy,
+so equality shows that the compiled bytes alone reproduce the stitched ranges and not that the original was already there. A
+skipped or refused function is restored from the original after stitching, so it neither helps nor hurts that proof. The
+output file is written even when the answer is `no`, so it can be inspected; `--report FILE` also saves the report. `--out`
+may not be the same file as `--target` (exit 3, nothing is compiled): the original is never overwritten. The report names
+positions and counts and never prints target bytes. Exit codes, highest first: `3`, `2`, `1` (a different function or an image
+that does not equal the original), `0`.
+
+## Switch sets in the source header
+
+A function's source starts with a header comment, for example `// 0x0044081d MATCH flags=-3 -O1`. That `flags=` is the
+project's durable record of the function's switch set. With `--flags-from-header` the gate uses it. The precedence is
+`.reddington/flags` in the scratch tree (single mode only, for local experiments), then the source header, then the `flags`
+of the function list. The header is read strictly (`gate.HeaderFlags`): only the block of `//` lines at the very top of the
+file counts (a blank or code line ends it), there may be one `flags=` in it, it must name at least one switch, and every
+switch must be on the allow list. A header that breaks a rule makes the gate refuse the source (exit 2) before compiling.
+`regress` and `stitch` read headers too when they are given the flag. The pinned function list is never edited by a patch:
+its `flags` is the baseline, and the header wins.
+
+## Open functions
+
+A function list entry has either a `size` (a matched function) or a `gap` (an open one), never both. `gap` is the distance to
+the next function start: an upper bound on the size, not the size. An open function gets its size from its source header,
+`size=N` (read strictly: the header block only, once, a plain decimal number from 1; N may not exceed the gap). The gate then
+holds the candidate to that size exactly, as for any function. When N is smaller than the gap it adds one rule: the compiled
+function must end in a `ret` (`c3`, or `c2` with a 16-bit count) at that size. Borland compiles a function to one shared
+epilogue, so a function that really ends at the declared size ends in a ret there, and a candidate that equals only the first
+bytes of a longer function and stops before its ret is DIFFERENT (`the function does not end in ret at size N`). Real data shows
+that what follows a function up to the next Ghidra start is often other code or data, not padding, so the gate does not judge
+those bytes: a SAME carries the note `bytes N..gap follow the function (not verified)`. A source with no `size=`, a bad one, or
+one larger than the gap is refused (exit 2). `reddington-x86gate --functions open.toml --function NAME --flags-from-header` runs it; an
+entry with no `flags` takes them from the header.
+
+## One function, one confirmation
+
+A match is only a claim until the trusted verifier confirms it. The server counts a function as matched only on a `verified`
+ledger event, written by `POST /verified` when the claim is signed with the project's verifier key. `reddington-worker
+--process` reports a confirmation when `REDDINGTON_VERIFIER_SEED` is set (the verifier's seed, never a contributor's), and for
+a func-bytes run it verifies the first claimed key in sorted order only: several switch sets can reproduce one function, and
+that function is verified once and gets one pull request. The `flags` generator offers nothing for a source whose header says
+`MATCH`.
+
+## The `flags` generator
+
+`internal/adapters/x86/flagsgen` is the generator kind `flags`. It proposes the same source compiled with another switch set,
+as a one-line edit of the source header (the `flags=` value is replaced, or ` flags=SET` is added to the first header line,
+or a one-line header is added to a file that has none; line endings and every other byte are kept). The candidate's only
+file is the function's source, so what the worker scores, what the trusted verifier repeats and what a pull request would
+carry are the same bytes. The project's verify command needs `--flags-from-header`. The sets, in this fixed order (it
+defines the shard positions):
+
+```
+-3    -3 -r-    -3 -O1    -3 -O1 -r-    -3 -O2    -3 -O2 -r-
+```
+
+The set the source header already declares is left out. Sharding is by position, as for every generator: position % shard
+count equals the shard index. Every set is checked against the gate's allow list when the generator is built
+(`gate.CheckSwitches`), so it can never propose a set the gate would refuse, and a header that breaks the strict rules is an
+error. A candidate is a match only when the gate says so. Several sets can match one function (a one-call wrapper compiles
+the same under `-O1` and `-O2`); each is verified on its own.
+
+## The trusted processor
+
+For a func-bytes project, `trusted.Submission` carries `FuncBytes` (the function, the target and the pinned function list on
+the verifier's machine, and an optional symbol map). The processor adds, from the config and never from the caller: the
+function list's SHA-256, the runner, the accepted target SHA-256 list, and the toolchain directory as the compiler
+directory. The verifier refuses a target whose SHA-256 is not in the list before it runs anything. `reddington-worker
+--process` needs `--function`, `--target` and `--functions` for such a project.
+
+## Output and exit codes
+
+The single-function mode prints one line; `regress` and `stitch` print their own reports (above). Normal results go to stdout; an exit-3 problem goes to stderr.
+
+| Exit | Meaning | Example line |
+|---|---|---|
+| `0` | same bytes | `SAME 11 bytes at 0x0043c8a4 (resolved 0, masked 0)` |
+| `1` | different bytes, or the object has no such function, or its size is not `size` | `DIFFERENT byte 9 (address 0x00401009) differs` |
+| `2` | the compile failed, the compiler wrote no usable object, or a source or header was refused | `COMPILE-FAILED compile failed: exit status 1: Error f.cpp 1: ...` |
+| `3` | bad arguments or an unreadable or invalid file (target not PE32 i386, list entry missing, address outside the file, a switch not on the allow list, a pin that does not match, a list inside the tree under `--strict-paths`) | `ERROR --target is required` |
+
+Exit 1 and 2 are about the candidate source; exit 3 is about the setup, so a caller can retry a candidate on 1 or 2 and stop
+on 3.
+
+## Object formats
+
+- OMF (Borland C++ 4.x and 5.x): the record types THEADR, COMENT, LNAMES, SEGDEF, GRPDEF, PUBDEF, EXTDEF, COMDEF, LEDATA,
+  LIDATA, FIXUPP and MODEND in their 16-bit and 32-bit forms, with checksums checked. Libraries (`.lib`), Microsoft-style
+  COMDAT records, and the records that renumber externals or patch data (LCOMDEF, CEXTDEF, BAKPAT, NBKPAT) are refused with a
+  clear error. A Borland virtual segment counts as a function only when its COMDEF places it in a code segment, so a vtable
+  is never matched as one.
+- COFF (MSVC, i386): sections, symbols and relocations. `/bigobj` files and other machines are refused.
+
+A truncated or corrupt object is an error, never a panic or a partial result. The OMF and COFF readers have Go fuzz tests
+(`go test -fuzz FuzzParse ./internal/adapters/x86/omf`).
+
+## Tests
+
+Every test builds its objects and executables from bytes inside the test (package `x86fixture`) and uses a stub compiler
+through the `Runner` interface. No compiler, game file or object from a real project is needed.

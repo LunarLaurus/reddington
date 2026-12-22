@@ -1,0 +1,90 @@
+// Package protocol defines the signed wire contract between client and server.
+// This file is parent-owned; implementation legs add behaviour in other files.
+package protocol
+
+import "crypto/ed25519"
+
+// Manifest is the signed, publicly readable job description for one project generation.
+type Manifest struct {
+	ProjectID         string            `json:"project_id"`
+	ConfigHash        string            `json:"config_hash"`
+	Repo              string            `json:"repo"`
+	BaseCommit        string            `json:"base_commit"`
+	CompilerID        string            `json:"compiler_id"`
+	GeneratorVersions map[string]string `json:"generator_versions"`
+	ShardCount        int               `json:"shard_count"`
+	AssetManifestURL  string            `json:"asset_manifest_url"`
+	ServerPublicKey   string            `json:"server_public_key"`
+}
+
+// Lease is a time-limited claim on one shard.
+type Lease struct {
+	ID         string `json:"id"`
+	JobKey     string `json:"job_key"`
+	ProjectID  string `json:"project_id"`
+	ConfigHash string `json:"config_hash"`
+	Generator  string `json:"generator"`
+	// Function names the one function a lease is for, in projects whose unit of work is a
+	// function. It is omitted when empty, so leases of other projects keep their bytes.
+	Function      string `json:"function,omitempty"`
+	ShardIndex    int    `json:"shard_index"`
+	ShardCount    int    `json:"shard_count"`
+	ExpiresAtUnix int64  `json:"expires_at_unix"`
+}
+
+// ResultRow is a compact outcome; file bodies never travel.
+type ResultRow struct {
+	Name          string `json:"name"`
+	Key           string `json:"key"`
+	Outcome       string `json:"outcome"`
+	Cached        bool   `json:"cached"`
+	Score         int    `json:"score"`
+	Shape         string `json:"shape"`
+	BuildError    bool   `json:"build_error"`
+	Regression    bool   `json:"regression"`
+	ElapsedMS     int64  `json:"elapsed_ms"`
+	ToolchainHash string `json:"toolchain_hash"`
+	CompilerID    string `json:"compiler_id"`
+}
+
+// Result is one idempotent submission, keyed by (job_key, row.key).
+type Result struct {
+	LeaseID    string `json:"lease_id"`
+	ProjectID  string `json:"project_id"`
+	ConfigHash string `json:"config_hash"`
+	JobKey     string `json:"job_key"`
+	// Function must equal the lease's function. Omitted when empty.
+	Function      string      `json:"function,omitempty"`
+	ContributorID string      `json:"contributor_id"`
+	Rows          []ResultRow `json:"rows"`
+}
+
+// LedgerEvent is one JSONL line in the authoritative event log.
+type LedgerEvent struct {
+	TSUnix        int64  `json:"ts_unix"`
+	Kind          string `json:"kind"`
+	ProjectID     string `json:"project_id"`
+	ConfigHash    string `json:"config_hash"`
+	JobKey        string `json:"job_key"`
+	Generator     string `json:"generator,omitempty"`
+	ContributorID string `json:"contributor_id"`
+	CompilerID    string `json:"compiler_id"`
+	Detail        string `json:"detail"`
+}
+
+// SignedEnvelope carries canonical JSON bytes and an Ed25519 signature.
+type SignedEnvelope struct {
+	Payload   []byte `json:"payload"`
+	Signature []byte `json:"signature"`
+}
+
+// Implemented by the protocol leg.
+func CanonicalJSON(v any) ([]byte, error) { return canonicalJSON(v) }
+
+func SignEnvelope(priv ed25519.PrivateKey, payload []byte) (SignedEnvelope, error) {
+	return signEnvelope(priv, payload)
+}
+
+func VerifyEnvelope(pub ed25519.PublicKey, env SignedEnvelope) ([]byte, error) {
+	return verifyEnvelope(pub, env)
+}

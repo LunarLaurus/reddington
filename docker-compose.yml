@@ -1,0 +1,21 @@
+# Reddington coordinator stack. The server binds only to the compose network;
+# cloudflared is the only process with outbound access to Cloudflare.
+services:
+  reddington-server:
+    # Built and published by CI. Hosts pull it; nothing is built here.
+    image: ${REDDINGTON_SERVER_IMAGE:-registry.example.com/reddington/reddington-server:latest}
+    # Config, ledger and signing key live in the volume below (the image writes a first-start config there).
+    volumes:
+      - reddington-state:/var/lib/reddington
+    # No host port publishing: traffic enters through cloudflared only.
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    command: tunnel --config /etc/cloudflared/config.yml run
+    volumes:
+      - ~/.cloudflared:/etc/cloudflared:ro
+    depends_on:
+      - reddington-server
+
+volumes:
+  reddington-state:

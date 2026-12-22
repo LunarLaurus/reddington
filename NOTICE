@@ -1,0 +1,18 @@
+Reddington
+Copyright 2026 LunarLaurus
+
+This repository's own code and documents are licensed under the Apache License, Version 2.0 (see LICENSE). Third-party code keeps its
+own terms and is not relicensed by this file.
+
+Go modules used (each under its own licence, read from the module's LICENSE file at the version in go.mod):
+
+  github.com/pelletier/go-toml/v2   MIT
+  github.com/zalando/go-keyring     MIT
+  github.com/danieljoos/wincred     MIT (indirect)
+  github.com/godbus/dbus/v5         BSD 2-clause (indirect)
+  golang.org/x/arch                 BSD 3-clause, Google LLC
+  golang.org/x/sys                  BSD 3-clause, Google LLC (indirect)
+
+Reddington drives and checks compilers, executables and game data that it does not contain and does not license: the Borland and
+Microsoft toolchains and the programs being decompiled belong to their owners, and a contributor supplies their own copies. Nothing
+in this repository grants any right in them.

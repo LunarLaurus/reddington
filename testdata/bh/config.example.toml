@@ -1,0 +1,45 @@
+# Example .reddington/config.toml for Body Harvest.
+#
+# Copy this into the root of https://github.com/jaytheham/body-harvest-decompilation
+# at the pinned base commit and replace every REPLACE_WITH_... placeholder with
+# a value you have actually measured. Placeholders are deliberate: Reddington
+# fails closed on a placeholder hash rather than guessing one.
+
+[project]
+id = "body-harvest"
+repo = "https://github.com/jaytheham/body-harvest-decompilation"
+# Pinned upstream master head (2026-11-30); matches the commit at which the
+# compiler directory digest and asset manifest were measured.
+base_commit = "a1f8ceaca117b1e23c7a345d1d1be3846d859c3c"
+
+[rom]
+name = "baserom.us.z64"
+# SHA-256 of the contributor's legally obtained baserom.us.z64 (12,582,912 bytes).\n# Verified against the local dump and recorded in\n# C:/Users/example/Documents/example-project/pins.toml. The file itself is\n# never bundled, uploaded or written to a result row; only this hash is.
+sha256 = ["d4b2654d6d903e43454bffdf025eeb4a954d8fafefab64dc5f8cf0e6dd392a74"]
+
+[server]
+url = "https://pah.example.com"
+public_key = "REPLACE_WITH_BASE64_ED25519_PUBLIC_KEY"
+
+[toolchain]
+mode = "local"
+compiler_dir = "tools/ido5.3_recomp"
+compiler_id = "ido5.3-recomp"
+# SHA-256 of the whole identity-bearing directory, not just cc. Measured with
+# verify.HashDir on 2026-11-30; see docs/bodymarvest.md for the commit, the
+# method and the exact 16 files.
+compiler_dir_sha256 = "dd80453f18d1aaf87ccd2be74e0aa4887474b146fb35e89c0140ded63d02866c"
+extra_assets = ["mips-linux-gnu", "splat", "asm-differ", "rnc_propack_source"]
+
+[assets]
+manifest = ".reddington/assets.json"
+
+[build]
+command = "make -j{n} VERSION=us QUIET=1"
+verify_command = "make verify"
+match_gate = "rom-sha1"
+
+[work]
+generators = ["permute"]
+shard_count = 512
+salt = "REPLACE_WITH_HEX_SALT"

@@ -1,0 +1,157 @@
+package gate
+
+import (
+	"encoding/binary"
+	"fmt"
+
+	"reddington/internal/adapters/x86/object"
+)
+
+const (
+	// maxDataTable is the most bytes of the module's initialised data one reference may ask the gate to compare. A larger
+	// extent is refused, not truncated: a cap that silently cut the comparison short would be a hole.
+	maxDataTable = 256
+	// maxDataDepth is how many levels of pointers back into the same data segment are followed: the table the code loads
+	// (level 1) and the data its own pointers lead to (level 2). A pointer at the second level is checked as a value but its
+	// target is not walked.
+	maxDataDepth = 2
+)
+
+// dataTables is the state of the table checks of one function: where each data segment sits in the target, and which of its
+// bytes were already accounted for, so two references to the same table are neither compared nor counted twice.
+type dataTables struct {
+	base map[int]uint32
+	seen map[int][]bool
+}
+
+func newDataTables() *dataTables {
+	return &dataTables{base: map[int]uint32{}, seen: map[int][]bool{}}
+}
+
+// dataTableState accumulates what one walk found.
+type dataTableState struct {
+	dataBytes int
+	masked    int
+}
+
+// checkDataTable compares the initialised data the object supplies from offset to the end of its segment segIdx with the
+// target at address, which is where the function's code says the data is. The extent comes from the object alone, never
+// from source text.
+//
+// Literal bytes must be equal. A fixup inside the extent is resolved by the usual rules: a named symbol through the map (or
+// the names), and a pointer into the same data segment against the segment's place in the target, which is address minus
+// offset. A fixup that cannot be resolved is counted as masked. A pointer into the same segment is followed to its own
+// extent, to a depth of maxDataDepth. The target must hold the extent in file-backed bytes of an initialised data section
+// that is not code, and the extent must not exceed maxDataTable bytes.
+func checkDataTable(obj *object.Object, segIdx int, offset, address, site uint32, img imageReader, syms symbolResolver,
+	dt *dataTables) selfResult {
+	seg := obj.Segments[segIdx]
+	if seg.Code || len(seg.Data) == 0 || uint64(offset) >= uint64(len(seg.Data)) {
+		return selfResult{} // the BSS, or an offset past what the object supplies: nothing to compare, stays masked
+	}
+	var st dataTableState
+	bad := walkDataTable(obj, segIdx, offset, address, site, 1, img, syms, dt, &st)
+	if bad != "" {
+		return selfResult{outcome: selfBad, detail: bad, dataBytes: st.dataBytes, masked: st.masked}
+	}
+	return selfResult{outcome: selfOK, dataBytes: st.dataBytes, masked: st.masked}
+}
+
+// walkDataTable is checkDataTable for one extent; it returns the description of the first fault, or "".
+func walkDataTable(obj *object.Object, segIdx int, offset, address, site uint32, depth int, img imageReader, syms symbolResolver,
+	dt *dataTables, st *dataTableState) string {
+	seg := obj.Segments[segIdx]
+	end := len(seg.Data)
+	extent := end - int(offset)
+	where := fmt.Sprintf("data table referenced at 0x%08x", site)
+	if extent > maxDataTable {
+		return fmt.Sprintf("%s: its extent in the object is %d bytes, which exceeds the cap of %d bytes", where, extent, maxDataTable)
+	}
+	base := address - offset
+	if known, ok := dt.base[segIdx]; ok && known != base {
+		return fmt.Sprintf("%s: it puts the data segment at 0x%08x, but an earlier reference put it at 0x%08x", where, base, known)
+	}
+	dt.base[segIdx] = base
+	if !img.InitialisedData(address, extent) {
+		return fmt.Sprintf("%s: the %d bytes at address 0x%08x are not inside an initialised data section of the target "+
+			"(the address is in code, outside the image, or the extent runs past the section)", where, extent, address)
+	}
+	got, err := img.ReadAt(address, extent)
+	if err != nil {
+		return fmt.Sprintf("%s: the target has no readable bytes at address 0x%08x: %v", where, address, err)
+	}
+	if dt.seen[segIdx] == nil {
+		dt.seen[segIdx] = make([]bool, len(seg.Data))
+	}
+	seen := dt.seen[segIdx]
+	fixups := map[int]object.Fixup{}
+	for _, fx := range seg.Fixups {
+		fixups[int(fx.Offset)] = fx
+	}
+	for p := int(offset); p < end; {
+		if seen[p] {
+			p++
+			continue
+		}
+		at := address + uint32(p-int(offset)) //nolint:gosec // G115: p is inside the extent, which is at most maxDataTable bytes
+		fx, isFixup := fixups[p]
+		if !isFixup {
+			seen[p] = true
+			switch {
+			case seg.Mask[p]:
+				st.masked++ // covered by a fixup the gate cannot place: never skipped silently
+			case seg.Data[p] != got[p-int(offset)]:
+				return fmt.Sprintf("%s: byte %d of the table (address 0x%08x) differs", where, p-int(offset), at)
+			default:
+				st.dataBytes++
+			}
+			p++
+			continue
+		}
+		width := fx.Width
+		if width != 4 || p+4 > end {
+			for k := 0; k < width && p+k < end; k++ {
+				seen[p+k] = true
+				st.masked++
+			}
+			p += max(width, 1)
+			continue
+		}
+		for k := 0; k < 4; k++ {
+			seen[p+k] = true
+		}
+		stored := binary.LittleEndian.Uint32(seg.Data[p:]) + fx.Displacement
+		found := binary.LittleEndian.Uint32(got[p-int(offset):])
+		switch {
+		case fx.Relative:
+			st.masked += 4
+		case fx.Symbol != "":
+			target, known := syms.resolve(fx.Symbol)
+			if !known {
+				st.masked += 4
+				break
+			}
+			if want := target + stored; found != want {
+				return fmt.Sprintf("%s: the pointer at address 0x%08x to %q should hold 0x%08x, the target holds 0x%08x",
+					where, at, fx.Symbol, want, found)
+			}
+			st.dataBytes += 4
+		case fx.TargetSegment-1 == segIdx:
+			want := base + stored
+			if found != want {
+				return fmt.Sprintf("%s: the pointer at address 0x%08x into the same data should hold 0x%08x, the target holds 0x%08x",
+					where, at, want, found)
+			}
+			st.dataBytes += 4
+			if depth < maxDataDepth && uint64(stored) < uint64(len(seg.Data)) {
+				if bad := walkDataTable(obj, segIdx, stored, want, site, depth+1, img, syms, dt, st); bad != "" {
+					return bad
+				}
+			}
+		default:
+			st.masked += 4 // a pointer to another segment of the module, or to nothing the gate knows
+		}
+		p += 4
+	}
+	return ""
+}

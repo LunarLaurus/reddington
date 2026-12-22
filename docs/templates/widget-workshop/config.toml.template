@@ -1,0 +1,62 @@
+# Widget Workshop (Maxis, 1996, Win95 build) on a Reddington host. A TEMPLATE: replace the four placeholders below and nothing else,
+# then keep the result on the host as /data/config.toml in the worker volume (REDDINGTON_CONFIG names another file). Do NOT
+# commit the filled file to the public project repository: <SERVER_URL> is a host name that does not belong there. The operator
+# registers the hash of the filled file with the coordinator. See docs/DEPLOYMENT-X86.md, section "A host for Widget Workshop".
+#
+#   <SERVER_URL>         the coordinator's https URL
+#   <BASE_COMMIT>        the full 40-character commit of the project repository at which the two list pins below hold. The worker
+#                        container checks out exactly this commit (REDDINGTON_PROJECT_REF overrides it), so a later push to the
+#                        project repository cannot make the pins fail.
+#   <FUNCTIONS_SHA256>   sha256sum .reddington/functions.toml
+#   <OPEN_SHA256>        sha256sum .reddington/open.toml
+#   <SYMBOLS_SHA256>     sha256sum .reddington/symbols.toml (the project's symbol map: public names and addresses of the compiler
+#                        helpers and class constructors the address-named gate cannot resolve)
+#
+# Everything else is real: the target hash is the Win95 WIDGET.EXE pin of the public repository, and the compiler hash is the
+# hash (verify.HashDir) of the BC45 tree that reddington-assets unpacks from the Borland C++ 4.5 CD image with the rule in
+# assets.json.template (BC45/BIN, BC45/INCLUDE, BC45/LIB). Changing any value changes the config hash, so the coordinator must
+# register the new hash.
+
+[project]
+id = "widget-workshop-decomp"
+repo = "https://github.com/LunarLaurus/widget-workshop-decomp"
+base_commit = "<BASE_COMMIT>"
+
+[target]
+kind = "pe-exe"
+name = "WIDGET.EXE"
+sha256 = ["36eaaf6e37bbfe4a2a9400360953cbc24939e555b65ed1ecd4bae07d3c0f2f9c"]
+
+[server]
+url = "<SERVER_URL>"
+
+[toolchain]
+mode = "local"
+runner = "wine"
+compiler_id = "borland-cpp-4.5"
+compiler_dir = ".reddington/tools/bcc45"
+compiler_dir_sha256 = "e1c280dea8d2f4cf93757d776b80509a44b11c6223ca1bb1d709fdd1561e3d50"
+
+[assets]
+manifest = "assets.json"
+
+[build]
+command = "reddington-x86gate --target {target} --function {function} --compiler-dir {compiler_dir} --symbols-from-names"
+verify_command = "reddington-x86gate --target {target} --function {function} --compiler-dir {compiler_dir} --functions {functions} --functions-sha256 {functions_sha256} --symbols {symbols} --symbols-sha256 {symbols_sha256} --runner {runner} --strict-paths --flags-from-header --symbols-from-names --max-masked 0"
+match_gate = "func-bytes"
+
+[work]
+# A func-bytes project may declare only the function-scoped generators.
+generators = ["flags", "author"]
+# One shard: the author and flags generators work on one function and have no use for shards.
+shard_count = 1
+salt = "0b5e11"
+functions = "functions.toml"
+functions_sha256 = "<FUNCTIONS_SHA256>"
+open = "open.toml"
+open_sha256 = "<OPEN_SHA256>"
+symbols = "symbols.toml"
+symbols_sha256 = "<SYMBOLS_SHA256>"
+
+[agent]
+mcp = "suggested"
