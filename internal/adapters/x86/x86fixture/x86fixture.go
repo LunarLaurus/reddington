@@ -20,6 +20,9 @@ type Func struct {
 	Refs []Ref
 	// SelfRefs lists 4-byte absolute references to a segment of the same module (a jump table entry, a constant, a string).
 	SelfRefs []SelfRef
+	// Static writes the name, in COFF, as a static label (storage class 3, no function type), as Visual C++ writes its
+	// $L labels; a Ref to the name from another function of the fixture then points at it, not at an external.
+	Static bool
 }
 
 // SelfRef is a 4-byte absolute fixup against a segment of the module itself. The offset inside that segment is the value
@@ -262,7 +265,16 @@ func COFFStamped(funcs []Func, compID uint32) []byte {
 		starts[i] = len(code)
 		code = append(code, f.Code...)
 	}
-	ext := externs(funcs, nil)
+	defined := map[string]int{} // the fixture's own names: a reference to one points at its symbol
+	for i, f := range funcs {
+		defined[f.Name] = i
+	}
+	var ext []string
+	for _, name := range externs(funcs, nil) {
+		if _, own := defined[name]; !own {
+			ext = append(ext, name)
+		}
+	}
 	var relocs [][3]int // offset, symbol index, relocation type
 	for i, f := range funcs {
 		for _, r := range f.refs() {
@@ -270,7 +282,11 @@ func COFFStamped(funcs []Func, compID uint32) []byte {
 			if r.Rel {
 				typ = 20 // IMAGE_REL_I386_REL32
 			}
-			relocs = append(relocs, [3]int{starts[i] + r.Offset, len(funcs) + indexOf(ext, r.Symbol), typ})
+			idx, own := defined[r.Symbol]
+			if !own {
+				idx = len(funcs) + indexOf(ext, r.Symbol)
+			}
+			relocs = append(relocs, [3]int{starts[i] + r.Offset, idx, typ})
 		}
 	}
 	const hdr, sec = 20, 40
@@ -327,6 +343,10 @@ func COFFStamped(funcs []Func, compID uint32) []byte {
 		buf.WriteByte(0)
 	}
 	for i, f := range funcs {
+		if f.Static {
+			sym(f.Name, low32(starts[i]), 1, 0, 3)
+			continue
+		}
 		sym(f.Name, low32(starts[i]), 1, 0x20, 2)
 	}
 	for _, name := range ext { // undefined externals: the relocation targets

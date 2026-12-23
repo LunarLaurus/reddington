@@ -21,6 +21,7 @@ const (
 	scnRelocOvfl  = 0x01000000
 	storageExtern = 2
 	storageStatic = 3
+	storageLabel  = 6
 	typeFunction  = 0x20
 
 	headerSize  = 20
@@ -142,7 +143,11 @@ func Parse(data []byte) (*object.Object, error) {
 			}
 			fx := object.Fixup{Offset: at32, Width: w, Relative: typ == 2 || typ == 20}
 			if sym := uint64(le.Uint32(rel[4:])); sym < nSyms {
-				if n, err := symName(data, symPtr, sym, strtab); err == nil {
+				if section, value, ok := ownLabel(data[symPtr+sym*symbolSize:], nSections); ok {
+					// A label of the object's own sections: a reference into that section at the label's offset, as OMF
+					// writes it, so the gate can check it by content.
+					fx.TargetSegment, fx.Displacement = section, value
+				} else if n, err := symName(data, symPtr, sym, strtab); err == nil {
 					fx.Symbol = n
 				}
 			}
@@ -215,6 +220,20 @@ func readSymbols(obj *object.Object, data []byte, symPtr, nSyms uint64, strtab [
 		}
 	}
 	return nil
+}
+
+// ownLabel reports whether the symbol record s is a label defined in one of the object's nSections sections, and gives the
+// section's number (1-based) and the label's offset in it: a static symbol that is not a function (a section symbol such as
+// .rdata, or a compiler label such as $L211) or a label (storage class 6). Externals and static functions keep their names.
+func ownLabel(s []byte, nSections int) (int, uint32, bool) {
+	section := int(binary.LittleEndian.Uint16(s[12:]))
+	isFunc := binary.LittleEndian.Uint16(s[14:])&0xf0 == typeFunction
+	class := s[16]
+	label := class == storageStatic && !isFunc || class == storageLabel
+	if section < 1 || section > nSections || section >= 0x8000 || !label {
+		return 0, 0, false
+	}
+	return section, binary.LittleEndian.Uint32(s[8:]), true
 }
 
 // symName reads the name of symbol number i from the symbol table.

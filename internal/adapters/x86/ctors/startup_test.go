@@ -2,6 +2,7 @@ package ctors
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -90,6 +91,15 @@ func TestTheExitFunctionRightAfterTheStartupFunctionGoesWithIt(t *testing.T) {
 	src := c.Render(0x410394, 46)
 	if !strings.HasPrefix(src, "// 0x00410394 MATCH flags=-3 -O1 size=46\n// 0x004103c2 MATCH flags=-3 -O1 size=16\n\nstruct") {
 		t.Errorf("source:\n%s", src)
+	}
+	// Under several switch sets every set is tried with both functions before any set is tried with the start-up function
+	// alone: one that holds both under the second set must not lose to the start-up function alone under the first.
+	var order []string
+	for _, c := range StartupCandidates(s, []string{"-3 -r-", "-3 -O1"}) {
+		order = append(order, fmt.Sprintf("%s/%d", c.Flags, len(c.Extra)))
+	}
+	if got := strings.Join(order, " "); got != "-3 -r-/1 -3 -O1/1 -3 -r-/0 -3 -O1/0" {
+		t.Errorf("candidate order %q", got)
 	}
 	other := append([]byte(nil), exitCode...)
 	other[3] = 0x5c // another object

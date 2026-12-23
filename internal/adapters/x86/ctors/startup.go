@@ -195,9 +195,11 @@ func StartupCandidates(s Startup, sets []string) []StartupCandidate {
 	if s.Exit != 0 {
 		forms = [][]Header{{{Address: s.Exit, Size: exitSize}}, nil}
 	}
+	// Forms outside, switch sets inside: every set is tried with both functions before any set with the start-up function
+	// alone, which a set that does not reproduce the exit function would otherwise win.
 	out := make([]StartupCandidate, 0, len(sets)*len(forms))
-	for _, flags := range sets {
-		for _, extra := range forms {
+	for _, extra := range forms {
+		for _, flags := range sets {
 			out = append(out, StartupCandidate{Startup: s, Form: "static object of a class with a destructor", Flags: flags,
 				Symbols: syms, Extra: extra})
 		}

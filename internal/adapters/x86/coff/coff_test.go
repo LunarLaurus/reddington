@@ -53,6 +53,38 @@ func TestParseFunctionsAndRelocationMask(t *testing.T) {
 	}
 }
 
+// A reference to a static label of the object's own sections, as Visual C++ writes for its exception handler stub ($L211)
+// or a section symbol (.rdata), is a reference into that section at the label's offset, as OMF writes it: the gate can then
+// check it by content. The label itself is no public.
+func TestAReferenceToAStaticLabelIsAReferenceIntoItsSection(t *testing.T) {
+	fs := []x86fixture.Func{
+		{Name: "_f", Code: []byte{0xb8, 0, 0, 0, 0, 0xc3}, Refs: []x86fixture.Ref{{Offset: 1, Symbol: "$L211"}}},
+		{Name: "$L211", Code: []byte{0x90, 0xc3}, Static: true},
+	}
+	obj, err := Parse(x86fixture.COFF(fs))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := obj.Find("_f")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(f.Fixups) != 1 {
+		t.Fatalf("fixups = %+v", f.Fixups)
+	}
+	if fx := f.Fixups[0]; fx.Symbol != "" || fx.TargetSegment != 1 || fx.Displacement != 6 || fx.Relative || fx.Width != 4 {
+		t.Errorf("fixup = %+v, want one into segment 1 at offset 6", fx)
+	}
+	if _, err := obj.Find("$L211"); !errors.Is(err, object.ErrNotFound) {
+		t.Errorf("the static label is a function: %v", err)
+	}
+	for _, e := range obj.Externs {
+		if e == "$L211" {
+			t.Errorf("the static label is an external: %v", obj.Externs)
+		}
+	}
+}
+
 func TestTheCompIDStampIsRead(t *testing.T) {
 	obj, err := Parse(x86fixture.COFFStamped(funcs, 0x00600c05))
 	if err != nil {
