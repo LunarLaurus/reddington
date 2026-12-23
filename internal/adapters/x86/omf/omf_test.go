@@ -339,3 +339,53 @@ func TestAFixupToTheModulesOwnSegmentRecordsWhichSegment(t *testing.T) {
 		t.Errorf("fixup to an extern = %+v, want TargetSegment 0", fx)
 	}
 }
+
+// build16 is a 16-bit module as Microsoft C 7.0 writes one: call far _g; mov ax, [_v]; mov ax, seg _v; retf.
+func build16() []byte {
+	rec := x86fixture.OMFRecord
+	var ln []byte
+	for _, s := range []string{"", "F_TEXT", "CODE"} {
+		ln = append(ln, x86fixture.OMFName(s)...)
+	}
+	code := []byte{0x9a, 0, 0, 0, 0, 0xa1, 0, 0, 0xb8, 0, 0, 0xcb}
+	out := rec(0x80, x86fixture.OMFName("t"))
+	out = append(out, rec(0x96, ln)...)
+	out = append(out, rec(0x98, []byte{0x28, byte(len(code)), 0, 2, 3, 1})...) // SEGDEF
+	out = append(out, rec(0x8C, append(append(x86fixture.OMFName("_g"), 0), append(x86fixture.OMFName("_v"), 0)...))...)
+	out = append(out, rec(0x90, []byte{0, 1, 2, '_', 'f', 0, 0, 0})...) // PUBDEF _f at 0
+	out = append(out, rec(0xA0, append([]byte{1, 0, 0}, code...))...)   // LEDATA
+	fix := func(locType, off, ext int) []byte {
+		loc := 0xC000 | locType<<10 | off
+		return []byte{byte(loc >> 8), byte(loc), 0x50 | 0x04 | 0x02, byte(ext)} // frame: the target; no displacement
+	}
+	var fx []byte
+	fx = append(fx, fix(3, 1, 1)...) // a 16:16 pointer to _g
+	fx = append(fx, fix(1, 6, 2)...) // the offset of _v
+	fx = append(fx, fix(2, 9, 2)...) // the segment of _v
+	out = append(out, rec(0x9C, fx)...)
+	return append(out, rec(0x8A, []byte{0})...)
+}
+
+func TestSixteenBitFixupsKeepTheirKind(t *testing.T) {
+	obj, err := Parse(build16())
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := obj.Find("_f")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[uint32]object.Fixup{
+		1: {Offset: 1, Width: 4, Symbol: "_g", Kind: object.FixupPointer},
+		6: {Offset: 6, Width: 2, Symbol: "_v", Kind: object.FixupOffset},
+		9: {Offset: 9, Width: 2, Symbol: "_v", Kind: object.FixupSegment},
+	}
+	if len(f.Fixups) != len(want) {
+		t.Fatalf("fixups %+v", f.Fixups)
+	}
+	for _, fx := range f.Fixups {
+		if fx != want[fx.Offset] {
+			t.Errorf("fixup at %d = %+v, want %+v", fx.Offset, fx, want[fx.Offset])
+		}
+	}
+}

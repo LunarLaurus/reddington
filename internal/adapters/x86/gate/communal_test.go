@@ -165,6 +165,20 @@ func TestAnInlineFunctionWithAnUnresolvableReferenceCountsItsBytesAsMasked(t *te
 	}
 }
 
+// A fixup inside inline code with no symbol (one into a segment of the module, as a type record has) is masked too, and the
+// reason says where it is, so the author can see that no name is missing from the map.
+func TestAnInlineFixupWithoutASymbolIsNamedInTheReason(t *testing.T) {
+	body := []byte{0x55, 0x8b, 0xec, 0xe8, 0, 0, 0, 0, 0x5d, 0xc3}
+	toData := object.Fixup{Offset: 4, Width: 4, TargetSegment: 1}
+	obj := inlineObject(communalSeg(dtorName, body, toData))
+	img, target := targetImage(t, callerOf(tDtorAt, 0x401000), nil)
+	v, err := compare(obj, inlineFunction(), img, target, 0, resolver())
+	want := "the inline code " + dtorName + " has a fixup at byte 4 into the module's segment _TEXT, which the gate cannot place"
+	if err != nil || v.Same || !strings.Contains(v.Reason, want) {
+		t.Fatalf("reason %q, %v", v.Reason, err)
+	}
+}
+
 const xtName = "@$xt$3Tab"
 
 // tableObject is an object whose function loads the address of a table in its _DATA (mov eax, table; ret); the table's first

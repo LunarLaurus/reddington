@@ -5,6 +5,7 @@ package x86fixture
 import (
 	"bytes"
 	"encoding/binary"
+	"fmt"
 )
 
 // Func describes one function to place in a synthetic object.
@@ -231,7 +232,10 @@ func OMFModule(funcs []Func, mod *Module) []byte {
 
 // COFF builds an i386 object with one .text section holding every function, one 4-byte DIR32 relocation per fixup, and
 // an external symbol per function.
-func COFF(funcs []Func) []byte {
+func COFF(funcs []Func) []byte { return COFFStamped(funcs, 0) }
+
+// COFFStamped is COFF with an absolute @comp.id symbol of value compID, as Microsoft's compilers write; 0 writes none.
+func COFFStamped(funcs []Func, compID uint32) []byte {
 	var code []byte
 	starts := make([]int, len(funcs))
 	for i, f := range funcs {
@@ -256,6 +260,9 @@ func COFF(funcs []Func) []byte {
 	var buf bytes.Buffer
 	w := func(v any) { _ = binary.Write(&buf, binary.LittleEndian, v) }
 	nsyms := len(funcs) + len(ext)
+	if compID != 0 {
+		nsyms++
+	}
 	w(uint16(0x14c))
 	w(uint16(1))
 	w(uint32(0))
@@ -304,6 +311,9 @@ func COFF(funcs []Func) []byte {
 	}
 	for _, name := range ext { // undefined externals: the relocation targets
 		sym(name, 0, 0, 0, 2)
+	}
+	if compID != 0 { // last, so the relocations' symbol indexes stay as they are
+		sym("@comp.id", compID, -1, 0, 3)
 	}
 	w(low32(4 + strtab.Len()))
 	buf.Write(strtab.Bytes())
@@ -409,5 +419,124 @@ func PEWithData(base uint32, text, data []byte) []byte {
 		buf.WriteByte(0)
 	}
 	buf.Write(data)
+	return buf.Bytes()
+}
+
+// ProgramText is the code section of a synthetic program: its bytes, written once the import table slots are known.
+type ProgramText func(slots []uint32) []byte
+
+// PEProgram builds a synthetic program with a code section, an entry point and an import table. The code section is at
+// RVA 0x1000 and is textSize bytes long; entry is the entry point's offset inside it. The imports, all from dll, get one
+// 4-byte slot each in an .idata section at RVA 0x10000; text receives the virtual addresses of the slots in order so that
+// it can jump through them, and must return exactly textSize bytes. Section alignment is 0x1000.
+func PEProgram(base uint32, textSize int, entry uint32, dll string, names []string, text ProgramText) []byte {
+	return PEProgramData(base, textSize, entry, dll, names, text, nil)
+}
+
+// PEProgramData is PEProgram with a third section, .data at RVA 0x20000 (initialised, writable, not code), holding data;
+// with no data there is no third section.
+func PEProgramData(base uint32, textSize int, entry uint32, dll string, names []string, text ProgramText,
+	data []byte) []byte {
+	const peOff, idataRVA, dataRVA = 0x80, 0x10000, 0x20000
+	le := binary.LittleEndian
+	// .idata: one import descriptor and a null one, the lookup table, the address table, the hint/name entries, the dll name.
+	descSize := 40
+	lookup := descSize
+	iat := lookup + 4*(len(names)+1)
+	hints := iat + 4*(len(names)+1)
+	idata := make([]byte, hints)
+	slots := make([]uint32, len(names))
+	for i, n := range names {
+		at := len(idata)
+		idata = append(idata, 0, 0)
+		idata = append(idata, n...)
+		idata = append(idata, 0)
+		if len(idata)%2 == 1 {
+			idata = append(idata, 0)
+		}
+		le.PutUint32(idata[lookup+4*i:], low32(idataRVA+at))
+		le.PutUint32(idata[iat+4*i:], low32(idataRVA+at))
+		slots[i] = base + low32(idataRVA+iat+4*i)
+	}
+	dllAt := len(idata)
+	idata = append(idata, dll...)
+	idata = append(idata, 0)
+	le.PutUint32(idata[0:], low32(idataRVA+lookup))
+	le.PutUint32(idata[12:], low32(idataRVA+dllAt))
+	le.PutUint32(idata[16:], low32(idataRVA+iat))
+
+	code := text(slots)
+	if len(code) != textSize {
+		panic(fmt.Sprintf("x86fixture.PEProgram: text gave %d bytes, want %d", len(code), textSize))
+	}
+	textRaw := 0x400
+	idataRaw := textRaw + ((textSize + 0x1ff) &^ 0x1ff)
+	dataRaw := idataRaw + ((len(idata) + 0x1ff) &^ 0x1ff)
+	sections := uint16(2)
+	imageEnd := idataRVA + len(idata)
+	if len(data) > 0 {
+		sections, imageEnd = 3, dataRVA+len(data)
+	}
+	var buf bytes.Buffer
+	w := func(v any) { _ = binary.Write(&buf, binary.LittleEndian, v) }
+	dos := make([]byte, peOff)
+	dos[0], dos[1] = 'M', 'Z'
+	le.PutUint32(dos[0x3c:], peOff)
+	buf.Write(dos)
+	buf.WriteString("PE\x00\x00")
+	w(uint16(0x14c))
+	w(sections)
+	w(uint32(0))
+	w(uint32(0))
+	w(uint32(0))
+	w(uint16(224))
+	w(uint16(0x102))
+	opt := make([]byte, 224)
+	le.PutUint16(opt[0:], 0x10b)
+	le.PutUint32(opt[16:], 0x1000+entry)
+	le.PutUint32(opt[28:], base)
+	le.PutUint32(opt[32:], 0x1000)
+	le.PutUint32(opt[36:], 0x200)
+	le.PutUint32(opt[56:], low32(imageEnd))
+	le.PutUint32(opt[92:], 16)
+	le.PutUint32(opt[104:], idataRVA)
+	le.PutUint32(opt[108:], low32(descSize))
+	buf.Write(opt)
+	section := func(name string, size, rva, rawPtr int, flags uint32) {
+		field := [8]byte{}
+		copy(field[:], name)
+		buf.Write(field[:])
+		w(low32(size))
+		w(low32(rva))
+		w(low32((size + 0x1ff) &^ 0x1ff))
+		w(low32(rawPtr))
+		w(uint32(0))
+		w(uint32(0))
+		w(uint16(0))
+		w(uint16(0))
+		w(flags)
+	}
+	section(".text", textSize, 0x1000, textRaw, 0x60000020)
+	section(".idata", len(idata), idataRVA, idataRaw, 0xC0000040)
+	if len(data) > 0 {
+		section(".data", len(data), dataRVA, dataRaw, 0xC0000040)
+	}
+	for buf.Len() < textRaw {
+		buf.WriteByte(0)
+	}
+	buf.Write(code)
+	for buf.Len() < idataRaw {
+		buf.WriteByte(0)
+	}
+	buf.Write(idata)
+	if len(data) > 0 {
+		for buf.Len() < dataRaw {
+			buf.WriteByte(0)
+		}
+		buf.Write(data)
+	}
+	for buf.Len()%0x200 != 0 {
+		buf.WriteByte(0)
+	}
 	return buf.Bytes()
 }

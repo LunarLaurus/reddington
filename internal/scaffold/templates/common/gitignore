@@ -1,0 +1,13 @@
+/orig/*
+!/orig/README.md
+*.obj
+*.exe
+*.dll
+*.pdb
+__pycache__/
+
+# Ghidra projects and exports stay local; ghidra_functions.txt is the one Ghidra file a repository keeps.
+*.gpr
+*.rep/
+*.gzf
+*.jsonl

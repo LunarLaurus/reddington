@@ -23,7 +23,8 @@ Run it from the root of the scratch tree: the source path in the function list i
 | `--functions` | `.reddington/functions.toml` | the function list |
 | `--compiler-dir` | none, required | the root of the unpacked compiler |
 | `--runner` | `native` | `native` runs the compiler directly; `wine` runs it as `wine <tool>` |
-| `--obj-format` | `omf` | `omf` for Borland C++, `coff` for MSVC |
+| `--obj-format` | `omf` | `omf` for Borland C++, `coff` for MSVC; a `--compiler` profile implies it |
+| `--compiler` | none | compiler profile, for example `msvc-7.1`, checked once against the target's Rich header ([X86.md](X86.md#compiler-profiles)) |
 | `--symbols` | none | a symbol map (below) used to resolve calls and globals |
 | `--symbols-from-names` | off | resolve a fixup target named `fn_XXXXXXXX` or `g_XXXXXXXX` to that address (below) |
 | `--functions-sha256` | none | pinned SHA-256 of the function list; a file that hashes differently is refused (exit 3) |

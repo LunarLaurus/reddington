@@ -78,33 +78,6 @@ func TestNameResolver(t *testing.T) {
 	}
 }
 
-func TestSwitchAllowList(t *testing.T) {
-	good := []string{"-3", "-4", "-5", "-O", "-O1", "-O2", "-Od", "-Ot", "-Ob", "-O-b", "-r", "-r-", "-rd", "-v-", "-vi", "-vi-",
-		"-K", "-K2", "-a1", "-a2", "-a4", "-a8", "-d", "-f", "-fp", "-ff", "-Z", "-pr", "-C", "-k-", "-x-", "-wxxx", "-w-par", "-w"}
-	for _, s := range good {
-		if err := checkFlags(families["omf"], []string{s}); err != nil {
-			t.Errorf("%s refused: %v", s, err)
-		}
-	}
-	bad := []string{"-E", "-Exxx", "-B", "-S", "-P", "-I.", "-L.", "-DX=1", "-UX", "-oout.obj", "-nout", "-eout.exe", "-lx", "-H", "-M", "-R",
-		"-Tx", "-W", "-tWE", "@resp", "f.cpp", "", "-3x", "--help", "-O1;rm", "-wxxxx", "-v", "-g1"}
-	for _, s := range bad {
-		if err := checkFlags(families["omf"], []string{s}); err == nil {
-			t.Errorf("%q accepted", s)
-		}
-	}
-	for _, s := range []string{"/O2", "/Gy", "-O2", "/GR-"} {
-		if err := checkFlags(families["coff"], []string{s}); err != nil {
-			t.Errorf("%s refused for coff: %v", s, err)
-		}
-	}
-	for _, s := range []string{"/Fo:x", "/Fe", "/I.", "/D", "/FI", "@r", "/link", "/Tc", "/Zi"} {
-		if err := checkFlags(families["coff"], []string{s}); err == nil {
-			t.Errorf("%q accepted for coff", s)
-		}
-	}
-}
-
 func TestSwitchE(t *testing.T) {
 	cfg := workspace(t, body, "int f() { return 0; }")
 	cfg.Function.Flags = "-3 -Eevil.exe"
@@ -203,7 +176,7 @@ func TestWinePath(t *testing.T) {
 }
 
 func TestWineCommandUsesWindowsPaths(t *testing.T) {
-	name, args, err := buildCommand(families["omf"], "wine", "/opt/bc5", "/tmp/g/out.obj", "src/f.cpp", []string{"-3"}, nil)
+	name, args, err := buildCommand(families["borland"], "wine", "/opt/bc5", "/tmp/g/out.obj", "src/f.cpp", []string{"-3"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,7 +184,7 @@ func TestWineCommandUsesWindowsPaths(t *testing.T) {
 	if name != "wine" || strings.Join(args, "|") != strings.Join(want, "|") {
 		t.Fatalf("wine command = %s %q", name, args)
 	}
-	name, args, err = buildCommand(families["omf"], "native", "/opt/bc5", "/tmp/g/out.obj", "src/f.cpp", []string{"-3"}, nil)
+	name, args, err = buildCommand(families["borland"], "native", "/opt/bc5", "/tmp/g/out.obj", "src/f.cpp", []string{"-3"}, nil)
 	if err != nil || name != "/opt/bc5/BIN/BCC32.EXE" || args[len(args)-1] != "src/f.cpp" {
 		t.Fatalf("native command = %s %q, %v", name, args, err)
 	}

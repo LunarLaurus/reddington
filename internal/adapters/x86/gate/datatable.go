@@ -35,6 +35,16 @@ func newDataTables() *dataTables {
 type dataTableState struct {
 	dataBytes int
 	masked    int
+	// firstMask says what the first masked entry is, for the masked-bytes reason; "" when nothing was masked.
+	firstMask string
+}
+
+// mask counts n masked bytes and keeps the first description.
+func (st *dataTableState) mask(n int, what string) {
+	st.masked += n
+	if st.firstMask == "" {
+		st.firstMask = what
+	}
 }
 
 // checkDataTable compares the initialised data the object supplies from offset to the end of its segment segIdx with the
@@ -55,9 +65,9 @@ func checkDataTable(obj *object.Object, segIdx int, offset, address, site uint32
 	var st dataTableState
 	bad := walkDataTable(obj, segIdx, offset, address, site, 1, img, syms, dt, &st)
 	if bad != "" {
-		return selfResult{outcome: selfBad, detail: bad, dataBytes: st.dataBytes, masked: st.masked}
+		return selfResult{outcome: selfBad, detail: bad, dataBytes: st.dataBytes, masked: st.masked, firstMask: st.firstMask}
 	}
-	return selfResult{outcome: selfOK, dataBytes: st.dataBytes, masked: st.masked}
+	return selfResult{outcome: selfOK, dataBytes: st.dataBytes, masked: st.masked, firstMask: st.firstMask}
 }
 
 // walkDataTable is checkDataTable for one extent; it returns the description of the first fault, or "".
@@ -102,7 +112,8 @@ func walkDataTable(obj *object.Object, segIdx int, offset, address, site uint32,
 			seen[p] = true
 			switch {
 			case seg.Mask[p]:
-				st.masked++ // covered by a fixup the gate cannot place: never skipped silently
+				// covered by a fixup the gate cannot place: never skipped silently
+				st.mask(1, fmt.Sprintf("the byte at address 0x%08x, under a fixup the gate cannot place", at))
 			case seg.Data[p] != got[p-int(offset)]:
 				return fmt.Sprintf("%s: byte %d of the table (address 0x%08x) differs", where, p-int(offset), at)
 			default:
@@ -115,7 +126,7 @@ func walkDataTable(obj *object.Object, segIdx int, offset, address, site uint32,
 		if width != 4 || p+4 > end {
 			for k := 0; k < width && p+k < end; k++ {
 				seen[p+k] = true
-				st.masked++
+				st.mask(1, fmt.Sprintf("the %d-byte fixup at address 0x%08x", width, at))
 			}
 			p += max(width, 1)
 			continue
@@ -127,11 +138,11 @@ func walkDataTable(obj *object.Object, segIdx int, offset, address, site uint32,
 		found := binary.LittleEndian.Uint32(got[p-int(offset):])
 		switch {
 		case fx.Relative:
-			st.masked += 4
+			st.mask(4, fmt.Sprintf("the relative fixup at address 0x%08x", at))
 		case fx.Symbol != "":
 			target, known := syms.resolve(fx.Symbol)
 			if !known {
-				st.masked += 4
+				st.mask(4, fmt.Sprintf("the pointer at address 0x%08x to %q, which the symbol map does not hold", at, fx.Symbol))
 				break
 			}
 			if want := target + stored; found != want {
@@ -156,7 +167,7 @@ func walkDataTable(obj *object.Object, segIdx int, offset, address, site uint32,
 				}
 			}
 		default:
-			st.masked += 4 // a pointer to another segment of the module, or to nothing the gate knows
+			st.mask(4, fmt.Sprintf("the pointer at address 0x%08x into another segment of the module", at))
 		}
 		p += 4
 	}

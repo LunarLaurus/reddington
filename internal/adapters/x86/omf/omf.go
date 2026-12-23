@@ -537,6 +537,10 @@ func iterBlock(r *rec, width, start, depth int) ([]byte, []int) {
 // fixupWidth is the width in bytes of a fixup, by OMF location type.
 var fixupWidth = map[int]int{0: 1, 1: 2, 2: 2, 3: 4, 4: 1, 5: 2, 9: 4, 11: 6, 13: 4}
 
+// fixupKind is what a fixup writes, by OMF location type; the types not listed write an offset.
+var fixupKind = map[int]object.FixupKind{0: object.FixupLowByte, 2: object.FixupSegment, 3: object.FixupPointer,
+	4: object.FixupHighByte, 11: object.FixupPointer}
+
 func (p *parser) fixupp(r *rec, big bool) {
 	dispWidth := 2
 	if big {
@@ -595,7 +599,8 @@ func (p *parser) fixupp(r *rec, big bool) {
 			r.err = fmt.Errorf("%w: FIXUPP before any data record", ErrCorrupt)
 			return
 		}
-		fx := object.Fixup{Width: w, Relative: loc>>14&1 == 0, Symbol: symbol, TargetSegment: targetSegment, Displacement: disp}
+		fx := object.Fixup{Width: w, Relative: loc>>14&1 == 0, Symbol: symbol, TargetSegment: targetSegment, Displacement: disp,
+			Kind: fixupKind[locType]}
 		if err := p.mark(dataOff, w, fx); err != nil {
 			r.err = err
 			return

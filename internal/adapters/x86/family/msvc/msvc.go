@@ -1,0 +1,50 @@
+// Package msvc is the Microsoft Visual C++ family of the x86 gate: cl.exe, its switches, and the COFF objects it writes. It is
+// not supported yet: docs/X86.md lists what is still to do.
+package msvc
+
+import (
+	"regexp"
+	"strings"
+
+	"reddington/internal/adapters/x86/coff"
+	"reddington/internal/adapters/x86/family"
+	"reddington/internal/adapters/x86/object"
+)
+
+// Family is the Microsoft compiler family. The zero value is ready to use.
+type Family struct{}
+
+// Name returns "msvc".
+func (Family) Name() string { return "msvc" }
+
+// ObjFormat returns "coff", the format cl.exe writes.
+func (Family) ObjFormat() string { return "coff" }
+
+// Executable returns the compiler's path under dir, joined with sep.
+func (Family) Executable(dir, sep string) string { return dir + sep + "bin" + sep + "cl.exe" }
+
+// Args builds the argument list for compiling src into obj with the given switches. incs are the project's own include
+// directories, searched before the compiler's.
+func (Family) Args(dir, obj, src, sep string, flags, incs []string) []string {
+	args := append([]string{"/c"}, flags...)
+	for _, inc := range incs {
+		args = append(args, "/I"+inc)
+	}
+	return append(args, "/I"+dir+sep+"include", "/Fo"+obj, src)
+}
+
+// CheckSwitches refuses every switch the family does not allow.
+func (Family) CheckSwitches(flags []string) error { return family.CheckSwitches(switches, flags) }
+
+// Parse reads an i386 COFF object.
+func (Family) Parse(raw []byte) (*object.Object, error) { return coff.Parse(raw) }
+
+// AddressFromName reads the address a name spells. MSVC's own decoration is not learnt yet, so this is the shared rule.
+func (Family) AddressFromName(name string) (uint32, bool) { return family.AddressFromName(name) }
+
+// switches lists the cl.exe switches that change code generation only.
+var switches = regexp.MustCompile(`^[/-](` + strings.Join([]string{
+	`O[12dxsty]-?`, `Ob[012]`, `O[gi]-?`, `Oy-?`,
+	`G[3-6BdrzyFRSsX]-?`, `GX-?`, `GR-?`, `Gy-?`, `GF`,
+	`M[LT]d?`, `MDd?`, `W[0-4]`, `w`, `Za`, `Ze`, `Zp(1|2|4|8|16)?`, `EHsc?`, `arch:[A-Za-z0-9]+`,
+}, `|`) + `)$`)

@@ -117,6 +117,21 @@ func TestAFixupInsideTheTableThatIsNotResolvedCountsAsMasked(t *testing.T) {
 	}
 }
 
+// A masked verdict says what it masked first, so the author knows which name the symbol map lacks.
+func TestAMaskedTableEntryIsNamedInTheReason(t *testing.T) {
+	text, img := loadTable(0x402010), tableImage()
+	v := tableCheck(t, loadTable(tableOffset), tableCode, tableModule(), text, img, nil, 0)
+	// The code points at offset 0x10 of _DATA; the walk follows the pointer at 44 back to offset 0, the descriptor's place.
+	if !strings.Contains(v.Reason, `the pointer at address 0x00402000 to "@$xt$T", which the symbol map does not hold`) {
+		t.Errorf("an unresolved descriptor: %q", v.Reason)
+	}
+	mod := &x86fixture.Module{Data: tableData(), Refs: []x86fixture.DataRef{{Offset: 0, Symbol: "@$xt$T"}, {Offset: 44, Segment: "_TEXT"}}}
+	v = tableCheck(t, loadTable(tableOffset), tableCode, mod, text, img, tableSyms, 0)
+	if !strings.Contains(v.Reason, "the pointer at address 0x0040202c into another segment of the module") {
+		t.Errorf("a pointer to the module's code: %q", v.Reason)
+	}
+}
+
 func TestATableTheGateCannotReadIsDifferentOrSkipped(t *testing.T) {
 	text := loadTable(0x402010)
 	// The table is in the BSS: the object supplies no bytes, so the reference stays masked as before.
@@ -124,6 +139,9 @@ func TestATableTheGateCannotReadIsDifferentOrSkipped(t *testing.T) {
 		loadTable(0x402000), tableImage(), nil, 0)
 	if v.Same || v.Masked != 4 || v.DataBytes != 0 {
 		t.Errorf("a table in the BSS: %+v", v)
+	}
+	if want := "the first masked is the fixup at address 0x00401001 into the module's segment _BSS"; !strings.Contains(v.Reason, want) {
+		t.Errorf("a table in the BSS is named in the reason: %q", v.Reason)
 	}
 	// The extent runs past the end of the image's data section.
 	v = tableCheck(t, loadTable(tableOffset), tableCode, tableModule(), text, tableImage()[:40], tableSyms, 0)

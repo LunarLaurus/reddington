@@ -22,6 +22,9 @@ type communalState struct {
 	// unresolved and unresolvedIn name the first symbol inside inline code that the gate could not resolve, and the inline
 	// function that refers to it, so a masked-bytes verdict says what the symbol map lacks.
 	unresolved, unresolvedIn string
+	// unplaced describes the first masked fixup inside inline code that has no symbol (one into a segment of the module),
+	// for the same reason, when no unresolved symbol is named.
+	unplaced string
 }
 
 func newCommunalState() *communalState { return &communalState{seen: map[string]bool{}} }
@@ -79,6 +82,10 @@ func verifyInline(obj *object.Object, name string, addr uint32, img imageReader,
 			if st.unresolved == "" && fx.Symbol != "" && !known {
 				st.unresolved, st.unresolvedIn = fx.Symbol, name
 			}
+			if st.unplaced == "" && fx.Symbol == "" {
+				st.unplaced = fmt.Sprintf("the inline code %s has a fixup at byte %d into the module's segment %s, which the gate "+
+					"cannot place", name, fx.Offset, segmentName(obj, fx.TargetSegment))
+			}
 			continue
 		}
 		if want := fixupValue(fx, seg.Data, addr, symAddr); binary.LittleEndian.Uint32(got[fx.Offset:]) != want {
@@ -92,10 +99,21 @@ func verifyInline(obj *object.Object, name string, addr uint32, img imageReader,
 	return ""
 }
 
+// segmentName is the name of the module's segment with 1-based index idx, or "(none)" when there is no such segment.
+func segmentName(obj *object.Object, idx int) string {
+	if idx < 1 || idx > len(obj.Segments) {
+		return "(none)"
+	}
+	return obj.Segments[idx-1].Name
+}
+
 // unresolvedNote names the first symbol in inline code the symbol map lacks, for the end of a masked-bytes reason; "" when
 // there is none.
 func (st *communalState) unresolvedNote() string {
 	if st.unresolved == "" {
+		if st.unplaced != "" {
+			return "; " + st.unplaced
+		}
 		return ""
 	}
 	return fmt.Sprintf("; the inline code %s refers to %s, which the symbol map does not hold", st.unresolvedIn, st.unresolved)

@@ -35,6 +35,12 @@ type Section struct {
 type Image struct {
 	// Base is the preferred image base.
 	Base uint32
+	// Entry is the virtual address of the entry point, or 0 when the image names none.
+	Entry uint32
+	// SectionAlignment is the alignment of sections in memory.
+	SectionAlignment uint32
+	// ImportRVA and ImportSize locate the import directory; both are 0 when the image has none.
+	ImportRVA, ImportSize uint32
 	// Sections are the section table entries in file order.
 	Sections []Section
 	data     []byte
@@ -69,7 +75,14 @@ func Parse(data []byte) (*Image, error) {
 	if table+uint64(n)*40 > uint64(len(data)) {
 		return nil, fmt.Errorf("%w: the section table is cut off", ErrNotPE32)
 	}
-	img := &Image{Base: le.Uint32(data[opt+28:]), data: data}
+	img := &Image{Base: le.Uint32(data[opt+28:]), SectionAlignment: le.Uint32(data[opt+32:]), data: data}
+	if entry := le.Uint32(data[opt+16:]); entry != 0 {
+		img.Entry = img.Base + entry
+	}
+	const importDir = 96 + 8 // the second data directory
+	if optSize >= importDir+8 && le.Uint32(data[opt+92:]) >= 2 {
+		img.ImportRVA, img.ImportSize = le.Uint32(data[opt+importDir:]), le.Uint32(data[opt+importDir+4:])
+	}
 	for i := 0; i < n; i++ {
 		h := data[table+uint64(i)*40:]
 		name := h[:8]

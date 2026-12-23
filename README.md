@@ -155,7 +155,12 @@ The figures are measured by hand with `reddington-x86gate regress` (see
 | [Protocol](docs/protocol.md) | Canonical JSON, signatures, sharding, rows |
 | [x86 projects](docs/X86.md) | How an executable project joins: config, assets, agents |
 | [x86 gate](docs/X86-GATE.md) | What the function gate compares and how it reports |
+| [Legacy x86 compilers](docs/X86-COMPILERS.md) | Telling MSVC and Borland builds apart, switches that change the code, x87 and calling conventions |
 | [x86 deployment](docs/DEPLOYMENT-X86.md) | The x86 worker container on a shared host |
 | [Generators](docs/GENERATORS.md) | What each generator produces and its rules |
 | [Tier 1 MCP](docs/mcp.md) | Optional agent surface - candidates only, no match credit |
 | [N64 projects (IDO 5.3)](docs/N64-IDO53.md) | The IDO 5.3 compiler assets, the ROM gate and the generator contract |
+
+## Licence
+
+Apache License 2.0: see [LICENSE](LICENSE) and [NOTICE](NOTICE).

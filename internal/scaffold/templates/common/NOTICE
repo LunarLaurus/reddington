@@ -1,0 +1,7 @@
+@@TITLE@@ decompilation
+Copyright @@OWNER@@ and contributors.
+
+tools/progress.py, tools/publish_pages.py, site/ and .github/workflows/pages.yml are adapted from widget-workshop-decomp
+(https://github.com/LunarLaurus/widget-workshop-decomp), Apache License 2.0, by LunarLaurus and spicily-mild.
+
+@@TITLE@@ belongs to @@RIGHTS@@. This project is an unofficial reconstruction and holds no game code or data.

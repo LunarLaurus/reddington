@@ -51,7 +51,26 @@ type Fixup struct {
 	// Displacement is an explicit displacement the fixup record carries (a 32-bit two's complement number), added to the
 	// value in the data bytes.
 	Displacement uint32
+	// Kind is what the linker writes: an offset (the zero value, and all a 32-bit object has), a segment base, or a
+	// segment:offset pointer. A 16-bit object needs the difference: the three are resolved differently.
+	Kind FixupKind
 }
+
+// FixupKind is what a fixup writes into its bytes.
+type FixupKind int
+
+// The kinds of fixup.
+const (
+	// FixupOffset writes the offset of the target (or, relative, its distance from the end of the field).
+	FixupOffset FixupKind = iota
+	// FixupSegment writes the segment (or, under Windows, the selector) of the target.
+	FixupSegment
+	// FixupPointer writes a far pointer: the offset, then the segment.
+	FixupPointer
+	// FixupLowByte and FixupHighByte write one byte of the target's offset.
+	FixupLowByte
+	FixupHighByte
+)
 
 // Public is a defined symbol that other objects can refer to.
 type Public struct {
@@ -75,6 +94,9 @@ type Object struct {
 	Publics []Public
 	// Externs are the names the object refers to but does not define.
 	Externs []string
+	// CompID is the @comp.id the compiler stamped into the object (product id high, build low), or 0 when it stamped none.
+	// Microsoft's compilers from Visual C++ 6.0 on write it; the linker copies it into the executable's Rich header.
+	CompID uint32
 }
 
 // Function is the extent of one function inside an object, with its bytes and fixup mask copied out.
@@ -204,7 +226,10 @@ func (o *Object) Find(name string) (Function, error) {
 			return Function{}, fmt.Errorf("%w: %q matches %s", ErrAmbiguous, name, names(tier))
 		}
 	}
-	return Function{}, fmt.Errorf("%w: %q (object defines %d code functions)", ErrNotFound, name, len(funcs))
+	if len(funcs) == 0 {
+		return Function{}, fmt.Errorf("%w: %q (object defines 0 code functions)", ErrNotFound, name)
+	}
+	return Function{}, fmt.Errorf("%w: %q (object defines %d code functions: %s)", ErrNotFound, name, len(funcs), names(funcs))
 }
 
 func pick(in []Function, keep func(string) bool) []Function {

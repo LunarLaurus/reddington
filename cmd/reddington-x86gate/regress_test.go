@@ -22,7 +22,13 @@ type listStub struct {
 	running int
 	peak    int
 	delay   time.Duration
+	// hold makes each compile wait, up to holdLimit, until that many compiles are running, so the measured peak reaches the
+	// pool's bound however slowly the workers start. A pool larger than hold still shows a higher peak, and a smaller one a
+	// lower one.
+	hold int
 }
+
+const holdLimit = 5 * time.Second
 
 func (s *listStub) Run(_ context.Context, _ string, args []string) ([]byte, error) {
 	src := args[len(args)-1]
@@ -30,6 +36,14 @@ func (s *listStub) Run(_ context.Context, _ string, args []string) ([]byte, erro
 	s.running++
 	s.peak = max(s.peak, s.running)
 	s.mu.Unlock()
+	for deadline := time.Now().Add(holdLimit); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+		s.mu.Lock()
+		reached := s.peak >= s.hold
+		s.mu.Unlock()
+		if reached {
+			break
+		}
+	}
 	time.Sleep(s.delay)
 	s.mu.Lock()
 	s.running--
@@ -159,7 +173,8 @@ func TestRegressJobsAreBounded(t *testing.T) {
 		wantPeak int
 	}{{"1", 1}, {"2", 2}, {"99", 4}} {
 		s := regressTree(t, 12)
-		s.delay = 40 * time.Millisecond
+		s.delay = 20 * time.Millisecond
+		s.hold = c.wantPeak
 		if got, out, _ := regressRun(t, s, "--jobs", c.arg); got != 0 {
 			t.Fatalf("--jobs %s: exit %d\n%s", c.arg, got, out)
 		}

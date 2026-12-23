@@ -1,0 +1,52 @@
+package gate
+
+import (
+	"reddington/internal/adapters/x86/family/borland"
+	"reddington/internal/adapters/x86/family/msc16"
+	"reddington/internal/adapters/x86/family/msvc"
+	"reddington/internal/adapters/x86/object"
+)
+
+// compilerFamily is what the gate needs from a compiler family. Each family lives in its own package under
+// internal/adapters/x86/family and owns only what differs between compilers; the comparison works on the format-neutral object
+// model and stays here.
+type compilerFamily interface {
+	// Name is the family's name, for example "borland".
+	Name() string
+	// ObjFormat is the object format the family writes: "omf" or "coff".
+	ObjFormat() string
+	// Executable is the compiler's path under the compiler directory dir, joined with sep.
+	Executable(dir, sep string) string
+	// Args builds the argument list for compiling src into obj with the given switches and the project's include directories.
+	Args(dir, obj, src, sep string, flags, incs []string) []string
+	// CheckSwitches refuses every switch the family does not allow.
+	CheckSwitches(flags []string) error
+	// Parse reads an object the family's compiler wrote.
+	Parse(raw []byte) (*object.Object, error)
+	// AddressFromName reads the address a name decorated by this family spells, as in fn_0043f799.
+	AddressFromName(name string) (uint32, bool)
+}
+
+// families lists the compiler families by name. This is the only place in the gate that knows which families exist.
+var families = map[string]compilerFamily{
+	"borland": borland.Family{},
+	"msvc":    msvc.Family{},
+	"msc16":   msc16.Family{},
+}
+
+// familyFor returns the family of the default profile for objFormat ("omf" or "coff"; empty means "omf"), which is how
+// --obj-format chooses the compiler when no --compiler profile is named.
+func familyFor(objFormat string) (compilerFamily, error) {
+	_, fam, err := profileFor("", objFormat)
+	return fam, err
+}
+
+// CheckSwitches reports whether every switch is on the allow list of the compiler family that writes objFormat ("omf" or
+// "coff"; empty means "omf"). A generator uses it so that it never proposes a switch set the gate would refuse.
+func CheckSwitches(objFormat string, switches []string) error {
+	fam, err := familyFor(objFormat)
+	if err != nil {
+		return err
+	}
+	return fam.CheckSwitches(switches)
+}

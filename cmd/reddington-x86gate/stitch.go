@@ -27,7 +27,7 @@ func runStitch(args []string, stdout, stderr io.Writer, runner gate.Runner) int 
 	if sameFile(*out, *c.target) {
 		return usageError(stderr, fmt.Sprintf("--out %s and --target %s are the same file; the original is never overwritten", *out, *c.target))
 	}
-	cfg, list, err := c.load()
+	cfg, list, err := c.load(stderr)
 	if err != nil {
 		return usageError(stderr, err.Error())
 	}

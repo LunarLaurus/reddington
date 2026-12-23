@@ -1,0 +1,100 @@
+package gate
+
+import (
+	"fmt"
+	"strings"
+
+	"reddington/internal/adapters/x86/omf"
+)
+
+// Config is everything one gate run needs.
+type Config struct {
+	// Target is the path of the PE executable to match.
+	Target string
+	// Function is the function to match. Its Address must be set (LoadFunctions does that).
+	Function Function
+	// Flags overrides Function.Flags when non-nil; the CLI fills it from .reddington/flags.
+	Flags *string
+	// CompilerDir is the root of the unpacked compiler.
+	CompilerDir string
+	// Runner is "native" (the default) or "wine".
+	Runner string
+	// ObjFormat is "omf" (Borland, the default) or "coff" (MSVC).
+	ObjFormat string
+	// Compiler names the compiler profile (family.Profiles), for example "msvc-7.1". Empty uses the default profile of
+	// ObjFormat, which runs whatever compiler the directory holds and checks nothing about its version.
+	Compiler string
+	// IncludeDirs are the project's own include directories, relative to the scratch tree, searched before the compiler's.
+	// They come from the operator or the pinned command, never from the patch, and every one must be a plain directory
+	// that resolves inside the tree, which ScanTree scans, headers included.
+	IncludeDirs []string
+	// MaxMasked is how many unresolved fixup-covered bytes a Same verdict may contain.
+	MaxMasked int
+	// Symbols maps a symbol name to its address in the target. A fixup whose symbol is here is resolved: the value the
+	// linker would write is computed and compared with the target. Other fixups are masked.
+	Symbols map[string]uint32
+	// Imports maps the name an object calls to the import a library defines for it (a 16-bit Windows program calls
+	// Windows through these): the far call is resolved when the program relocates the site to the same module and ordinal
+	// or name. An entry in Symbols wins.
+	Imports map[string]omf.Import
+	// FlagsFromHeader takes the switch set from the source's header (flags=) when the scratch tree has no .reddington/flags
+	// override; the list entry's switches are used only when the header declares none.
+	FlagsFromHeader bool
+	// SymbolsFromNames resolves a fixup target whose name contains fn_XXXXXXXX or g_XXXXXXXX (eight hex digits) to
+	// that address, so the source's own claim about where a call goes is checked. An entry in Symbols wins.
+	SymbolsFromNames bool
+}
+
+// Verdict is the result of a comparison.
+type Verdict struct {
+	// Same is true when every unmasked byte matches and the masked count is within the limit.
+	Same bool
+	// Resolved is the number of fixups whose computed value matched the target.
+	Resolved int
+	// SelfSegment is the number of references into the module's own segments (a jump table, a constant, a string literal)
+	// that were checked against the target.
+	SelfSegment int
+	// DataBytes is the number of bytes of the module's initialised data (an exception table, a table of pointers) that were
+	// compared with the target.
+	DataBytes int
+	// Masked is the number of bytes skipped because an unresolved fixup covers them.
+	Masked int
+	// FirstDiff is the byte position (inside the function) of the first difference, or nil when there is none.
+	FirstDiff *int
+	// Reason is one line: what matched, or the first difference.
+	Reason string
+	// Distance says how far a non-matching function is from the target. It is nil for a match and when the function was not
+	// found, so there was nothing to measure.
+	Distance *Distance
+}
+
+// CompileError reports that the compiler failed, or wrote no usable object.
+type CompileError struct {
+	// Output is what the compiler printed.
+	Output string
+	// Err is the underlying fault.
+	Err error
+}
+
+func (e *CompileError) Error() string {
+	return fmt.Sprintf("compile failed: %v: %s", e.Err, firstLine(e.Output))
+}
+
+// Unwrap returns the underlying fault.
+func (e *CompileError) Unwrap() error { return e.Err }
+
+func firstLine(s string) string {
+	for _, l := range strings.Split(s, "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			return l
+		}
+	}
+	return ""
+}
+
+func orDefault(s, d string) string {
+	if s == "" {
+		return d
+	}
+	return s
+}

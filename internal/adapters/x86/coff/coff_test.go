@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"strings"
 	"testing"
 
 	"reddington/internal/adapters/x86/object"
@@ -42,8 +43,30 @@ func TestParseFunctionsAndRelocationMask(t *testing.T) {
 	if err != nil || !bytes.Equal(b.Bytes, funcs[1].Code) {
 		t.Fatalf("b = %+v, %v", b, err)
 	}
-	if _, err := obj.Find("missing"); !errors.Is(err, object.ErrNotFound) {
+	_, err = obj.Find("missing")
+	if !errors.Is(err, object.ErrNotFound) {
 		t.Fatalf("want ErrNotFound, got %v", err)
+	}
+	// The message names what the object does define, so the author sees which function to keep or which symbol to list.
+	if want := `(object defines 2 code functions: "?a@@YAHXZ", "_b")`; !strings.Contains(err.Error(), want) {
+		t.Fatalf("message %q does not name the functions", err)
+	}
+}
+
+func TestTheCompIDStampIsRead(t *testing.T) {
+	obj, err := Parse(x86fixture.COFFStamped(funcs, 0x00600c05))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if obj.CompID != 0x00600c05 {
+		t.Fatalf("CompID = %#x", obj.CompID)
+	}
+	if len(obj.Publics) != len(funcs) || len(obj.Externs) != 1 {
+		t.Fatalf("the stamp became a symbol: publics %v externs %v", obj.Publics, obj.Externs)
+	}
+	plain, err := Parse(x86fixture.COFF(funcs))
+	if err != nil || plain.CompID != 0 {
+		t.Fatalf("an object without a stamp: %#x, %v", plain.CompID, err)
 	}
 }
 

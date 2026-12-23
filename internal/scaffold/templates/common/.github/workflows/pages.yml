@@ -1,0 +1,45 @@
+name: pages
+
+# Regenerates the progress report from the source headers and publishes the static site in site/ to the gh-pages branch.
+# The same two commands run by hand give the same result: tools/progress.py --output, then tools/publish_pages.py --push.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'site/**'
+      - 'ghidra_functions.txt'
+      - 'tables/**'
+      - 'docs/**'
+      - 'STATUS.md'
+      - 'tools/progress.py'
+      - 'tools/publish_pages.py'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set the commit identity
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+      - name: Check the numbers and write the report
+        run: python3 -I tools/progress.py --status STATUS.md --output site/progress.json
+      - name: Publish to gh-pages
+        env:
+          REMOTE: https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git
+        run: python3 -I tools/publish_pages.py --push --remote "$REMOTE"

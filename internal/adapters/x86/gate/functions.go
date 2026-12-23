@@ -12,6 +12,8 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
+	"reddington/internal/adapters/x86/mapsym"
+	"reddington/internal/adapters/x86/omf"
 	"reddington/internal/adapters/x86/pe"
 )
 
@@ -109,11 +111,19 @@ func (f *Function) validate() error {
 	if err := checkSourcePath(f.Source); err != nil {
 		return err
 	}
-	addr, err := strconv.ParseUint(f.AddressText, 0, 32)
-	if err != nil {
-		return fmt.Errorf("address %q is not a 32-bit number: %v", f.AddressText, err)
+	if f.Segmented() {
+		seg, off, err := ParseSegmentOffset(f.AddressText)
+		if err != nil {
+			return err
+		}
+		f.Address = seg<<16 | off
+	} else {
+		addr, err := strconv.ParseUint(f.AddressText, 0, 32)
+		if err != nil {
+			return fmt.Errorf("address %q is not a 32-bit number: %v", f.AddressText, err)
+		}
+		f.Address = uint32(addr)
 	}
-	f.Address = uint32(addr)
 	switch {
 	case f.Size != 0 && f.Gap != 0:
 		return fmt.Errorf("an entry has a size or a gap, not both")
@@ -125,6 +135,22 @@ func (f *Function) validate() error {
 		return fmt.Errorf("gap %d is not between 1 and %d", f.Gap, MaxFunctionSize)
 	}
 	return nil
+}
+
+// Segmented reports whether the function's address is a 16-bit segment:offset ("1:96ac"). Address then holds the segment
+// number in its high half and the offset in its low half.
+func (f Function) Segmented() bool { return strings.Contains(f.AddressText, ":") }
+
+// ParseSegmentOffset reads a 16-bit address written as segment:offset, both hexadecimal with an optional 0x, the segment
+// numbered from 1 as a 16-bit program's segment table numbers them ("1:96ac", "0x1:0x96ac").
+func ParseSegmentOffset(text string) (seg, off uint32, err error) {
+	s, o, ok := strings.Cut(text, ":")
+	sv, serr := strconv.ParseUint(strings.TrimPrefix(strings.ToLower(s), "0x"), 16, 16)
+	ov, oerr := strconv.ParseUint(strings.TrimPrefix(strings.ToLower(o), "0x"), 16, 16)
+	if !ok || serr != nil || oerr != nil || sv == 0 {
+		return 0, 0, fmt.Errorf("address %q is not a 16-bit segment:offset with a segment from 1", text)
+	}
+	return uint32(sv), uint32(ov), nil
 }
 
 // checkSourcePath requires a repository-relative path with no ".." segment.
@@ -152,6 +178,47 @@ func FindFunction(list []Function, name string) (Function, error) {
 		}
 	}
 	return Function{}, fmt.Errorf("function %q is not in the function list", name)
+}
+
+// LoadMapSym reads a 16-bit program's Microsoft MAPSYM (.SYM) file, pinned when wantSHA256 is set, into the symbol map a
+// 16-bit check uses: each public name to its segment<<16 | offset. A name the file defines twice is left out.
+func LoadMapSym(file, wantSHA256 string) (map[string]uint32, error) {
+	raw, err := ReadPinned(file, wantSHA256)
+	if err != nil {
+		return nil, err
+	}
+	syms, err := mapsym.Parse(raw)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", file, err)
+	}
+	out := map[string]uint32{}
+	for name, s := range mapsym.Index(syms) {
+		out[name] = uint32(s.Segment)<<16 | uint32(s.Offset)
+	}
+	return out, nil
+}
+
+// LoadImportLibs reads Microsoft import libraries (such as the Windows SDK's LIBW.LIB) into the imports a 16-bit check
+// resolves far calls through. A name two libraries define differently is refused rather than guessed.
+func LoadImportLibs(files []string) (map[string]omf.Import, error) {
+	out := map[string]omf.Import{}
+	for _, file := range files {
+		raw, err := ReadPinned(file, "")
+		if err != nil {
+			return nil, err
+		}
+		imps, err := omf.Imports(raw)
+		if err != nil {
+			return nil, fmt.Errorf("import library %s: %w", file, err)
+		}
+		for name, imp := range imps {
+			if had, ok := out[name]; ok && had != imp {
+				return nil, fmt.Errorf("import library %s: %s is %+v there, but %+v in an earlier library", file, name, imp, had)
+			}
+			out[name] = imp
+		}
+	}
+	return out, nil
 }
 
 // symbolAddressRe is the only spelling of an address a symbol map accepts: no decimal, octal, binary, sign or separator.

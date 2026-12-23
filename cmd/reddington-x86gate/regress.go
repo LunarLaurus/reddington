@@ -113,7 +113,7 @@ func runRegress(args []string, stdout, stderr io.Writer, runner gate.Runner) int
 	if *jobs < 1 {
 		return usageError(stderr, fmt.Sprintf("--jobs %d is below 1", *jobs))
 	}
-	cfg, list, err := c.load()
+	cfg, list, err := c.load(stderr)
 	if err != nil {
 		return usageError(stderr, err.Error())
 	}

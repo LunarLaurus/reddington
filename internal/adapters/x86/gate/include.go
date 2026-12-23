@@ -27,7 +27,7 @@ func checkIncludeDirs(dirs []string) error {
 		if err := checkInsideTree(dir); err != nil {
 			return fmt.Errorf("include directory: %w", err)
 		}
-		info, err := os.Stat(dir)
+		info, err := os.Stat(dir) //nolint:gosec // G703: dir was checked above: plain, relative and inside the scratch tree
 		if err != nil || !info.IsDir() {
 			return fmt.Errorf("include directory %q is not a directory in the scratch tree", dir)
 		}

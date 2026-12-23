@@ -7,8 +7,20 @@ import (
 	"strings"
 )
 
-// headerLine is a function header comment: "// 0x0044081d MATCH ..." or OPEN, at the start of its line.
-var headerLine = regexp.MustCompile(`^//\s*0x([0-9a-fA-F]{8})\s+(MATCH|OPEN)\b`)
+// headerLine is a function header comment: "// 0x0044081d MATCH ..." or OPEN, at the start of its line. A function of a
+// 16-bit program is named by segment:offset instead, as in "// 2:59cc MATCH".
+var headerLine = regexp.MustCompile(`^//\s*(?:0x([0-9a-fA-F]{8})|([0-9a-fA-F]{1,4}):([0-9a-fA-F]{4}))\s+(MATCH|OPEN)\b`)
+
+// headerAddress is the address a headerLine match names, in the form Function.Address uses: a 32-bit address, or
+// segment<<16 | offset.
+func headerAddress(m []string) (uint32, bool) {
+	if m[1] != "" {
+		v, err := strconv.ParseUint(m[1], 16, 32)
+		return uint32(v), err == nil
+	}
+	seg, off, err := ParseSegmentOffset(m[2] + ":" + m[3])
+	return seg<<16 | off, err == nil
+}
 
 // HeaderOrdinal finds where the function at address stands among all the function header lines of a source file: its 1-based
 // position, the number of such lines, and whether the address has one. Only a line that starts with the header comment counts,
@@ -21,7 +33,7 @@ func HeaderOrdinal(source []byte, address uint32) (index, total int, found bool)
 			continue
 		}
 		total++
-		if v, err := strconv.ParseUint(m[1], 16, 32); err == nil && uint32(v) == address && !found {
+		if v, ok := headerAddress(m); ok && v == address && !found {
 			index, found = total, true
 		}
 	}
@@ -43,7 +55,7 @@ func HeaderBehind(source []byte, address uint32) (n int, found bool, err error) 
 		if m == nil {
 			continue
 		}
-		if v, perr := strconv.ParseUint(m[1], 16, 32); perr != nil || uint32(v) != address {
+		if v, ok := headerAddress(m); !ok || v != address {
 			continue
 		}
 		for _, field := range strings.Fields(line) {
@@ -75,6 +87,20 @@ var headerFlagsToken = regexp.MustCompile(`(?:^|[^A-Za-z0-9_])flags=`)
 // the allow list of the object format's compiler. A header that breaks a rule is an error, never a partial answer. When
 // the header has no flags=, found is false and the error is nil.
 func HeaderFlags(source []byte, objFormat string) (flags string, found bool, err error) {
+	return headerFlagsWith(source, func(set []string) error { return CheckSwitches(objFormat, set) })
+}
+
+// HeaderFlagsFor is HeaderFlags with the allow list of a named compiler profile, which may not be its format's default
+// (msc-7.0 writes OMF as Borland does, with other switches).
+func HeaderFlagsFor(source []byte, compiler, objFormat string) (flags string, found bool, err error) {
+	_, fam, err := profileFor(compiler, objFormat)
+	if err != nil {
+		return "", false, err
+	}
+	return headerFlagsWith(source, fam.CheckSwitches)
+}
+
+func headerFlagsWith(source []byte, check func([]string) error) (flags string, found bool, err error) {
 	var block []string
 	started := false
 	for _, line := range strings.Split(string(source), "\n") {
@@ -107,7 +133,7 @@ func HeaderFlags(source []byte, objFormat string) (flags string, found bool, err
 	if len(set) == 0 {
 		return "", false, fmt.Errorf("source header declares flags= with no switches")
 	}
-	if err := CheckSwitches(objFormat, set); err != nil {
+	if err := check(set); err != nil {
 		return "", false, fmt.Errorf("source header flags=: %w", err)
 	}
 	return strings.Join(set, " "), true, nil
@@ -133,7 +159,7 @@ func FlagsValueEnd(rest string) int {
 }
 
 // headerStateLine matches the first header line of a source: its address and its state word, as in "// 0x0044081d MATCH".
-var headerStateLine = regexp.MustCompile(`^//\s*0x[0-9a-fA-F]+\s+([A-Z]+)(?:\s|$)`)
+var headerStateLine = regexp.MustCompile(`^//\s*(?:0x[0-9a-fA-F]+|[0-9a-fA-F]{1,4}:[0-9a-fA-F]{4})\s+([A-Z]+)(?:\s|$)`)
 
 // HeaderState returns the state word of a source's header ("MATCH", "OPEN", ...), or "" when the first header line has none.
 // A source whose header says MATCH is already matched: nothing needs to try other switch sets on it.

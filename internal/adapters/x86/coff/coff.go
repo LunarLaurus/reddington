@@ -199,6 +199,8 @@ func readSymbols(obj *object.Object, data []byte, symPtr, nSyms uint64, strtab [
 		class := s[16]
 		i = next
 		switch {
+		case section == -1 && name == "@comp.id":
+			obj.CompID = value
 		case section == 0:
 			if class == storageExtern {
 				obj.Externs = append(obj.Externs, name)

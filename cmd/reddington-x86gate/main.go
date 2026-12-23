@@ -1,11 +1,13 @@
-// Command reddington-x86gate decides whether one candidate source reproduces one function of a 32-bit x86 Windows
-// executable. It is the verify command of an x86 project.
+// Command reddington-x86gate decides whether one candidate source reproduces one function of an x86 Windows program: a
+// 32-bit PE executable, or a 16-bit Windows (NE) program whose functions are named by segment:offset. It is the verify
+// command of an x86 project.
 //
 // Exit codes: 0 same bytes, 1 different bytes, 2 the compile failed or the source was refused, 3 bad arguments or an
 // unreadable file. It prints one line.
 //
 // The first argument may also be a subcommand: regress checks every function of a list, and stitch writes the compiled
-// bytes of a list into a copy of the target image. See docs/X86-GATE.md.
+// bytes of a list into a copy of the target image, and scaffold writes a new decompilation repository for a target. See
+// docs/X86-GATE.md.
 package main
 
 import (
@@ -15,6 +17,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"reddington/internal/adapters/x86/gate"
@@ -34,6 +37,10 @@ func run(args []string, stdout, stderr io.Writer, runner gate.Runner) int {
 			return runRegress(args[1:], stdout, stderr, runner)
 		case "stitch":
 			return runStitch(args[1:], stdout, stderr, runner)
+		case "scaffold":
+			return runScaffold(args[1:], stdout, stderr)
+		case "map":
+			return runMap(args[1:], stdout, stderr)
 		}
 	}
 	return runSingle(args, stdout, stderr, runner)
@@ -41,11 +48,11 @@ func run(args []string, stdout, stderr io.Writer, runner gate.Runner) int {
 
 // common holds the flags every mode shares: the target, the function list, the compiler and the symbol sources.
 type common struct {
-	target, functions, compilerDir, runnerMode, objFormat *string
-	symbolsFile, functionsSHA, symbolsSHA                 *string
-	maxMasked                                             *int
-	strictPaths, fromNames, fromHeader                    *bool
-	includeDirs                                           *stringList
+	target, functions, compilerDir, runnerMode, objFormat, compiler *string
+	symbolsFile, functionsSHA, symbolsSHA                           *string
+	maxMasked                                                       *int
+	strictPaths, fromNames, fromHeader                              *bool
+	includeDirs, importLibs                                         *stringList
 }
 
 // stringList is a flag that can be given more than once and keeps its values in order.
@@ -62,20 +69,27 @@ func (l *stringList) Set(v string) error {
 func addCommon(fs *flag.FlagSet) *common {
 	includes := &stringList{}
 	fs.Var(includes, "include-dir", "a project include directory, relative to the working tree and inside it; repeat for several")
+	importLibs := &stringList{}
+	fs.Var(importLibs, "import-lib", "an import library (such as LIBW.LIB) that names a 16-bit program's calls into other modules; "+
+		"repeat for several")
 	return &common{
-		includeDirs:  includes,
-		target:       fs.String("target", "", "path of the target PE executable"),
-		functions:    fs.String("functions", ".reddington/functions.toml", "path of the function list"),
-		compilerDir:  fs.String("compiler-dir", "", "root of the unpacked compiler"),
-		runnerMode:   fs.String("runner", "native", "native or wine"),
-		objFormat:    fs.String("obj-format", "omf", "omf (Borland) or coff (MSVC)"),
+		includeDirs: includes,
+		importLibs:  importLibs,
+		target:      fs.String("target", "", "path of the target PE executable"),
+		functions:   fs.String("functions", ".reddington/functions.toml", "path of the function list"),
+		compilerDir: fs.String("compiler-dir", "", "root of the unpacked compiler"),
+		runnerMode:  fs.String("runner", "native", "native or wine"),
+		objFormat:   fs.String("obj-format", "", "omf (Borland, the default) or coff (MSVC); a --compiler profile implies it"),
+		compiler: fs.String("compiler", "", "compiler profile, for example msvc-7.1; checked once against the target's Rich header. "+
+			"Empty runs the default profile of --obj-format"),
 		maxMasked:    fs.Int("max-masked", 0, "how many fixup-covered bytes a SAME may contain"),
 		functionsSHA: fs.String("functions-sha256", "", "pinned SHA-256 of the function list; a different file is refused"),
 		symbolsSHA:   fs.String("symbols-sha256", "", "pinned SHA-256 of the symbol map; a different file is refused"),
 		strictPaths:  fs.Bool("strict-paths", false, "require the function list and symbol map to be outside the working directory"),
 		fromHeader:   fs.Bool("flags-from-header", false, "take the switch set from the source header (flags=) instead of the function list"),
 		fromNames:    fs.Bool("symbols-from-names", false, "resolve fixup targets named fn_XXXXXXXX or g_XXXXXXXX to that address"),
-		symbolsFile:  fs.String("symbols", "", "symbol map (TOML of names and addresses) used to resolve calls and globals"),
+		symbolsFile: fs.String("symbols", "", "symbol map used to resolve calls and globals: TOML of names and addresses, "+
+			"or a 16-bit program's .SYM file"),
 	}
 }
 
@@ -105,11 +119,12 @@ func parse(fs *flag.FlagSet, args []string, c *common, extraRequired ...namedFla
 	return nil
 }
 
-// load applies the path rule and the pins, then reads the function list and the symbol map. The Config it returns has no
-// Function set.
-func (c *common) load() (gate.Config, []gate.Function, error) {
+// load applies the path rule and the pins, then reads the function list and the symbol map. A named --compiler profile is
+// checked once against the target here, and its line goes to stderr; a profile the target contradicts is an error. The
+// Config it returns has no Function set.
+func (c *common) load(stderr io.Writer) (gate.Config, []gate.Function, error) {
 	if *c.strictPaths {
-		for _, f := range []string{*c.functions, *c.symbolsFile} {
+		for _, f := range append([]string{*c.functions, *c.symbolsFile}, *c.importLibs...) {
 			if f == "" {
 				continue
 			}
@@ -124,14 +139,32 @@ func (c *common) load() (gate.Config, []gate.Function, error) {
 	}
 	cfg := gate.Config{
 		Target: *c.target, CompilerDir: *c.compilerDir,
-		Runner: *c.runnerMode, ObjFormat: *c.objFormat, MaxMasked: *c.maxMasked, SymbolsFromNames: *c.fromNames, FlagsFromHeader: *c.fromHeader,
-		IncludeDirs: []string(*c.includeDirs),
+		Runner: *c.runnerMode, ObjFormat: *c.objFormat, Compiler: *c.compiler, MaxMasked: *c.maxMasked,
+		SymbolsFromNames: *c.fromNames, FlagsFromHeader: *c.fromHeader, IncludeDirs: []string(*c.includeDirs),
 	}
-	if *c.symbolsFile != "" {
+	if cfg.Compiler != "" {
+		ev, err := gate.CheckEvidence(cfg.Target, cfg.Compiler, cfg.ObjFormat)
+		if err != nil {
+			return gate.Config{}, nil, err
+		}
+		_, _ = fmt.Fprintln(stderr, "NOTE "+ev.Line)
+	}
+	switch {
+	case *c.symbolsFile == "":
+	case strings.EqualFold(filepath.Ext(*c.symbolsFile), ".sym"): // a 16-bit program's MAPSYM file
+		if cfg.Symbols, err = gate.LoadMapSym(*c.symbolsFile, *c.symbolsSHA); err != nil {
+			return gate.Config{}, nil, err
+		}
+	default:
 		if cfg.Symbols, err = gate.LoadSymbols(*c.symbolsFile, *c.symbolsSHA); err != nil {
 			return gate.Config{}, nil, err
 		}
 		if err := gate.ValidateSymbolsInImage(*c.target, cfg.Symbols); err != nil {
+			return gate.Config{}, nil, err
+		}
+	}
+	if len(*c.importLibs) > 0 {
+		if cfg.Imports, err = gate.LoadImportLibs(*c.importLibs); err != nil {
 			return gate.Config{}, nil, err
 		}
 	}
@@ -147,7 +180,7 @@ func runSingle(args []string, stdout, stderr io.Writer, runner gate.Runner) int 
 	if err := parse(fs, args, c, namedFlag{"--function", function}); err != nil {
 		return usageError(stderr, err.Error())
 	}
-	cfg, list, err := c.load()
+	cfg, list, err := c.load(stderr)
 	if err != nil {
 		return usageError(stderr, err.Error())
 	}

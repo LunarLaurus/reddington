@@ -35,6 +35,7 @@ type selfResult struct {
 	detail    string
 	dataBytes int
 	masked    int
+	firstMask string // what the first masked byte of a data table is; "" when nothing was masked
 }
 
 // checkSelfSegment judges a fixup whose target is a segment of the module itself. Three kinds can be checked against the
