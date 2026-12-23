@@ -80,7 +80,8 @@ func TestThePageLeadsWithTheGamesOwnCodeAndNamesWhatIsNotSeparated(t *testing.T)
 	if r := rows["ENGINE.DLL"]; r[1] != "the game's (proposed)" || r[5] != "not separated yet" || r[6] != "notices of MFC" {
 		t.Errorf("ENGINE.DLL row %q", r)
 	}
-	if r := rows["GAME.EXE"]; r[1] != "the game's" || r[4] != "1 function, 32 bytes" || r[5] != "4,128 bytes (0.78% matched)" ||
+	if r := rows["GAME.EXE"]; r[1] != "the game's" ||
+		r[4] != "1 function, 32 bytes; the gate confirms 1 (2026-12-23 10:00 UTC)" || r[5] != "4,128 bytes (0.78% matched)" ||
 		r[6] != "64 bytes of libraries" {
 		t.Errorf("GAME.EXE row %q", r)
 	}

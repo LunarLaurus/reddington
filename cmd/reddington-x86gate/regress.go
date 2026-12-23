@@ -7,6 +7,10 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
 
 	"reddington/internal/adapters/x86/gate"
 )
@@ -107,6 +111,8 @@ func runRegress(args []string, stdout, stderr io.Writer, runner gate.Runner) int
 	c := addCommon(fs)
 	jobs := fs.Int("jobs", defaultJobs, "functions checked at once (1 to 4; more is cut to 4)")
 	asJSON := fs.Bool("json", false, "write a machine-readable report instead of one line per function")
+	table := fs.String("csv", "", "also write the gate table, for a repository's progress page: address, size, verdict, "+
+		"resolved and masked of each function, no detail")
 	if err := parse(fs, args, c); err != nil {
 		return usageError(stderr, err.Error())
 	}
@@ -119,6 +125,11 @@ func runRegress(args []string, stdout, stderr io.Writer, runner gate.Runner) int
 	}
 	results := gate.RunAll(context.Background(), cfg, list, *jobs, runner)
 	sum := summarize(results)
+	if *table != "" {
+		if err := writeTable(*table, results, sum); err != nil {
+			return usageError(stderr, err.Error())
+		}
+	}
 	if *asJSON {
 		if err := writeJSON(stdout, results, sum); err != nil {
 			return usageError(stderr, err.Error())
@@ -161,6 +172,26 @@ type jsonReport struct {
 	Functions []jsonFunction `json:"functions"`
 	Summary   jsonSummary    `json:"summary"`
 	ExitCode  int            `json:"exit_code"`
+}
+
+// writeTable writes the gate table: one row per function with its address, size, verdict and reference counts, under a
+// comment that says when and with what result the run was made. It holds no detail text, so no byte of the target can
+// reach a repository through it.
+func writeTable(path string, results []gate.Result, sum summary) error {
+	var b strings.Builder
+	fmt.Fprintf(&b, "# reddington-x86gate regress, %s, %s\n", time.Now().UTC().Format("2006-01-02 15:04 UTC"), sum.line())
+	b.WriteString("address,size,verdict,resolved,masked\n")
+	for _, r := range results {
+		fmt.Fprintf(&b, "0x%08x,%d,%s,%d,%d\n", r.Function.Address, r.Function.Size, verdictWord[classify(r)],
+			r.Verdict.Resolved, r.Verdict.Masked)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+		return fmt.Errorf("regress: --csv: %w", err)
+	}
+	if err := os.WriteFile(path, []byte(b.String()), 0o644); err != nil { //nolint:gosec // G306: a file of the repository
+		return fmt.Errorf("regress: --csv: %w", err)
+	}
+	return nil
 }
 
 // writeJSON writes the report. It holds names, addresses, sizes, verdicts, counts and positions, never target bytes.

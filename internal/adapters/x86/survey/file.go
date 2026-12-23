@@ -48,6 +48,9 @@ type Entry struct {
 	// Library are the address ranges of libraries built into the module, which a person marks where the module has no
 	// tables: the report counts the rest of its code as the program's own.
 	Library []Range `toml:"library,omitempty"`
+	// Gate is the gate table of the module, written by reddington-x86gate regress --csv: the report counts the MATCH
+	// lines the gate confirms.
+	Gate string `toml:"gate,omitempty"`
 }
 
 // Range is a stretch of a module's code: Start and End are addresses as in the header lines ("4:0000" in one segment of
@@ -83,7 +86,7 @@ func Merge(old *File, target string, mods []Module) File {
 				}
 				e.Kind = p.Kind
 			}
-			e.Compiler, e.Tables, e.Sources, e.Library = p.Compiler, p.Tables, p.Sources, p.Library
+			e.Compiler, e.Tables, e.Sources, e.Library, e.Gate = p.Compiler, p.Tables, p.Sources, p.Library, p.Gate
 			delete(earlier, m.File)
 		}
 		f.Modules = append(f.Modules, e)

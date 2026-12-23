@@ -56,8 +56,10 @@
     return data.programs.rows.map(function (r) {
       var kind = (KINDS[r.kind] || r.kind) + (r.confirmed ? '' : ' (proposed)');
       var open = r.open ? ', ' + number(r.open) + ' open' : '';
+      var when = r.gate ? (r.gate.run.split(', ')[1] || r.gate.run) : '';
+      var gate = r.gate ? '; the gate confirms ' + number(r.gate.confirmed) + ' (' + when + ')' : '';
       var matched = !r.counted ? 'not counted' :
-        plural(r.matched, 'function') + ', ' + number(r.matched_bytes) + ' bytes' + open;
+        plural(r.matched, 'function') + ', ' + number(r.matched_bytes) + ' bytes' + open + gate;
       var share = percent(r.own_bytes ? 100 * r.matched_bytes / r.own_bytes : 0);
       var own = !r.counted ? '' : r.own_bytes === null ? 'not separated yet' :
         number(r.own_bytes) + ' bytes (' + share + ' matched)' +

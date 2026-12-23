@@ -525,12 +525,18 @@ def program_row(root: Path, m: dict) -> dict:
                                  "linker", "date", "compiler")}
     row.update(code_bytes=m.get("code_bytes", 0), notices=m.get("notices", []), counted=m.get("kind") in COUNTED,
                matched=None, matched_bytes=None, open=None, own_bytes=None, library_bytes=None, thunk_bytes=None,
-               segments=None, own_from=None, library=m.get("library", []))
+               segments=None, own_from=None, library=m.get("library", []), gate=None)
     if not row["counted"]:
         return row
     headers = module_headers(root, m["sources"]) if m.get("sources") else []
     done = [h for h in headers if h[1] == "MATCH"]
     row.update(matched=len(done), matched_bytes=sum(h[2] or 0 for h in done), open=len(headers) - len(done))
+    if m.get("gate") and (root / m["gate"]).is_file():
+        run, table = gate_table(root / m["gate"])
+        same = {a: r for a, r in table.items() if r["verdict"] == "SAME" and r["masked"] == "0"}
+        confirmed = [h for h in done if address_key(h[0]) in same]
+        row["gate"] = {"run": run, "checked": len(table), "same": len(same), "confirmed": len(confirmed),
+                       "confirmed_bytes": sum(h[2] or 0 for h in confirmed)}
     ranges = [library_range(r) for r in m.get("library", [])]
     if m.get("tables"):
         code = load_tables(root / m["tables"])
@@ -550,6 +556,22 @@ def program_row(root: Path, m: dict) -> dict:
                          "library_bytes": sum(r[2] for r in ranges if r[0] == s["number"])})
         row["segments"] = segs
     return row
+
+
+def address_key(text: str) -> int:
+    """An address of a header line as the gate prints it: `segment:offset` packs into segment << 16 | offset."""
+    if ":" in text:
+        seg, off = text.split(":")
+        return int(seg) << 16 | int(off, 16)
+    return int(text, 16)
+
+
+def gate_table(path: Path) -> Tuple[str, Dict[int, Dict[str, str]]]:
+    """A gate table written by `reddington-x86gate regress --csv`: the run's comment line, and each function's row by
+    address."""
+    lines = path.read_text(encoding="utf-8").splitlines()
+    run = next((ln.lstrip("# ").strip() for ln in lines if ln.startswith("#")), "")
+    return run, {int(r["address"], 16): r for r in _rows(path) if r.get("address")}
 
 
 def library_range(r: dict) -> Tuple[Optional[int], int, int]:

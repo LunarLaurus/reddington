@@ -39,6 +39,7 @@ notices = []
 compiler = 'msvc-5.0-sp3'
 tables = 'tables'
 sources = 'src/gm_*.cpp'
+gate = 'tables/gate.csv'
 
 [[module]]
 file = 'GAMEW.EXE'
@@ -50,6 +51,7 @@ code_bytes = 150
 notices = []
 compiler = 'msc-7.0'
 sources = 'src/win16/*.c'
+gate = 'tables/gamew-gate.csv'
 segments = [{number = 1, bytes = 100}, {number = 2, bytes = 50}]
 library = [{start = '1:0000', end = '1:0020', name = 'the C run-time library', basis = 'the symbol file'}]
 
@@ -76,6 +78,10 @@ notices = []
 			"0x00401000,0x00401020,32,program,fn_00401000\n" +
 			"0x00401020,0x00401060,64,rtl,_atexit\n" +
 			"0x00409000,0x0040a000,4096,program,fn_00409000\n",
+		"tables/gate.csv": "# reddington-x86gate regress, 2026-12-23 10:00 UTC, 2 functions: 1 SAME\n" +
+			"address,size,verdict,resolved,masked\n0x00401000,32,SAME,1,0\n0x00409000,4096,DIFFERENT,0,0\n",
+		"tables/gamew-gate.csv": "# reddington-x86gate regress, 2026-12-23 11:00 UTC, 1 functions: 1 SAME\n" +
+			"address,size,verdict,resolved,masked\n0x00020010,8,SAME,0,0\n",
 		"src/gm_00401000.cpp": "// 0x00401000 MATCH flags=/O2 size=32\nvoid f() {}\n",
 		"src/la_00401000.cpp": "// 0x00401000 MATCH flags=/O2 size=20\nvoid g() {}\n",
 		"src/win16/A.c":       "// 2:0010 MATCH flags=/AM size=8\nvoid a() {}\n// 1:0000 OPEN flags=/AM\nvoid b() {}\n",
@@ -113,6 +119,13 @@ type programRow struct {
 		MatchedBytes int `json:"matched_bytes"`
 	} `json:"segments"`
 	OwnFrom string `json:"own_from"`
+	Gate    *struct {
+		Run            string `json:"run"`
+		Checked        int    `json:"checked"`
+		Same           int    `json:"same"`
+		Confirmed      int    `json:"confirmed"`
+		ConfirmedBytes int    `json:"confirmed_bytes"`
+	} `json:"gate"`
 }
 
 type programTotal struct {
@@ -176,6 +189,17 @@ func TestTheReportCountsEachProgramAndTheGameTotal(t *testing.T) {
 	}
 	if g := rows["GAME.EXE"]; g.OwnFrom != "tables" {
 		t.Errorf("GAME.EXE's own code comes from its tables: %q", g.OwnFrom)
+	}
+	if g := rows["GAME.EXE"].Gate; g == nil || g.Checked != 2 || g.Same != 1 || g.Confirmed != 1 ||
+		g.ConfirmedBytes != 32 ||
+		g.Run != "reddington-x86gate regress, 2026-12-23 10:00 UTC, 2 functions: 1 SAME" {
+		t.Errorf("GAME.EXE gate: %+v", g)
+	}
+	if g := rows["GAMEW.EXE"].Gate; g == nil || g.Confirmed != 1 || g.ConfirmedBytes != 8 {
+		t.Errorf("GAMEW.EXE gate (2:0010 is 0x00020010 in the table): %+v", g)
+	}
+	if rows["LAUNCH.EXE"].Gate != nil {
+		t.Error("a program without a gate table has a gate figure")
 	}
 	if s := rows["SIGVERIF.EXE"]; s.Counted || s.Matched != nil {
 		t.Errorf("SIGVERIF.EXE is Windows': listed, never counted: %+v", s)

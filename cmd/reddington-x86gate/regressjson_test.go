@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -76,5 +78,32 @@ func TestRegressJSONOnAnEmptyRunStillHasShape(t *testing.T) {
 	_, out, _ := regressRun(t, s, "--json")
 	if !strings.Contains(out, `"functions": [`) || !strings.Contains(out, `"summary": {`) || !strings.Contains(out, `"exit_code": 0`) {
 		t.Fatalf("shape: %s", out)
+	}
+}
+
+func TestRegressWritesTheGateTableWithNoDetail(t *testing.T) {
+	s := regressTree(t, 3)
+	s.objects["f1.cpp"] = x86fixture.OMF([]x86fixture.Func{{Name: "@f1$qv", Code: []byte{0xb0, 0x63, 0xc3}}})
+	s.fail["f2.cpp"] = true
+	table := filepath.Join(t.TempDir(), "tables", "gate.csv")
+	got, out, errText := regressRun(t, s, "--csv", table)
+	if got != 2 || errText != "" {
+		t.Fatalf("exit %d, stderr %q", got, errText)
+	}
+	if !strings.Contains(out, "3 functions: 1 SAME") {
+		t.Errorf("the usual lines are still printed: %q", out)
+	}
+	raw, err := os.ReadFile(table)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+	if len(lines) != 5 || !strings.HasPrefix(lines[0], "# reddington-x86gate regress, ") ||
+		!strings.Contains(lines[0], "3 functions: 1 SAME") || lines[1] != "address,size,verdict,resolved,masked" {
+		t.Fatalf("table:\n%s", raw)
+	}
+	if lines[2] != "0x00401000,3,SAME,0,0" || !strings.HasPrefix(lines[3], "0x00401003,3,DIFFERENT,") ||
+		!strings.HasPrefix(lines[4], "0x00401006,3,COMPILE-FAILED,") {
+		t.Errorf("rows:\n%s", strings.Join(lines[2:], "\n"))
 	}
 }
