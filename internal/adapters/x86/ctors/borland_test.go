@@ -48,6 +48,40 @@ func TestABorlandDestructorIsRead(t *testing.T) {
 	}
 }
 
+// borlandCounted is Widget Workshop's 0x410af4: a constructor that does nothing but count the object, written by
+// Borland C++ for a class with a destructor and nothing to set.
+var borlandCounted = []byte{0x55, 0x8b, 0xec, 0xa1, 0x30, 0x43, 0x4a, 0x00, 0xff, 0x00, 0x8b, 0x45, 0x08, 0x5d, 0xc3}
+
+func TestABorlandConstructorThatOnlyCountsTheObjectIsRead(t *testing.T) {
+	counter, why := ReadCounted(borlandCounted)
+	if why != "" || counter != 0x4a4330 {
+		t.Fatalf("ReadCounted = %#x, %q", counter, why)
+	}
+	src := CountedCandidates(counter, []string{"-3 -r-"})[0].Render(0x410af4, 15)
+	want := "// 0x00410af4 MATCH flags=-3 -r- size=15\n\nextern int* g_004a4330;\n\nvoid* fn_00410af4(void* p)\n{\n" +
+		"    ++*g_004a4330;\n    return p;\n}\n"
+	if src != want {
+		t.Errorf("source:\n%s\nwant:\n%s", src, want)
+	}
+	bad := func(at int, b byte) []byte {
+		c := append([]byte(nil), borlandCounted...)
+		c[at] = b
+		return c
+	}
+	for name, code := range map[string][]byte{
+		"decremented":         bad(9, 0x08),
+		"another argument":    bad(12, 0x0c),
+		"no frame":            bad(0, 0x90),
+		"more after the ret":  append(append([]byte(nil), borlandCounted...), 0x90),
+		"a destructor":        borlandDirect,
+		"through another reg": bad(3, 0x8b),
+	} {
+		if c, why := ReadCounted(code); why == "" {
+			t.Errorf("%s: read %#x", name, c)
+		}
+	}
+}
+
 func TestWhatIsNotABorlandDestructorIsRefused(t *testing.T) {
 	bad := func(code []byte, at int, b byte) []byte {
 		c := append([]byte(nil), code...)

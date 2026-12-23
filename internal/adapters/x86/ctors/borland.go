@@ -151,6 +151,59 @@ func ReadBorlandDeleting(code []byte, va uint32) (BorlandDeleting, string) {
 	return d, ""
 }
 
+// ReadCounted decodes code, a whole function, as a Borland C++ constructor that only counts the object, and returns the
+// address of the pointer to the count of live objects. The reason is "" when code is
+//
+//	push ebp; mov ebp,esp; mov eax,[counter]; inc dword [eax]; mov eax,[ebp+8]; pop ebp; ret
+//
+// and otherwise says in a few words why not.
+func ReadCounted(code []byte) (uint32, string) {
+	r := &borlandReader{code: code}
+	if !r.expect(x86asm.PUSH, x86asm.EBP) || !r.expect(x86asm.MOV, x86asm.EBP, x86asm.ESP) {
+		return 0, "no ebp frame"
+	}
+	inst, ok := r.next()
+	if !ok || inst.Op != x86asm.MOV || inst.Args[0] != x86asm.EAX {
+		return 0, "no count of live objects"
+	}
+	m, isMem := inst.Args[1].(x86asm.Mem)
+	if !isMem || m.Base != 0 || m.Index != 0 || m.Disp <= 0 {
+		return 0, "no count of live objects"
+	}
+	if !r.expect(x86asm.INC, x86asm.Mem{Base: x86asm.EAX}) {
+		return 0, "the count is not incremented"
+	}
+	if !r.expect(x86asm.MOV, x86asm.EAX, frame(8)) || !r.expect(x86asm.POP, x86asm.EBP) || !r.expect(x86asm.RET) ||
+		r.at != len(code) {
+		return 0, "this is not returned at the end"
+	}
+	return uint32(m.Disp), "" //nolint:gosec // G115: an absolute 32-bit address
+}
+
+// CountedCandidate is the source of a constructor that only counts the object, under one switch set.
+type CountedCandidate struct {
+	// Counter is the address of the pointer to the count of live objects.
+	Counter uint32
+	// Form names the way the function is written; Flags is the switch set.
+	Form, Flags string
+}
+
+// CountedCandidates returns one candidate per switch set: the plain function the Widget Workshop authoring guide gives,
+// which counts the object and returns it.
+func CountedCandidates(counter uint32, sets []string) []CountedCandidate {
+	out := make([]CountedCandidate, 0, len(sets))
+	for _, flags := range sets {
+		out = append(out, CountedCandidate{Counter: counter, Form: "function counting the object", Flags: flags})
+	}
+	return out
+}
+
+// Render writes the candidate as the source of the function at address, size bytes long.
+func (c CountedCandidate) Render(address uint32, size int) string {
+	return fmt.Sprintf("// 0x%08x MATCH flags=%s size=%d\n\nextern int* g_%08x;\n\nvoid* fn_%08x(void* p)\n{\n"+
+		"    ++*g_%08x;\n    return p;\n}\n", address, c.Flags, size, c.Counter, address, c.Counter)
+}
+
 // BorlandDeletingCandidate is one source form of a Borland destructor under one switch set.
 type BorlandDeletingCandidate struct {
 	Deleting BorlandDeleting

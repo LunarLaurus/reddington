@@ -60,6 +60,13 @@ func For(code []byte, va uint32, img *pe.Image, sets []string) (kind string, can
 		}
 		return "ctor", out, true
 	}
+	if counter, why := ctors.ReadCounted(code); why == "" {
+		var out []Candidate
+		for _, c := range ctors.CountedCandidates(counter, sets) {
+			out = append(out, Candidate{Form: c.Form, Flags: c.Flags, Render: c.Render})
+		}
+		return "ctor", out, true
+	}
 	if d, why := ctors.ReadDeleting(code, va); why == "" {
 		var out []Candidate
 		for _, c := range ctors.DeletingCandidates(d, sets) {
