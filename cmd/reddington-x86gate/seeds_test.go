@@ -14,13 +14,15 @@ import (
 func seedsFixture(t *testing.T) (string, []string) {
 	t.Helper()
 	dir := t.TempDir()
-	code := bytes.Repeat([]byte{0x90}, 0x40)
+	code := bytes.Repeat([]byte{0x90}, 0x60)
 	copy(code[0x00:], []byte{0x8b, 0x41, 0x08, 0xc3})             // 0x401000 matched
 	copy(code[0x10:], []byte{0x8b, 0x41, 0x0c, 0xc3})             // 0x401010 a getter, unmatched
 	copy(code[0x20:], []byte{0xe8, 0x00, 0x00, 0x00, 0x00})       // 0x401020 not a seed shape
 	copy(code[0x30:], []byte{0xe8, 0xcb, 0xff, 0xff, 0xff, 0xc3}) // 0x401030 a wrapper: call 0x401000; ret
+	// 0x401040 a constructor: push esi; mov esi,ecx; call 0x401000; mov dword [esi],0; mov eax,esi; pop esi; ret
+	copy(code[0x40:], []byte{0x56, 0x8b, 0xf1, 0xe8, 0xb8, 0xff, 0xff, 0xff, 0xc7, 0x06, 0, 0, 0, 0, 0x8b, 0xc6, 0x5e, 0xc3})
 	rows := "address,end,size,kind\n0x00401000,0x00401004,4,program\n0x00401010,0x00401014,4,program\n" +
-		"0x00401020,0x00401025,5,program\n0x00401030,0x00401036,6,program\n"
+		"0x00401020,0x00401025,5,program\n0x00401030,0x00401036,6,program\n0x00401040,0x00401052,18,program\n"
 	list := "[[function]]\nname = \"tl_00401000\"\nsource = \"src/tl_00401000.cpp\"\naddress = \"0x00401000\"\nsize = 4\n" +
 		"flags = \"/O1\"\n"
 	if os.WriteFile(filepath.Join(dir, "T.EXE"), x86fixture.PE(0x400000, code), 0o600) != nil ||
@@ -39,7 +41,7 @@ func TestSeedsWritesTheFirstCandidateForEachSeedShape(t *testing.T) {
 		t.Fatalf("exit %d: %s", c, stderr.String())
 	}
 	if !strings.Contains(stdout.String(),
-		"round 0: 2 candidates of 2 seed functions (get 1, set 0, store 0, const 0, call 1)") {
+		"round 0: 3 candidates of 3 seed functions (get 1, set 0, store 0, const 0, call 1, ctor 1)") {
 		t.Errorf("summary: %q", stdout.String())
 	}
 	got, err := os.ReadFile(filepath.Join(dir, "out", "tl_00401010.cpp"))
@@ -51,12 +53,20 @@ func TestSeedsWritesTheFirstCandidateForEachSeedShape(t *testing.T) {
 	}
 	report, _ := os.ReadFile(filepath.Join(dir, "out", "seeds.csv"))
 	if want := "address,size,kind,form,flags,file\n0x00401010,4,get,member int,/O1,tl_00401010.cpp\n" +
-		"0x00401030,6,call,void,/O1,tl_00401030.cpp\n"; string(report) != want {
+		"0x00401030,6,call,void,/O1,tl_00401030.cpp\n0x00401040,18,ctor,member returning this,/O1,tl_00401040.cpp\n"; string(report) != want {
 		t.Errorf("seeds.csv =\n%s\nwant\n%s", report, want)
+	}
+	refused, _ := os.ReadFile(filepath.Join(dir, "out", "refused.csv"))
+	if want := "address,size,reason\n0x00401020,5,the function does not end in ret\n"; string(refused) != want {
+		t.Errorf("refused.csv =\n%s\nwant\n%s", refused, want)
 	}
 	wrapper, _ := os.ReadFile(filepath.Join(dir, "out", "tl_00401030.cpp"))
 	if !strings.Contains(string(wrapper), "fn_00401000();") {
 		t.Errorf("wrapper:\n%s", wrapper)
+	}
+	ctor, _ := os.ReadFile(filepath.Join(dir, "out", "tl_00401040.cpp"))
+	if !strings.Contains(string(ctor), "S* S::fn_00401040()") || !strings.Contains(string(ctor), "f_00 = 0;") {
+		t.Errorf("constructor:\n%s", ctor)
 	}
 }
 

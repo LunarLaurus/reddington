@@ -66,6 +66,37 @@ const (
 // for a global's address, and one in the code (a callback) is refused. ok is false when the function is not a plain
 // wrapper.
 func Read(code []byte, va uint32, where func(uint32) Where) (Call, bool) {
+	c, why := read(code, va, where)
+	return c, why == ""
+}
+
+// Why says in a few words why Read refuses code, such as "a second call" or "before the call: test"; "" when Read
+// accepts it. A census of the reasons over a program shows which shape a reader should take next.
+func Why(code []byte, va uint32, where func(uint32) Where) string {
+	_, why := read(code, va, where)
+	return why
+}
+
+// hasCall says code decodes to at least one call.
+func hasCall(code []byte) bool {
+	for at := 0; at < len(code); {
+		inst, err := x86asm.Decode(code[at:], 32)
+		if err != nil || inst.Len == 0 {
+			return false
+		}
+		if inst.Op == x86asm.CALL {
+			return true
+		}
+		at += inst.Len
+	}
+	return false
+}
+
+// read is Read with the reason for a refusal.
+func read(code []byte, va uint32, where func(uint32) Where) (Call, string) {
+	if !hasCall(code) {
+		return Call{}, "no call"
+	}
 	isData := func(a uint32) bool { return where(a) == InData }
 	var c Call
 	var pushes []Arg
@@ -100,54 +131,60 @@ func Read(code []byte, va uint32, where func(uint32) Where) (Call, bool) {
 	for first := true; at < len(code); first = false {
 		inst, err := x86asm.Decode(code[at:], 32)
 		if err != nil || inst.Len == 0 || inst.Op == 0 {
-			return Call{}, false
+			return Call{}, "an instruction that does not decode"
 		}
 		next := at + inst.Len
 		switch {
 		case inst.Op == x86asm.PUSH && first && inst.Args[0] == x86asm.EBP:
 			if mov, err := x86asm.Decode(code[next:], 32); err != nil || mov.Op != x86asm.MOV ||
 				mov.Args[0] != x86asm.EBP || mov.Args[1] != x86asm.ESP {
-				return Call{}, false
+				return Call{}, "a push of ebp without a frame"
 			} else {
 				frame, next = true, next+mov.Len
 			}
 		case inst.Op == x86asm.PUSH && !called:
 			var a Arg
 			var ok bool
+			why := "a push of a register not loaded here"
 			switch v := inst.Args[0].(type) {
 			case x86asm.Imm:
 				a, ok = constant(v)
+				why = "a push of a code address"
 			case x86asm.Mem:
 				a, ok = param(v)
+				why = "a push of the caller's frame or a field"
 			case x86asm.Reg:
 				a, ok = regs[v]
 				pushed[v] = true
 			}
 			if !ok {
-				return Call{}, false
+				return Call{}, why
 			}
 			pushes = append(pushes, a)
 		case inst.Op == x86asm.MOV && !called:
 			dst, isReg := inst.Args[0].(x86asm.Reg)
 			if !isReg {
-				return Call{}, false
+				return Call{}, "before the call: mov to memory"
 			}
 			var a Arg
 			var ok bool
+			why := "a load from a register"
 			switch v := inst.Args[1].(type) {
 			case x86asm.Imm:
 				a, ok = constant(v)
+				why = "a load of a code address"
 			case x86asm.Mem:
 				a, ok = param(v)
+				why = "a load of the caller's frame or a field"
 			}
 			if !ok {
-				return Call{}, false
+				return Call{}, why
 			}
 			regs[dst] = a
 		case inst.Op == x86asm.CALL && !called:
 			rel, isRel := inst.Args[0].(x86asm.Rel)
 			if !isRel {
-				return Call{}, false
+				return Call{}, "an indirect call"
 			}
 			c.Target = va + uint32(next) + uint32(int32(rel)) //nolint:gosec // G115: a 32-bit displacement
 			called = true
@@ -158,7 +195,7 @@ func Read(code []byte, va uint32, where func(uint32) Where) (Call, bool) {
 					this := a // the object of a member call
 					c.This = &this
 				default:
-					return Call{}, false // a value the call reads from a register: not a call this reader can write
+					return Call{}, "a value left in a register" // the call reads it: not a call this reader can write
 				}
 			}
 		case called && (inst.Op == x86asm.ADD && inst.Args[0] == x86asm.ESP ||
@@ -168,7 +205,7 @@ func Read(code []byte, va uint32, where func(uint32) Where) (Call, bool) {
 		case called && inst.Op == x86asm.MOV && (inst.Args[0] == x86asm.AL || inst.Args[0] == x86asm.EAX):
 			v, isImm := inst.Args[1].(x86asm.Imm)
 			if !isImm {
-				return Call{}, false
+				return Call{}, "after the call: mov of a value"
 			}
 			c.ReturnsConst, c.ReturnValue, c.ReturnWidth = true, int64(int32(v)), 4 //nolint:gosec // G115: an immediate
 			if inst.Args[0] == x86asm.AL {
@@ -181,12 +218,12 @@ func Read(code []byte, va uint32, where func(uint32) Where) (Call, bool) {
 				c.ArgBytes = int(n)
 			}
 		default:
-			return Call{}, false
+			return Call{}, refusal(inst, called)
 		}
 		at = next
 	}
 	if !called || at != len(code) || code[len(code)-1] != 0xc3 && (len(code) < 3 || code[len(code)-3] != 0xc2) {
-		return Call{}, false
+		return Call{}, "the function does not end in ret"
 	}
 	for i := len(pushes) - 1; i >= 0; i-- {
 		a := pushes[i]
@@ -199,7 +236,23 @@ func Read(code []byte, va uint32, where func(uint32) Where) (Call, bool) {
 		c.Params = c.This.Param + 1
 	}
 	c.CalleePops = len(pushes) > 0 && !cleaned
-	return c, true
+	return c, ""
+}
+
+// refusal names an instruction the reader has no place for: a second call, or the instruction's mnemonic before or
+// after the call, with "to memory" for a store.
+func refusal(inst x86asm.Inst, called bool) string {
+	if inst.Op == x86asm.CALL {
+		return "a second call"
+	}
+	what := strings.ToLower(inst.Op.String())
+	if _, isMem := inst.Args[0].(x86asm.Mem); isMem && inst.Op == x86asm.MOV {
+		what += " to memory"
+	}
+	if called {
+		return "after the call: " + what
+	}
+	return "before the call: " + what
 }
 
 // Candidate is one source form under one switch set.

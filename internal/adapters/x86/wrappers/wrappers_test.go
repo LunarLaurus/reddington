@@ -89,6 +89,28 @@ func TestWhatIsNotAPlainWrapperIsRefused(t *testing.T) {
 	}
 }
 
+func TestWhySaysWhyAFunctionIsRefused(t *testing.T) {
+	va := uint32(0x404000)
+	for want, code := range map[string][]byte{
+		"a second call":         cat(call(va, 0, 0x401000), call(va, 5, 0x401000), []byte{0xc3}),
+		"before the call: test": cat([]byte{0x85, 0xc0, 0x74, 0x05}, call(va, 4, 0x401000), []byte{0xc3}),
+		"no call":               {0x33, 0xc0, 0xc3},
+		"a load of the caller's frame or a field": cat([]byte{0x8b, 0x45, 0xf0, 0x50}, call(va, 4, 0x401000), []byte{0xc3}),
+		"a push of a code address":                cat([]byte{0x68}, le(0x401000), call(va, 5, 0x401000), []byte{0x59, 0xc3}),
+		"an indirect call":                        {0xff, 0x15, 0x00, 0x20, 0x4a, 0x00, 0xc3},
+		"after the call: mov to memory":           cat(call(va, 0, 0x401000), []byte{0xa3}, le(0x4a0000), []byte{0xc3}),
+		"a value left in a register":              cat([]byte{0xba}, le(0x4a0bb8), call(va, 5, 0x401000), []byte{0xc3}),
+		"the function does not end in ret":        call(va, 0, 0x401000),
+	} {
+		if got := Why(code, va, data); got != want {
+			t.Errorf("Why = %q, want %q", got, want)
+		}
+	}
+	if got := Why(cat(call(va, 0, 0x401000), []byte{0xc3}), va, data); got != "" {
+		t.Errorf("a wrapper: Why = %q, want none", got)
+	}
+}
+
 func TestAMemberCallOnAGlobalObjectKeepsItsThis(t *testing.T) {
 	// push 0x40; push 0x50; mov ecx,0x4a0bb8; call 0x4152ca; ret
 	va := uint32(0x41d788)

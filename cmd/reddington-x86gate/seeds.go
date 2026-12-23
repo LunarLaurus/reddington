@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"reddington/internal/adapters/x86/census"
+	"reddington/internal/adapters/x86/ctors"
 	"reddington/internal/adapters/x86/gate"
 	"reddington/internal/adapters/x86/pe"
 	"reddington/internal/adapters/x86/seeds"
@@ -24,6 +25,7 @@ type seedCandidate struct {
 }
 
 // seedFor reads code with the seed reader, then the wrapper reader, and returns the kind and the candidates in order.
+// When both refuse it, the kind is the wrapper reader's reason instead.
 func seedFor(code []byte, va uint32, img *pe.Image, sets []string) (string, []seedCandidate, bool) {
 	if facts, ok := seeds.Read(code); ok {
 		var out []seedCandidate
@@ -48,7 +50,14 @@ func seedFor(code []byte, va uint32, img *pe.Image, sets []string) (string, []se
 		}
 		return "call", out, true
 	}
-	return "", nil, false
+	if ctor, why := ctors.Read(code, va, where); why == "" {
+		var out []seedCandidate
+		for _, c := range ctors.Candidates(ctor, sets) {
+			out = append(out, seedCandidate{c.Form, c.Flags, c.Render})
+		}
+		return "ctor", out, true
+	}
+	return wrappers.Why(code, va, where), nil, false
 }
 
 // runSeeds writes, for every program function the list does not hold whose instructions are a field getter, a setter,
@@ -106,8 +115,9 @@ func runSeeds(args []string, stdout, stderr io.Writer) int {
 	if err := os.MkdirAll(*out, 0o750); err != nil {
 		return usageError(stderr, "seeds: "+err.Error())
 	}
-	var report strings.Builder
+	var report, refused strings.Builder
 	report.WriteString("address,size,kind,form,flags,file\n")
+	refused.WriteString("address,size,reason\n")
 	kinds := map[string]int{}
 	eligible, written := 0, 0
 	for _, r := range rows {
@@ -120,6 +130,9 @@ func runSeeds(args []string, stdout, stderr io.Writer) int {
 		}
 		kind, cands, ok := seedFor(code, r.Address, img, sets)
 		if !ok {
+			if kind != "no call" {
+				fmt.Fprintf(&refused, "0x%08x,%d,%s\n", r.Address, r.Size, csvField(kind))
+			}
 			continue
 		}
 		eligible++
@@ -133,14 +146,19 @@ func runSeeds(args []string, stdout, stderr io.Writer) int {
 			return usageError(stderr, "seeds: "+err.Error())
 		}
 		written++
-		fmt.Fprintf(&report, "0x%08x,%d,%s,%s,%s,%s\n", r.Address, r.Size, kind, c.form, csvField(c.flags), name)
+		fmt.Fprintf(&report, "0x%08x,%d,%s,%s,%s,%s\n", r.Address, r.Size, kind, csvField(c.form), csvField(c.flags), name)
 	}
 	if err := os.WriteFile(filepath.Join(*out, "seeds.csv"), []byte(report.String()), 0o644); err != nil { //nolint:gosec // G306: a report
 		return usageError(stderr, "seeds: "+err.Error())
 	}
-	_, _ = fmt.Fprintf(stdout, "round %d: %d candidates of %d seed functions (get %d, set %d, store %d, const %d, call %d)\n",
+	// Every function with a call that neither reader takes, with the wrapper reader's reason.
+	if err := os.WriteFile(filepath.Join(*out, "refused.csv"), []byte(refused.String()), 0o644); err != nil { //nolint:gosec // G306: a report
+		return usageError(stderr, "seeds: "+err.Error())
+	}
+	_, _ = fmt.Fprintf(stdout,
+		"round %d: %d candidates of %d seed functions (get %d, set %d, store %d, const %d, call %d, ctor %d)\n",
 		*round, written, eligible, kinds[string(seeds.KindGet)], kinds[string(seeds.KindSet)], kinds[string(seeds.KindStore)],
-		kinds[string(seeds.KindConst)], kinds["call"])
+		kinds[string(seeds.KindConst)], kinds["call"], kinds["ctor"])
 	return 0
 }
 
