@@ -45,6 +45,18 @@ type Entry struct {
 	Compiler string `toml:"compiler,omitempty"`
 	Tables   string `toml:"tables,omitempty"`
 	Sources  string `toml:"sources,omitempty"`
+	// Library are the address ranges of libraries built into the module, which a person marks where the module has no
+	// tables: the report counts the rest of its code as the program's own.
+	Library []Range `toml:"library,omitempty"`
+}
+
+// Range is a stretch of a module's code: Start and End are addresses as in the header lines ("4:0000" in one segment of
+// a 16-bit program, "0x00401000" in a PE), End not included. Name says what it is, Basis how it is known.
+type Range struct {
+	Start string `toml:"start"`
+	End   string `toml:"end"`
+	Name  string `toml:"name"`
+	Basis string `toml:"basis"`
 }
 
 // Merge makes the module file for a survey. From an earlier file it keeps, for each module still in the folder, a
@@ -71,7 +83,7 @@ func Merge(old *File, target string, mods []Module) File {
 				}
 				e.Kind = p.Kind
 			}
-			e.Compiler, e.Tables, e.Sources = p.Compiler, p.Tables, p.Sources
+			e.Compiler, e.Tables, e.Sources, e.Library = p.Compiler, p.Tables, p.Sources, p.Library
 			delete(earlier, m.File)
 		}
 		f.Modules = append(f.Modules, e)

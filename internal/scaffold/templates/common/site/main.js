@@ -58,8 +58,10 @@
       var open = r.open ? ', ' + number(r.open) + ' open' : '';
       var matched = !r.counted ? 'not counted' :
         plural(r.matched, 'function') + ', ' + number(r.matched_bytes) + ' bytes' + open;
+      var share = percent(r.own_bytes ? 100 * r.matched_bytes / r.own_bytes : 0);
       var own = !r.counted ? '' : r.own_bytes === null ? 'not separated yet' :
-        number(r.own_bytes) + ' bytes (' + percent(r.own_bytes ? 100 * r.matched_bytes / r.own_bytes : 0) + ' matched)';
+        number(r.own_bytes) + ' bytes (' + share + ' matched)' +
+        (r.own_from === 'library ranges' ? ', the code less the libraries a person marked' : '');
       var inside = r.library_bytes ? number(r.library_bytes) + ' bytes of libraries' : '';
       if (r.notices && r.notices.length) { inside += (inside ? '; ' : '') + 'notices of ' + r.notices.join(', '); }
       return [r.file, kind, r.maker || 'not stated', number(r.code_bytes), matched, own, inside];
@@ -69,9 +71,11 @@
   // The code segments of a 16-bit program, as text cells: segment, bytes, matched.
   function segmentRows(row) {
     return (row.segments || []).map(function (s) {
+      var own = s.bytes - (s.library_bytes || 0);
       return ['segment ' + s.number + (s.name ? ' (' + s.name + ')' : ''), number(s.bytes),
         plural(s.matched, 'function') + ', ' + number(s.matched_bytes) + ' bytes (' +
-        percent(s.bytes ? 100 * s.matched_bytes / s.bytes : 0) + ')'];
+        percent(own ? 100 * s.matched_bytes / own : 0) + (s.library_bytes ? ' of its ' + number(own) + ' own bytes; ' +
+        number(s.library_bytes) + ' are libraries)' : ')')];
     });
   }
 

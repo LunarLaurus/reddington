@@ -45,6 +45,7 @@ func TestAConfirmedKindAndThePersonsFieldsSurviveASurvey(t *testing.T) {
 			m.Kind, m.Confirmed = KindGame, true
 		case "GAME.EXE":
 			m.Compiler, m.Tables, m.Sources = "msvc-5.0-sp3", "tables", "src/gm_*.cpp"
+			m.Library = []Range{{Start: "0x00401000", End: "0x00401010", Name: "the C library", Basis: "a test"}}
 		}
 	}
 	b, err := first.Marshal()
@@ -63,7 +64,8 @@ func TestAConfirmedKindAndThePersonsFieldsSurviveASurvey(t *testing.T) {
 	if e := got["TOOL.EXE"]; e.Kind != KindGame || !e.Confirmed || !strings.Contains(e.Why, "confirmed") {
 		t.Errorf("TOOL.EXE: %+v; a confirmed kind must stay", e)
 	}
-	if e := got["GAME.EXE"]; e.Compiler != "msvc-5.0-sp3" || e.Tables != "tables" || e.Sources != "src/gm_*.cpp" {
+	if e := got["GAME.EXE"]; e.Compiler != "msvc-5.0-sp3" || e.Tables != "tables" || e.Sources != "src/gm_*.cpp" ||
+		len(e.Library) != 1 || e.Library[0].End != "0x00401010" {
 		t.Errorf("GAME.EXE lost what a person wrote: %+v", e)
 	}
 	if e := got["HEAP.DLL"]; e.Confirmed || e.Kind != KindThirdParty {

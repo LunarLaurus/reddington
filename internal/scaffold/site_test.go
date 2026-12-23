@@ -64,10 +64,10 @@ func TestThePageLeadsWithTheGamesOwnCodeAndNamesWhatIsNotSeparated(t *testing.T)
 		t.Fatalf("headline: %q", p.Headline)
 	}
 	if first := p.Headline[0]; first[0] != "0.76%" || !strings.Contains(first[1], "game's own code") ||
-		!strings.Contains(first[1], "ENGINE.DLL, GAMEW.EXE still count whole, their libraries") {
-		t.Errorf("first tile %q: 40 of at most 5,278 bytes, an upper bound naming what is not separated", first)
+		!strings.Contains(first[1], "ENGINE.DLL still counts whole, its libraries") {
+		t.Errorf("first tile %q: 40 of at most 5,246 bytes, an upper bound naming what is not separated", first)
 	}
-	if b := p.Headline[2]; b[0] != "40 of at most 5,278" {
+	if b := p.Headline[2]; b[0] != "40 of at most 5,246" {
 		t.Errorf("bytes tile %q", b)
 	}
 	if o := p.Headline[3]; !strings.Contains(o[1], "LAUNCH.EXE") || !strings.Contains(o[1], "apart from the game") {
@@ -96,8 +96,13 @@ func TestThePageLeadsWithTheGamesOwnCodeAndNamesWhatIsNotSeparated(t *testing.T)
 			segs = p.Segments[i]
 		}
 	}
-	if len(segs) != 2 || segs[1][0] != "segment 2" || segs[1][2] != "1 function, 8 bytes (16.00%)" {
+	if len(segs) != 2 || segs[1][0] != "segment 2" || segs[1][2] != "1 function, 8 bytes (16.00%)" ||
+		segs[0][2] != "0 functions, 0 bytes (0.00% of its 68 own bytes; 32 are libraries)" {
 		t.Errorf("GAMEW.EXE segments %q", segs)
+	}
+	if r := rows["GAMEW.EXE"]; r[5] != "118 bytes (6.78% matched), the code less the libraries a person marked" ||
+		r[6] != "32 bytes of libraries" {
+		t.Errorf("GAMEW.EXE row %q", r)
 	}
 }
 

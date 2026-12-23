@@ -525,25 +525,45 @@ def program_row(root: Path, m: dict) -> dict:
                                  "linker", "date", "compiler")}
     row.update(code_bytes=m.get("code_bytes", 0), notices=m.get("notices", []), counted=m.get("kind") in COUNTED,
                matched=None, matched_bytes=None, open=None, own_bytes=None, library_bytes=None, thunk_bytes=None,
-               segments=None)
+               segments=None, own_from=None, library=m.get("library", []))
     if not row["counted"]:
         return row
     headers = module_headers(root, m["sources"]) if m.get("sources") else []
     done = [h for h in headers if h[1] == "MATCH"]
     row.update(matched=len(done), matched_bytes=sum(h[2] or 0 for h in done), open=len(headers) - len(done))
+    ranges = [library_range(r) for r in m.get("library", [])]
     if m.get("tables"):
         code = load_tables(root / m["tables"])
         if code:
             size = lambda *parts: sum(f.size for f in code.functions if f.part in parts)  # noqa: E731
-            row.update(own_bytes=size("program"), library_bytes=size("runtime", "mfc"), thunk_bytes=size("imports"))
+            row.update(own_bytes=size("program"), library_bytes=size("runtime", "mfc"), thunk_bytes=size("imports"),
+                       own_from="tables")
+    elif ranges:  # a person named where the libraries lie: the rest of the code is the program's own
+        lib = sum(r[2] for r in ranges)
+        row.update(own_bytes=row["code_bytes"] - lib, library_bytes=lib, own_from="library ranges")
     if m.get("segments"):
         segs = []
         for s in m["segments"]:
             mine = [h for h in done if h[0].split(":")[0] == str(s["number"])]
             segs.append({"number": s["number"], "name": s.get("name", ""), "bytes": s["bytes"], "matched": len(mine),
-                         "matched_bytes": sum(h[2] or 0 for h in mine)})
+                         "matched_bytes": sum(h[2] or 0 for h in mine),
+                         "library_bytes": sum(r[2] for r in ranges if r[0] == s["number"])})
         row["segments"] = segs
     return row
+
+
+def library_range(r: dict) -> Tuple[Optional[int], int, int]:
+    """(segment, start, bytes) of a library range of the module file: `start` and `end` are addresses as in the header
+    lines, `segment:offset` in one segment of a 16-bit program or `0x...` in a PE, the end not included."""
+    def parse(text: str) -> Tuple[Optional[int], int]:
+        if ":" in text:
+            seg, off = text.split(":")
+            return int(seg), int(off, 16)
+        return None, int(text, 16)
+    (seg, start), (seg_end, end) = parse(r["start"]), parse(r["end"])
+    if seg != seg_end or end < start:
+        raise ValueError(f"library range {r['start']} to {r['end']}: the end must follow the start in one segment")
+    return seg, start, end - start
 
 
 def program_total(rows: List[dict], kinds: Tuple[str, ...]) -> dict:

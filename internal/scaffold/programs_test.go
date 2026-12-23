@@ -51,6 +51,7 @@ notices = []
 compiler = 'msc-7.0'
 sources = 'src/win16/*.c'
 segments = [{number = 1, bytes = 100}, {number = 2, bytes = 50}]
+library = [{start = '1:0000', end = '1:0020', name = 'the C run-time library', basis = 'the symbol file'}]
 
 [[module]]
 file = 'LAUNCH.EXE'
@@ -107,9 +108,11 @@ type programRow struct {
 	Segments      []struct {
 		Number       int `json:"number"`
 		Bytes        int `json:"bytes"`
+		LibraryBytes int `json:"library_bytes"`
 		Matched      int `json:"matched"`
 		MatchedBytes int `json:"matched_bytes"`
 	} `json:"segments"`
+	OwnFrom string `json:"own_from"`
 }
 
 type programTotal struct {
@@ -165,18 +168,24 @@ func TestTheReportCountsEachProgramAndTheGameTotal(t *testing.T) {
 	}
 	w := rows["GAMEW.EXE"]
 	if *w.Matched != 1 || *w.MatchedBytes != 8 || *w.Open != 1 || len(w.Segments) != 2 || w.Segments[1].Matched != 1 ||
-		w.Segments[1].MatchedBytes != 8 || w.Segments[0].Bytes != 100 {
+		w.Segments[1].MatchedBytes != 8 || w.Segments[0].Bytes != 100 || w.Segments[0].LibraryBytes != 32 {
 		t.Errorf("GAMEW.EXE: %+v", w)
+	}
+	if w.OwnBytes == nil || *w.OwnBytes != 118 || *w.LibraryBytes != 32 || w.OwnFrom != "library ranges" {
+		t.Errorf("GAMEW.EXE's own code is its code less the declared library ranges: %+v", w)
+	}
+	if g := rows["GAME.EXE"]; g.OwnFrom != "tables" {
+		t.Errorf("GAME.EXE's own code comes from its tables: %q", g.OwnFrom)
 	}
 	if s := rows["SIGVERIF.EXE"]; s.Counted || s.Matched != nil {
 		t.Errorf("SIGVERIF.EXE is Windows': listed, never counted: %+v", s)
 	}
 	game := p.Game
-	if game.Matched != 2 || game.MatchedBytes != 40 || game.Complete || len(game.Missing) != 2 ||
-		game.AtMostBytes != 4128+1000+150 || game.OwnBytes != nil {
-		t.Errorf("game total: %+v; ENGINE.DLL and GAMEW.EXE have no separated own code", game)
+	if game.Matched != 2 || game.MatchedBytes != 40 || game.Complete || len(game.Missing) != 1 ||
+		game.AtMostBytes != 4128+1000+118 || game.OwnBytes != nil {
+		t.Errorf("game total: %+v; only ENGINE.DLL has no separated own code", game)
 	}
-	if all := p.All; all.Matched != 3 || all.MatchedBytes != 60 || all.AtMostBytes != 4128+1000+150+500 {
+	if all := p.All; all.Matched != 3 || all.MatchedBytes != 60 || all.AtMostBytes != 4128+1000+118+500 {
 		t.Errorf("with optional modules: %+v", all)
 	}
 }
