@@ -75,7 +75,7 @@ func compare(obj *object.Object, fn Function, img imageReader, target []byte, ma
 	resolved := 0
 	var fixupFault string
 	faultAt := -1
-	selfSegment, dataBytes, tableMasked := 0, 0, 0
+	selfSegment, dataBytes, zeroBytes, tableMasked := 0, 0, 0, 0
 	firstMask := ""
 	tables := newDataTables()
 	inline := tables.inline
@@ -84,6 +84,7 @@ func compare(obj *object.Object, fn Function, img imageReader, target []byte, ma
 		if fx.Symbol == "" || !known || fx.Width != 4 {
 			res := checkSelfSegment(obj, f, fx, fn, img, target, syms, tables)
 			dataBytes += res.dataBytes
+			zeroBytes += res.zeroBytes
 			tableMasked += res.masked
 			if firstMask == "" && res.firstMask != "" {
 				firstMask = "in a data table: " + res.firstMask
@@ -166,6 +167,11 @@ func compare(obj *object.Object, fn Function, img imageReader, target []byte, ma
 	if dataBytes > 0 {
 		reason += fmt.Sprintf("; %d data-table bytes checked", dataBytes)
 	}
+	bases := tables.zeroBases(obj)
+	if zeroBytes > 0 {
+		// Zeros pin no address: the base is printed, and RunAll checks that the functions of one source agree on it.
+		reason += fmt.Sprintf("; %d zero-filled bytes checked (%s)", zeroBytes, describeBases(bases))
+	}
 	reason += inline.summary()
 	if fn.Behind > 0 {
 		reason += fmt.Sprintf("; %d bytes behind the function, the file's own unnamed code, equal the target", fn.Behind)
@@ -173,7 +179,8 @@ func compare(obj *object.Object, fn Function, img imageReader, target []byte, ma
 	if fn.Gap > fn.Size {
 		reason += fmt.Sprintf("; bytes %d..%d follow the function (not verified)", fn.Size, fn.Gap)
 	}
-	return Verdict{Same: true, Resolved: resolved, SelfSegment: selfSegment, DataBytes: dataBytes, Masked: masked, Reason: reason,
+	return Verdict{Same: true, Resolved: resolved, SelfSegment: selfSegment, DataBytes: dataBytes, ZeroBytes: zeroBytes,
+		ZeroBases: bases, Masked: masked, Reason: reason,
 		Inline: inline.proofs}, nil
 }
 

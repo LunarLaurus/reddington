@@ -132,6 +132,71 @@ func TestAMaskedTableEntryIsNamedInTheReason(t *testing.T) {
 	}
 }
 
+// bssCheck runs the gate on `mov eax, [_BSS+4]; ret` for an object whose _BSS holds bss (written by a data record, as
+// Borland writes zeros), against a target whose code loads targetAddr and whose .data section at 0x402000 holds raw in
+// the file and 16 more bytes the loader zero-fills (0x402010 to 0x402020).
+func bssCheck(t *testing.T, bss []byte, targetAddr uint32, raw []byte) Verdict {
+	t.Helper()
+	text := cat([]byte{0xa1}, le32(targetAddr), []byte{0xc3})
+	cfg := workspace(t, text, "int f() { return 0; }")
+	if err := os.WriteFile("target.exe", x86fixture.PEWithDataTail(0x400000, text, raw, 16), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code := cat([]byte{0xa1}, le32(4), []byte{0xc3})
+	cfg.Function.Size = len(code)
+	mod := &x86fixture.Module{BSS: len(bss), BSSData: bss}
+	obj := x86fixture.OMFModule([]x86fixture.Func{{Name: "@f$qv", Code: code,
+		SelfRefs: []x86fixture.SelfRef{{Offset: 1, Segment: "_BSS"}}}}, mod)
+	v, err := Check(context.Background(), cfg, &stubRunner{object: obj})
+	if err != nil {
+		t.Fatalf("Check: %v", err)
+	}
+	return v
+}
+
+func TestAZeroStaticInTheZeroFilledTailIsCheckedNotMasked(t *testing.T) {
+	raw := bytes.Repeat([]byte{0x5a}, 16)
+	v := bssCheck(t, make([]byte, 8), 0x402014, raw)
+	if !v.Same || v.Masked != 0 || v.DataBytes != 0 || v.ZeroBytes != 4 {
+		t.Fatalf("verdict = %+v", v)
+	}
+	if want := "4 zero-filled bytes checked (segment _BSS at 0x00402010)"; !strings.Contains(v.Reason, want) {
+		t.Errorf("reason %q lacks %q", v.Reason, want)
+	}
+}
+
+func TestAZeroFilledTailIsNotALicence(t *testing.T) {
+	raw := bytes.Repeat([]byte{0x5a}, 16)
+	nonzero := make([]byte, 8)
+	nonzero[5] = 1
+	if v := bssCheck(t, nonzero, 0x402014, raw); v.Same || !strings.Contains(v.Reason, "zero-fill") {
+		t.Errorf("a non-zero object byte against the zero-filled tail: %+v", v)
+	}
+	if v := bssCheck(t, make([]byte, 8), 0x402004, raw); v.Same || !strings.Contains(v.Reason, "data table") {
+		t.Errorf("zero object bytes against non-zero file bytes: %+v", v)
+	}
+	if v := bssCheck(t, make([]byte, 8), 0x40201e, raw); v.Same || !strings.Contains(v.Reason, "data table") {
+		t.Errorf("an extent past the end of the section in memory: %+v", v)
+	}
+	if v := bssCheck(t, make([]byte, 8), 0x401000, raw); v.Same || !strings.Contains(v.Reason, "data table") {
+		t.Errorf("an address in code: %+v", v)
+	}
+}
+
+func TestAnExtentAcrossTheEndOfTheFileBytesComparesBothParts(t *testing.T) {
+	raw := bytes.Repeat([]byte{0x5a}, 16)
+	raw[14], raw[15] = 0, 0
+	// The extent is 0x40200e to 0x402012: two file bytes, then two zero-filled ones.
+	v := bssCheck(t, make([]byte, 8), 0x40200e, raw)
+	if !v.Same || v.Masked != 0 || v.DataBytes != 2 || v.ZeroBytes != 2 {
+		t.Fatalf("zero file bytes then the tail: %+v", v)
+	}
+	raw[15] = 7
+	if v := bssCheck(t, make([]byte, 8), 0x40200e, raw); v.Same {
+		t.Errorf("a non-zero file byte before the tail: %+v", v)
+	}
+}
+
 func TestATableTheGateCannotReadIsDifferentOrSkipped(t *testing.T) {
 	text := loadTable(0x402010)
 	// The table is in the BSS: the object supplies no bytes, so the reference stays masked as before.

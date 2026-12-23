@@ -117,6 +117,39 @@ func TestContainsIsTheVirtualExtentOfASection(t *testing.T) {
 	}
 }
 
+func TestDataExtentCountsTheFileBackedBytesOfADataSection(t *testing.T) {
+	text := []byte{1, 2, 3, 4}
+	data := []byte{9, 8, 7, 6, 5, 4, 3, 2}
+	// .data is at 0x402000: 8 bytes in the file, 8 more the loader fills with zeros.
+	img, err := Parse(x86fixture.PEWithDataTail(0x400000, text, data, 8))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name       string
+		va         uint32
+		n          int
+		fileBacked int
+		ok         bool
+	}{
+		{"all in the file", 0x402000, 8, 8, true},
+		{"all in the zero-filled tail", 0x402008, 8, 0, true},
+		{"across the end of the file bytes", 0x402006, 4, 2, true},
+		{"past the end of the section in memory", 0x40200c, 8, 0, false},
+		{"in code", 0x401000, 4, 0, false},
+		{"outside every section", 0x403000, 1, 0, false},
+		{"nothing", 0x402000, 0, 0, false},
+	} {
+		fb, ok := img.DataExtent(c.va, c.n)
+		if ok != c.ok || (ok && fb != c.fileBacked) {
+			t.Errorf("%s: DataExtent(%#x, %d) = %d, %v; want %d, %v", c.name, c.va, c.n, fb, ok, c.fileBacked, c.ok)
+		}
+	}
+	if img.InitialisedData(0x402008, 4) {
+		t.Error("InitialisedData accepted the zero-filled tail; it must stay file-backed only")
+	}
+}
+
 func TestInitialisedDataIsADataSectionThatIsNotCode(t *testing.T) {
 	text := []byte{1, 2, 3, 4}
 	data := []byte{9, 8, 7, 6, 5, 4, 3, 2}

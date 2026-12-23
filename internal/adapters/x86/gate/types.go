@@ -60,6 +60,12 @@ type Verdict struct {
 	// DataBytes is the number of bytes of the module's initialised data (an exception table, a table of pointers) that were
 	// compared with the target.
 	DataBytes int
+	// ZeroBytes is the number of bytes of the module's data, all zero in the object, that lie in the zero-filled tail of a
+	// data section of the target (the BSS), where the program holds zeros once loaded. They are not counted in DataBytes.
+	ZeroBytes int
+	// ZeroBases gives, by segment name, the base the code put each segment at whose bytes were checked in the zero-filled
+	// tail. Zeros pin no address, so RunAll requires every SAME function of one source to agree on it.
+	ZeroBases map[string]uint32
 	// Masked is the number of bytes skipped because an unresolved fixup covers them.
 	Masked int
 	// FirstDiff is the byte position (inside the function) of the first difference, or nil when there is none.

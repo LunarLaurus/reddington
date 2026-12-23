@@ -105,9 +105,13 @@ A reference into the module's own initialised data that is not a string (a Borla
 compared by content, not masked. The extent is the object's own: from the referenced offset to the end of that data segment,
 never from source text, and at most 256 bytes (a larger extent is `DIFFERENT`, not cut short).
 
-- The address the code loads must lie in a section of the target that holds initialised data and is not code, and the whole
-  extent must be file-backed bytes of that section; otherwise the verdict is `DIFFERENT`. A table in the BSS supplies no bytes
-  and stays masked.
+- The address the code loads must lie in a section of the target that holds data and is not code, and the whole extent must lie
+  inside that section in memory; otherwise the verdict is `DIFFERENT`. A segment that supplies no bytes (a COFF `.bss`, or a
+  Borland `_BSS` with no data record) stays masked.
+- The part of the extent the file holds is compared byte for byte. The part in the section's zero-filled tail, the bytes the
+  loader fills with zeros (where TLINK32 puts `_BSS`), must be zero in the object, with no fixup and no linker-filled byte over
+  it; anything else is `DIFFERENT`. Borland C++ writes its uninitialised statics as a data record of zeros (an `LIDATA` into
+  `_BSS`), so this is how a function that uses one is checked.
 - Literal bytes must equal the target's. A fixup inside the extent is resolved by the usual rules: a named symbol through the
   symbol map (a type descriptor such as `@$xt$3Tab` is named like any other symbol), and a pointer into the same data segment
   against the segment's place in the target, which is the loaded address minus the offset. A fixup the gate cannot resolve is
@@ -117,7 +121,12 @@ never from source text, and at most 256 bytes (a larger extent is `DIFFERENT`, n
   pointers lead to). A pointer at the second level is checked as a value but its target is not walked, so bytes reachable only
   through a third level are not compared.
 - Two references that put the same data segment at different addresses are `DIFFERENT`.
-- The `SAME` line gains `N data-table bytes checked` (literal bytes and resolved pointers compared).
+- The `SAME` line gains `N data-table bytes checked` (literal bytes and resolved pointers compared), and, for the zero-filled
+  part, `N zero-filled bytes checked (segment _BSS at 0x...)`. Zeros pin no address: one zero reference would pass at any
+  address in the tail. The line therefore prints the base the code put the segment at, and `regress` requires every `SAME`
+  function of one source to agree on it: when two put the same segment at different addresses, all of that source's `SAME`
+  functions that use the segment become `DIFFERENT` (`the functions of SOURCE put segment _BSS at 2 different addresses`). A
+  source with a single such function is checked by nothing more than its zeros.
 
 ## Inline functions the object defines
 

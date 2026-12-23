@@ -2,6 +2,9 @@ package gate
 
 import (
 	"context"
+	"fmt"
+	"sort"
+	"strings"
 	"sync"
 )
 
@@ -43,5 +46,53 @@ func RunAll(ctx context.Context, base Config, list []Function, jobs int, run Run
 		}()
 	}
 	wg.Wait()
+	agreeZeroBases(results)
 	return results
+}
+
+// agreeZeroBases turns DIFFERENT every SAME result whose source puts a zero-filled segment at another base than a SAME
+// result of the same source does. Every function of one source comes from the same object, so one segment has one place;
+// zeros alone pin no address, and this is what does.
+func agreeZeroBases(results []Result) {
+	type key struct{ source, segment string }
+	bases := map[key]map[uint32]bool{}
+	for _, r := range results {
+		if r.Err != nil || !r.Verdict.Same {
+			continue
+		}
+		for seg, b := range r.Verdict.ZeroBases {
+			k := key{r.Function.Source, seg}
+			if bases[k] == nil {
+				bases[k] = map[uint32]bool{}
+			}
+			bases[k][b] = true
+		}
+	}
+	for i, r := range results {
+		if r.Err != nil || !r.Verdict.Same {
+			continue
+		}
+		for seg := range r.Verdict.ZeroBases {
+			if found := bases[key{r.Function.Source, seg}]; len(found) > 1 {
+				results[i].Verdict.Same = false
+				results[i].Verdict.Reason = fmt.Sprintf("the functions of %s put segment %s at %d different addresses (%s)",
+					r.Function.Source, seg, len(found), describeAddresses(found))
+				break
+			}
+		}
+	}
+}
+
+// describeAddresses writes a set of addresses in increasing order.
+func describeAddresses(set map[uint32]bool) string {
+	list := make([]uint32, 0, len(set))
+	for a := range set {
+		list = append(list, a)
+	}
+	sort.Slice(list, func(i, j int) bool { return list[i] < list[j] })
+	parts := make([]string, len(list))
+	for i, a := range list {
+		parts[i] = fmt.Sprintf("0x%08x", a)
+	}
+	return strings.Join(parts, ", ")
 }

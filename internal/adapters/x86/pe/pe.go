@@ -153,6 +153,42 @@ func (img *Image) InitialisedData(va uint32, n int) bool {
 	return false
 }
 
+// DataExtent reports whether the n bytes (n at least 1) at va lie inside the extent in memory of one section that holds
+// data and is not code (initialised or uninitialised data, neither IMAGE_SCN_CNT_CODE nor IMAGE_SCN_MEM_EXECUTE), and how
+// many of them, from the first, are file-backed. The rest lie in the section's zero-filled tail, which the loader fills
+// with zeros: where a linker puts the BSS. InitialisedData is the stricter question, file-backed bytes only.
+func (img *Image) DataExtent(va uint32, n int) (fileBacked int, ok bool) {
+	if n < 1 {
+		return 0, false
+	}
+	const code, initialised, uninitialised, execute = 0x20, 0x40, 0x80, 0x20000000
+	for _, s := range img.Sections {
+		memSize, fileSize := uint64(s.VirtualSize), uint64(s.RawSize)
+		if memSize == 0 {
+			memSize = fileSize
+		}
+		if fileSize > memSize {
+			fileSize = memSize
+		}
+		start, end := uint64(va), uint64(va)+uint64(n)
+		if start < uint64(s.VA) || end > uint64(s.VA)+memSize {
+			continue
+		}
+		if s.Characteristics&(initialised|uninitialised) == 0 || s.Characteristics&(code|execute) != 0 {
+			return 0, false
+		}
+		fileEnd := uint64(s.VA) + fileSize
+		switch {
+		case fileEnd <= start:
+			return 0, true
+		case fileEnd >= end:
+			return n, true
+		}
+		return int(fileEnd - start), true //nolint:gosec // G115: less than n
+	}
+	return 0, false
+}
+
 // FileOffset returns the offset in the file of the n bytes starting at virtual address va, with the same rule as ReadAt:
 // the range must lie inside the file-backed bytes of one section. n must be at least 1.
 func (img *Image) FileOffset(va uint32, n int) (int, error) {

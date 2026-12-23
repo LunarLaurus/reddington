@@ -39,6 +39,9 @@ type Module struct {
 	Data []byte
 	// BSS is the length of the _BSS segment.
 	BSS int
+	// BSSData, when not empty, is written into _BSS by a data record, as Borland C++ writes its uninitialised statics:
+	// an LIDATA of zeros. Without it the object supplies no _BSS bytes.
+	BSSData []byte
 	// Refs lists the 4-byte fixups inside Data: a pointer to a named symbol or to a segment of the module itself, as in an
 	// exception table or a table of pointers.
 	Refs []DataRef
@@ -179,6 +182,9 @@ func OMFModule(funcs []Func, mod *Module) []byte {
 		pd = append(pd, OMFName(f.Name)...)
 		pd = append(pd, low8(starts[i]), low8(starts[i]>>8), 0)
 		out = append(out, OMFRecord(0x90, pd)...)
+	}
+	if mod != nil && len(mod.BSSData) > 0 {
+		out = append(out, OMFRecord(0xA0, append([]byte{3, 0, 0}, mod.BSSData...))...)
 	}
 	// The _DATA bytes come first so the FIXUPP below, which belongs to the record before it, is the code's.
 	if mod != nil && len(mod.Data) > 0 {
@@ -372,7 +378,11 @@ func low32(n int) uint32 { return uint32(n & 0xffffffff) }
 // PEWithData is PE with a second section, .data (initialised, writable, not code), holding data. The .text section is at RVA
 // 0x1000 and .data at the next 0x1000 boundary after it, so a function at base+0x1000 and a table at base+0x2000 (for text
 // shorter than 0x1000) are both readable from the file.
-func PEWithData(base uint32, text, data []byte) []byte {
+func PEWithData(base uint32, text, data []byte) []byte { return PEWithDataTail(base, text, data, 0) }
+
+// PEWithDataTail is PEWithData whose .data section is tail bytes longer in memory than in the file: the loader fills
+// those bytes with zeros, where a linker puts the BSS.
+func PEWithDataTail(base uint32, text, data []byte, tail int) []byte {
 	const peOff = 0x80
 	textRaw, dataRaw := 0x200, 0x200+((len(text)+0x1ff)&^0x1ff)
 	dataRVA := 0x1000 + ((len(text) + 0xfff) &^ 0xfff)
@@ -393,7 +403,7 @@ func PEWithData(base uint32, text, data []byte) []byte {
 	opt := make([]byte, 96)
 	binary.LittleEndian.PutUint16(opt[0:], 0x10b)
 	binary.LittleEndian.PutUint32(opt[28:], base)
-	binary.LittleEndian.PutUint32(opt[56:], low32(dataRVA+len(data)))
+	binary.LittleEndian.PutUint32(opt[56:], low32(dataRVA+len(data)+tail))
 	buf.Write(opt)
 	section := func(name string, virtualSize, rva, rawSize, rawPtr int, flags uint32) {
 		field := [8]byte{}
@@ -410,7 +420,7 @@ func PEWithData(base uint32, text, data []byte) []byte {
 		w(flags)
 	}
 	section(".text", len(text), 0x1000, len(text), textRaw, 0x60000020)
-	section(".data", len(data), dataRVA, len(data), dataRaw, 0xC0000040)
+	section(".data", len(data)+tail, dataRVA, len(data), dataRaw, 0xC0000040)
 	for buf.Len() < textRaw {
 		buf.WriteByte(0)
 	}

@@ -12,6 +12,9 @@ import (
 type imageReader interface {
 	ReadAt(va uint32, n int) ([]byte, error)
 	InitialisedData(va uint32, n int) bool
+	// DataExtent says whether the n bytes at va are inside one data section in memory, and how many of them, from the
+	// first, are file-backed; the rest are the section's zero-filled tail.
+	DataExtent(va uint32, n int) (fileBacked int, ok bool)
 	// Contains says whether va lies inside one of the image's sections.
 	Contains(va uint32) bool
 }
@@ -34,6 +37,8 @@ type selfResult struct {
 	outcome   selfOutcome
 	detail    string
 	dataBytes int
+	// zeroBytes are bytes the object supplies as zeros that lie in the target's zero-filled tail of a data section.
+	zeroBytes int
 	masked    int
 	firstMask string // what the first masked byte of a data table is; "" when nothing was masked
 }

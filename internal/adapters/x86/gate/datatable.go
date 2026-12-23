@@ -3,6 +3,8 @@ package gate
 import (
 	"encoding/binary"
 	"fmt"
+	"sort"
+	"strings"
 
 	"reddington/internal/adapters/x86/object"
 )
@@ -22,18 +24,23 @@ const (
 type dataTables struct {
 	base map[int]uint32
 	seen map[int][]bool
+	// zeroFilled marks the segments some of whose bytes lie in the target's zero-filled tail: zeros pin no address, so
+	// the base is reported for the regress to check across the functions of one source.
+	zeroFilled map[int]bool
 	// inline is the walk through the inline code the object defines, shared with the function's own fixups so that a
 	// symbol reached both ways is compared and counted once.
 	inline *communalState
 }
 
 func newDataTables() *dataTables {
-	return &dataTables{base: map[int]uint32{}, seen: map[int][]bool{}, inline: newCommunalState()}
+	return &dataTables{base: map[int]uint32{}, seen: map[int][]bool{}, zeroFilled: map[int]bool{}, inline: newCommunalState()}
 }
 
 // dataTableState accumulates what one walk found.
 type dataTableState struct {
 	dataBytes int
+	// zeroBytes counts the object's zero bytes that lie in the target's zero-filled tail.
+	zeroBytes int
 	masked    int
 	// firstMask says what the first masked entry is, for the masked-bytes reason; "" when nothing was masked.
 	firstMask string
@@ -64,10 +71,60 @@ func checkDataTable(obj *object.Object, segIdx int, offset, address, site uint32
 	}
 	var st dataTableState
 	bad := walkDataTable(obj, segIdx, offset, address, site, 1, img, syms, dt, &st)
+	res := selfResult{outcome: selfOK, dataBytes: st.dataBytes, zeroBytes: st.zeroBytes, masked: st.masked,
+		firstMask: st.firstMask}
 	if bad != "" {
-		return selfResult{outcome: selfBad, detail: bad, dataBytes: st.dataBytes, masked: st.masked, firstMask: st.firstMask}
+		res.outcome, res.detail = selfBad, bad
 	}
-	return selfResult{outcome: selfOK, dataBytes: st.dataBytes, masked: st.masked, firstMask: st.firstMask}
+	return res
+}
+
+// checkZeroTail checks the bytes from..end of seg, which lie in the target's zero-filled tail when the segment is at
+// base: each must be zero in the object and covered by no fixup and no mask, because the program holds zeros there.
+func checkZeroTail(seg *object.Segment, from, end int, base uint32, where string) string {
+	for _, fx := range seg.Fixups {
+		if lo, hi := int(fx.Offset), int(fx.Offset)+max(fx.Width, 1); hi > from && lo < end {
+			return fmt.Sprintf("%s: the fixup at address 0x%08x lies in the zero-filled part of the target's section", where,
+				base+fx.Offset)
+		}
+	}
+	for p := from; p < end; p++ {
+		at := base + uint32(p) //nolint:gosec // G115: p is inside the extent, which is at most maxDataTable bytes
+		if seg.Mask[p] {
+			return fmt.Sprintf("%s: the byte at address 0x%08x is filled by the linker, but the target zero-fills it", where, at)
+		}
+		if seg.Data[p] != 0 {
+			return fmt.Sprintf("%s: the object holds 0x%02x at address 0x%08x, but the target zero-fills it", where,
+				seg.Data[p], at)
+		}
+	}
+	return ""
+}
+
+// zeroBases returns, by segment name, the base the code put each zero-filled segment at.
+func (dt *dataTables) zeroBases(obj *object.Object) map[string]uint32 {
+	if len(dt.zeroFilled) == 0 {
+		return nil
+	}
+	out := map[string]uint32{}
+	for idx := range dt.zeroFilled {
+		out[obj.Segments[idx].Name] = dt.base[idx]
+	}
+	return out
+}
+
+// describeBases writes bases as "segment _BSS at 0x..." in name order.
+func describeBases(bases map[string]uint32) string {
+	names := make([]string, 0, len(bases))
+	for n := range bases {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	parts := make([]string, len(names))
+	for i, n := range names {
+		parts[i] = fmt.Sprintf("segment %s at 0x%08x", n, bases[n])
+	}
+	return strings.Join(parts, ", ")
 }
 
 // walkDataTable is checkDataTable for one extent; it returns the description of the first fault, or "".
@@ -85,13 +142,27 @@ func walkDataTable(obj *object.Object, segIdx int, offset, address, site uint32,
 		return fmt.Sprintf("%s: it puts the data segment at 0x%08x, but an earlier reference put it at 0x%08x", where, base, known)
 	}
 	dt.base[segIdx] = base
-	if !img.InitialisedData(address, extent) {
+	// fileBacked is how many bytes of the extent the target holds in the file; the rest are the zero-filled tail of the
+	// same data section, which the program holds as zeros once loaded, and only zero bytes of the object match them.
+	fileBacked, inData := img.DataExtent(address, extent)
+	if !inData {
 		return fmt.Sprintf("%s: the %d bytes at address 0x%08x are not inside an initialised data section of the target "+
 			"(the address is in code, outside the image, or the extent runs past the section)", where, extent, address)
 	}
-	got, err := img.ReadAt(address, extent)
-	if err != nil {
-		return fmt.Sprintf("%s: the target has no readable bytes at address 0x%08x: %v", where, address, err)
+	got := make([]byte, extent)
+	if fileBacked > 0 {
+		file, err := img.ReadAt(address, fileBacked)
+		if err != nil {
+			return fmt.Sprintf("%s: the target has no readable bytes at address 0x%08x: %v", where, address, err)
+		}
+		copy(got, file)
+	}
+	zeroFrom := int(offset) + fileBacked // the first byte of the segment that lies in the zero-filled tail
+	if zeroFrom < end {
+		if bad := checkZeroTail(seg, zeroFrom, end, address-offset, where); bad != "" {
+			return bad
+		}
+		dt.zeroFilled[segIdx] = true
 	}
 	if dt.seen[segIdx] == nil {
 		dt.seen[segIdx] = make([]bool, len(seg.Data))
@@ -108,6 +179,12 @@ func walkDataTable(obj *object.Object, segIdx int, offset, address, site uint32,
 		}
 		at := address + uint32(p-int(offset)) //nolint:gosec // G115: p is inside the extent, which is at most maxDataTable bytes
 		fx, isFixup := fixups[p]
+		if p >= zeroFrom {
+			seen[p] = true // checkZeroTail found the byte zero, with no fixup and no mask over it
+			st.zeroBytes++
+			p++
+			continue
+		}
 		if !isFixup {
 			seen[p] = true
 			switch {
