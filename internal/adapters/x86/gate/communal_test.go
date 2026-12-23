@@ -131,13 +131,18 @@ func TestInlineFunctionsThatCallEachOtherAreFollowedAndChecked(t *testing.T) {
 	fx := object.Fixup{Offset: 4, Width: 4, Relative: true, Symbol: baseName}
 	good := inlineObject(communalSeg(dtorName, dtorCall, fx), communalSeg(baseName, baseBytes))
 	img, target := targetImage(t, targetDtor, baseBytes)
-	if v, err := compare(good, inlineFunction(), img, target, 0, resolver()); err != nil || !v.Same || !strings.Contains(v.Reason, "2 inline functions") {
+	v, err := compare(good, inlineFunction(), img, target, 0, resolver())
+	if err != nil || !v.Same || !strings.Contains(v.Reason, "2 inline functions") {
 		t.Fatalf("two levels: %+v, %v", v, err)
+	}
+	want := []InlineProof{{Name: baseName, Address: tBaseAt, Size: len(baseBytes)}, {Name: dtorName, Address: tDtorAt, Size: len(dtorCall)}}
+	if len(v.Inline) != 2 || v.Inline[0] != want[0] || v.Inline[1] != want[1] {
+		t.Fatalf("the proofs are each inline function once, the callee first: %+v", v.Inline)
 	}
 	wrongBase := append([]byte(nil), baseBytes...)
 	wrongBase[4] = 0xcc
 	img, target = targetImage(t, targetDtor, wrongBase)
-	v, err := compare(good, inlineFunction(), img, target, 0, resolver())
+	v, err = compare(good, inlineFunction(), img, target, 0, resolver())
 	if err != nil || v.Same || !strings.Contains(v.Reason, baseName) {
 		t.Fatalf("a difference one level down must be found and named: %+v, %v", v, err)
 	}
@@ -160,8 +165,12 @@ func TestAnInlineFunctionWithAnUnresolvableReferenceCountsItsBytesAsMasked(t *te
 	if v, err := compare(obj, inlineFunction(), img, target, 0, resolver()); err != nil || v.Same {
 		t.Fatalf("an unresolved reference may not pass at --max-masked 0: %+v, %v", v, err)
 	}
-	if v, err := compare(obj, inlineFunction(), img, target, 4, resolver()); err != nil || !v.Same || v.Masked != 4 {
+	v, err := compare(obj, inlineFunction(), img, target, 4, resolver())
+	if err != nil || !v.Same || v.Masked != 4 {
 		t.Fatalf("with room for the masked bytes it is the same, and says how many: %+v, %v", v, err)
+	}
+	if len(v.Inline) != 1 || v.Inline[0].Masked != 4 {
+		t.Fatalf("the proof says how many of its bytes were masked: %+v", v.Inline)
 	}
 }
 

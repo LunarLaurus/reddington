@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -113,6 +114,8 @@ func runRegress(args []string, stdout, stderr io.Writer, runner gate.Runner) int
 	asJSON := fs.Bool("json", false, "write a machine-readable report instead of one line per function")
 	table := fs.String("csv", "", "also write the gate table, for a repository's progress page: address, size, verdict, "+
 		"resolved and masked of each function, no detail")
+	inlineTable := fs.String("inline-csv", "", "also write the inline functions the compiler wrote that SAME functions "+
+		"proved equal to the target: address, size, masked, the compiler's name and the function that proved it")
 	if err := parse(fs, args, c); err != nil {
 		return usageError(stderr, err.Error())
 	}
@@ -127,6 +130,11 @@ func runRegress(args []string, stdout, stderr io.Writer, runner gate.Runner) int
 	sum := summarize(results)
 	if *table != "" {
 		if err := writeTable(*table, results, sum); err != nil {
+			return usageError(stderr, err.Error())
+		}
+	}
+	if *inlineTable != "" {
+		if err := writeInlineTable(*inlineTable, results, sum); err != nil {
 			return usageError(stderr, err.Error())
 		}
 	}
@@ -190,6 +198,50 @@ func writeTable(path string, results []gate.Result, sum summary) error {
 	}
 	if err := os.WriteFile(path, []byte(b.String()), 0o644); err != nil { //nolint:gosec // G306: a file of the repository
 		return fmt.Errorf("regress: --csv: %w", err)
+	}
+	return nil
+}
+
+// inlineRow is one inline function in the inline table, with the function whose SAME verdict proved it.
+type inlineRow struct {
+	proof gate.InlineProof
+	via   string
+}
+
+// writeInlineTable writes the inline table: one row per inline function a SAME verdict found equal to the target, by
+// address. When several functions prove the same one, the row with the fewest masked bytes is kept, then the first
+// function by name, so the file does not change from run to run. Like the gate table it holds no detail text and no
+// byte of the target.
+func writeInlineTable(path string, results []gate.Result, sum summary) error {
+	best := map[uint32]inlineRow{}
+	for _, r := range results {
+		if classify(r) != classSame {
+			continue
+		}
+		for _, p := range r.Verdict.Inline {
+			old, seen := best[p.Address]
+			if !seen || p.Masked < old.proof.Masked || (p.Masked == old.proof.Masked && r.Function.Name < old.via) {
+				best[p.Address] = inlineRow{p, r.Function.Name}
+			}
+		}
+	}
+	rows := make([]inlineRow, 0, len(best))
+	for _, row := range best {
+		rows = append(rows, row)
+	}
+	sort.Slice(rows, func(i, j int) bool { return rows[i].proof.Address < rows[j].proof.Address })
+	var b strings.Builder
+	fmt.Fprintf(&b, "# reddington-x86gate regress, %s, %s; %d inline functions proved\n",
+		time.Now().UTC().Format("2006-01-02 15:04 UTC"), sum.line(), len(rows))
+	b.WriteString("address,size,masked,name,via\n")
+	for _, row := range rows {
+		fmt.Fprintf(&b, "0x%08x,%d,%d,%s,%s\n", row.proof.Address, row.proof.Size, row.proof.Masked, row.proof.Name, row.via)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+		return fmt.Errorf("regress: --inline-csv: %w", err)
+	}
+	if err := os.WriteFile(path, []byte(b.String()), 0o644); err != nil { //nolint:gosec // G306: a file of the repository
+		return fmt.Errorf("regress: --inline-csv: %w", err)
 	}
 	return nil
 }

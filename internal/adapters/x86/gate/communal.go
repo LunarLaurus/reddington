@@ -25,6 +25,8 @@ type communalState struct {
 	// unplaced describes the first masked fixup inside inline code that has no symbol (one into a segment of the module),
 	// for the same reason, when no unresolved symbol is named.
 	unplaced string
+	// proofs are the inline functions found equal, each once, the callees before the function that calls them.
+	proofs []InlineProof
 }
 
 func newCommunalState() *communalState { return &communalState{seen: map[string]bool{}} }
@@ -75,10 +77,12 @@ func verifyInline(obj *object.Object, name string, addr uint32, img imageReader,
 	}
 	st.bytes += n
 	st.functions++
+	masked := 0
 	for _, fx := range seg.Fixups {
 		symAddr, known := syms.resolve(fx.Symbol)
 		if fx.Symbol == "" || !known || fx.Width != 4 || int(fx.Offset)+4 > n {
 			st.masked += fx.Width
+			masked += fx.Width
 			if st.unresolved == "" && fx.Symbol != "" && !known {
 				st.unresolved, st.unresolvedIn = fx.Symbol, name
 			}
@@ -96,6 +100,7 @@ func verifyInline(obj *object.Object, name string, addr uint32, img imageReader,
 			return detail
 		}
 	}
+	st.proofs = append(st.proofs, InlineProof{Name: name, Address: addr, Size: n, Masked: masked})
 	return ""
 }
 

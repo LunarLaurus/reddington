@@ -69,6 +69,21 @@ type Verdict struct {
 	// Distance says how far a non-matching function is from the target. It is nil for a match and when the function was not
 	// found, so there was nothing to measure.
 	Distance *Distance
+	// Inline lists the inline functions the compiler wrote for the file (Borland communals) that a SAME verdict compared
+	// with the target and found equal, in the order they were checked. Empty for any other verdict.
+	Inline []InlineProof
+}
+
+// InlineProof is one inline function the gate found equal to the target while it checked a function that uses it.
+type InlineProof struct {
+	// Name is the compiler's name for it, for example "@cConnection@$bdtr$qv".
+	Name string
+	// Address is where the symbol map places it in the target.
+	Address uint32
+	// Size is the number of bytes compared, all of the compiler's code for it.
+	Size int
+	// Masked is how many of its bytes a fixup the gate could not resolve covers. Only a proof with none is complete.
+	Masked int
 }
 
 // CompileError reports that the compiler failed, or wrote no usable object.
