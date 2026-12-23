@@ -17,9 +17,13 @@ import (
 const axesSource = `static const int LIMIT = 0x10;
 static const int BASE = 42;
 struct S { int field; };
+static int pick(int a, int b) {
+  return a;
+}
 int axes(int *a, int i, int n, struct S *p) {
   int v = a[i];
   int w = LIMIT;
+  w = pick(w, n);
   while (w < n) {
     w++;
   }

@@ -96,7 +96,7 @@ func TestValidateRejectsNilConfig(t *testing.T) {
 func TestValidateAcceptsImplementedSolveGenerators(t *testing.T) {
 	for _, name := range []string{
 		"solve:regs", "solve:types", "solve:addr", "solve:rodata",
-		"solve:literals", "solve:loops", "solve:model",
+		"solve:literals", "solve:loops", "solve:model", "solve:args",
 	} {
 		t.Run(name, func(t *testing.T) {
 			c := mustParseValid(t)

@@ -121,6 +121,24 @@ equivalent there. The rewrite only touches the third clause of a `for` header.
 The two member-access forms are defined to be identical. The rewritten
 expression can be scheduled differently around the dereference.
 
+### `solve:args` - argument order
+
+| # | Rewrite | Transformation |
+|---|---|---|
+| 1 | `swap-params` | `static T f(A a, B b)` and every `f(x, y)` -> `static T f(B b, A a)` and `f(y, x)` |
+
+It swaps two adjacent parameters of a `static` function, in its definition, every prototype and every call in the
+file, with one candidate per pair. Each call passes the same value to the same parameter name as before, so the body
+sees the same values; only the order of the arguments on the stack or in registers changes.
+
+A `static` function cannot be called from another file, so the file holds every use. The function is left alone when:
+- a mention is not a direct call on one line (its address is taken, or a call spans lines);
+- a call is in the function's own one-line body;
+- an argument could have a side effect (an increment, a decrement, an assignment, a call or a subscript), since the
+  order the arguments are evaluated in could then matter;
+- a line holds a string or character literal, or a forbidden construct;
+- its prototypes disagree on the number of parameters.
+
 ## Rejected kinds
 
 These names were proposed in the original plan or earlier drafts. They are

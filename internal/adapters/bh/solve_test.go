@@ -160,9 +160,13 @@ func TestNewGeneratorRejectsUnsoundOrRedundantKinds(t *testing.T) {
 // determinism tests exercise a non-empty candidate list for every profile.
 const solveRichC = `static const int A = 1;
 static const int B = 2;
+static int pick(int a, int b) {
+  return a;
+}
 int f(int *a, int i, int n, struct S *p) {
   int y = a[i];
   int m = 0x1f;
+  m = pick(m, n);
   y = y + m;
   while (y < n) {
     y++;

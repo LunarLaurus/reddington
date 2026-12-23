@@ -46,6 +46,10 @@ var solveProfiles = map[string][]rewrite{
 	"solve:model": {
 		{"arrow-to-dot", arrowToDot},
 	},
+	// Argument order: the parameters of a static function, with every call in the file.
+	"solve:args": {
+		{"swap-params", swapParams},
+	},
 }
 
 // SolveKinds lists every implemented solve kind in stable order.
@@ -57,6 +61,7 @@ var SolveKinds = []string{
 	"solve:literals",
 	"solve:loops",
 	"solve:model",
+	"solve:args",
 }
 
 // NewGenerator builds the generator implementation for a declared kind. Kinds

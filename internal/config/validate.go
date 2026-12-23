@@ -47,6 +47,7 @@ var (
 		"solve:literals",
 		"solve:loops",
 		"solve:model",
+		"solve:args",
 	}
 )
 
