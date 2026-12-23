@@ -81,7 +81,6 @@ func TestWhatIsNotAPlainWrapperIsRefused(t *testing.T) {
 		"a branch":                               cat([]byte{0x85, 0xc0, 0x74, 0x05}, call(va, 4, 0x401000), []byte{0xc3}),
 		"no call":                                {0x33, 0xc0, 0xc3},
 		"the caller's frame (an unwind funclet)": cat([]byte{0x8b, 0x45, 0xf0, 0x50}, call(va, 4, 0x401000), []byte{0xc3}),
-		"a code address pushed":                  cat([]byte{0x68}, le(0x401000), call(va, 5, 0x401000), []byte{0x59, 0xc3}),
 	} {
 		if c, ok := Read(code, va, data); ok {
 			t.Errorf("%s: read %+v", name, c)
@@ -96,7 +95,7 @@ func TestWhySaysWhyAFunctionIsRefused(t *testing.T) {
 		"before the call: test": cat([]byte{0x85, 0xc0, 0x74, 0x05}, call(va, 4, 0x401000), []byte{0xc3}),
 		"no call":               {0x33, 0xc0, 0xc3},
 		"a load of the caller's frame or a field": cat([]byte{0x8b, 0x45, 0xf0, 0x50}, call(va, 4, 0x401000), []byte{0xc3}),
-		"a push of a code address":                cat([]byte{0x68}, le(0x401000), call(va, 5, 0x401000), []byte{0x59, 0xc3}),
+		"a load of a code address":                cat([]byte{0xb8}, le(0x401000), []byte{0x50}, call(va, 6, 0x401000), []byte{0x59, 0xc3}),
 		"an indirect call":                        {0xff, 0x15, 0x00, 0x20, 0x4a, 0x00, 0xc3},
 		"after the call: mov to memory":           cat(call(va, 0, 0x401000), []byte{0xa3}, le(0x4a0000), []byte{0xc3}),
 		"a value left in a register":              cat([]byte{0xba}, le(0x4a0bb8), call(va, 5, 0x401000), []byte{0xc3}),
@@ -164,6 +163,23 @@ func TestACalleeThatPopsItsArgumentsIsStdcall(t *testing.T) {
 	cdecl := cat([]byte{0x6a, 0x00, 0x68}, le(0xa9), call(va, 7, 0x527b24), []byte{0x83, 0xc4, 0x08, 0xc3})
 	if c, ok := Read(cdecl, va, data); !ok || c.CalleePops {
 		t.Errorf("a cleaned-up call: %+v ok=%v", c, ok)
+	}
+}
+
+func TestAPushedCodeAddressIsAFunctionPointer(t *testing.T) {
+	// push 0x406aa0; call 0x480150; add esp,4; ret: atexit of the static destructor that follows
+	va := uint32(0x406a90)
+	code := cat([]byte{0x68}, le(0x406aa0), call(va, 5, 0x480150), []byte{0x83, 0xc4, 0x04, 0xc3})
+	c, ok := Read(code, va, data)
+	if !ok || len(c.Args) != 1 || c.Args[0] != (Arg{Kind: ArgFunction, Address: 0x406aa0}) {
+		t.Fatalf("call = %+v ok=%v", c, ok)
+	}
+	src := Candidates(c, []string{"/O2"})[0].Render(va, len(code))
+	for _, want := range []string{"extern void fn_00406aa0();\n", "extern void fn_00480150(void (*)());\n",
+		"    fn_00480150(fn_00406aa0);\n"} {
+		if !strings.Contains(src, want) {
+			t.Errorf("source lacks %q:\n%s", want, src)
+		}
 	}
 }
 

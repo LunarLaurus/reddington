@@ -18,17 +18,18 @@ type ArgKind int
 
 // The kinds of argument.
 const (
-	ArgConst   ArgKind = iota // a constant
-	ArgGlobal                 // the value of a global
-	ArgAddress                // the address of a global
-	ArgParam                  // one of the function's own parameters
+	ArgConst    ArgKind = iota // a constant
+	ArgGlobal                  // the value of a global
+	ArgAddress                 // the address of a global
+	ArgParam                   // one of the function's own parameters
+	ArgFunction                // the address of a function, pushed as a pointer to it (atexit's argument, a callback)
 )
 
 // Arg is one argument of the call, in source order.
 type Arg struct {
 	Kind    ArgKind
 	Value   int64  // ArgConst
-	Address uint32 // ArgGlobal, ArgAddress
+	Address uint32 // ArgGlobal, ArgAddress, ArgFunction
 	Param   int    // ArgParam: the parameter's index
 }
 
@@ -149,7 +150,9 @@ func read(code []byte, va uint32, where func(uint32) Where) (Call, string) {
 			switch v := inst.Args[0].(type) {
 			case x86asm.Imm:
 				a, ok = constant(v)
-				why = "a push of a code address"
+				if u := uint32(int32(v)); where(u) == InCode { //nolint:gosec // G115: a 32-bit immediate
+					a, ok = Arg{Kind: ArgFunction, Address: u}, true // a pointer to a function, named by its address
+				}
 			case x86asm.Mem:
 				a, ok = param(v)
 				why = "a push of the caller's frame or a field"
@@ -310,6 +313,12 @@ func (c Candidate) Render(address uint32, size int) string {
 	var types, args []string
 	for _, a := range c.Call.Args {
 		switch a.Kind {
+		case ArgFunction:
+			if !globals[a.Address] {
+				fmt.Fprintf(&b, "extern void fn_%08x();\n", a.Address)
+			}
+			globals[a.Address] = true
+			types, args = append(types, "void (*)()"), append(args, fmt.Sprintf("fn_%08x", a.Address))
 		case ArgConst:
 			types, args = append(types, "int"), append(args, fmt.Sprintf("%d", a.Value))
 		case ArgGlobal:
