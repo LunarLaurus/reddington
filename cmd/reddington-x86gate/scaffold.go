@@ -32,8 +32,13 @@ func runScaffold(args []string, stdout, stderr io.Writer) int {
 	fs.StringVar(&o.Prefix, "prefix", "", "source file prefix: src/<prefix>_<address>.cpp")
 	fs.StringVar(&o.Flags, "flags", "", "compiler switches (default: the family's starting switches)")
 	exeName := fs.String("exe-name", "", "the program's file name as the game ships it (default: the --target file's name)")
+	refresh := fs.String("refresh", "", "a scaffolded project: write the template's own files again from its record")
+	check := fs.Bool("check", false, "with --refresh: write nothing; exit 1 when a template's file is not current")
 	if err := fs.Parse(args); err != nil {
 		return usageError(stderr, "scaffold: "+err.Error())
+	}
+	if *refresh != "" {
+		return runRefresh(*refresh, *check, stdout, stderr)
 	}
 	if *out == "" || *target == "" || *compiler == "" || *ghidra == "" {
 		return usageError(stderr, "scaffold needs --out, --target, --compiler and --ghidra")
@@ -75,5 +80,25 @@ func runScaffold(args []string, stdout, stderr io.Writer) int {
 	_, _ = fmt.Fprintf(stdout, "scaffold: wrote %d files to %s (%s); %d Ghidra functions; code 0x%08x to 0x%08x, %d bytes "+
 		"from the first function\n", len(res.Files), *out, layer, len(o.Ghidra), o.Target.CodeStart, o.Target.CodeEnd,
 		res.CodeBytes)
+	return 0
+}
+
+// runRefresh writes the template's own files of a scaffolded project again, or with check reports those that differ.
+func runRefresh(dir string, check bool, stdout, stderr io.Writer) int {
+	changed, err := scaffold.Refresh(dir, check)
+	if err != nil {
+		return usageError(stderr, "scaffold: "+err.Error())
+	}
+	switch {
+	case check && len(changed) > 0:
+		_, _ = fmt.Fprintf(stdout, "FAIL: %d of the template's files differ: %s; run scaffold --refresh %s\n", len(changed),
+			strings.Join(changed, ", "), dir)
+		return 1
+	case check:
+		_, _ = fmt.Fprintf(stdout, "PASS: the template's %d files are current\n", len(scaffold.Owned))
+	default:
+		_, _ = fmt.Fprintf(stdout, "scaffold: refreshed %d of the template's %d files: %s\n", len(changed), len(scaffold.Owned),
+			strings.Join(changed, ", "))
+	}
 	return 0
 }

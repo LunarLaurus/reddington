@@ -1,0 +1,132 @@
+package scaffold
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/pelletier/go-toml/v2"
+
+	"reddington/internal/adapters/x86/family"
+)
+
+// RecordFile holds the values the scaffold filled in, so that the template's own files can be written again later.
+const RecordFile = ".reddington/scaffold.toml"
+
+// Owned are the files the template owns in every project: the same in each, apart from the recorded values. Refresh
+// writes them again; every other file belongs to the project once it is scaffolded.
+var Owned = []string{
+	".github/workflows/pages.yml",
+	"site/index.html",
+	"site/main.js",
+	"site/style.css",
+	"tools/function_list.py",
+	"tools/progress.py",
+	"tools/publish_pages.py",
+}
+
+// recordHeader opens the record, so whoever reads it knows what it is for.
+const recordHeader = `# The values reddington-x86gate scaffold filled into the template. "reddington-x86gate scaffold --refresh" writes the
+# template's own files (site/, tools/progress.py and the others) again from them; to change one of those files for this
+# project, change a value here and refresh. Every other file belongs to the project.
+`
+
+// record is the TOML form of the values.
+type record struct {
+	ID        string `toml:"id"`
+	Title     string `toml:"title"`
+	Publisher string `toml:"publisher"`
+	Build     string `toml:"build"`
+	Rights    string `toml:"rights"`
+	Owner     string `toml:"owner"`
+	Prefix    string `toml:"prefix"`
+	Flags     string `toml:"flags"`
+	Compiler  string `toml:"compiler"`
+	Exe       string `toml:"exe"`
+	CodeEnd   string `toml:"code_end"`
+}
+
+func recordOf(o Options) record {
+	return record{ID: o.ID, Title: o.Title, Publisher: o.Publisher, Build: o.Build, Rights: o.Rights, Owner: o.Owner,
+		Prefix: o.Prefix, Flags: o.Flags, Compiler: o.Profile.ID, Exe: o.Target.Name, CodeEnd: fmt.Sprintf("0x%X", o.Target.CodeEnd)}
+}
+
+func (r record) marshal() ([]byte, error) {
+	var buf bytes.Buffer
+	buf.WriteString(recordHeader + "\n")
+	if err := toml.NewEncoder(&buf).Encode(r); err != nil {
+		return nil, fmt.Errorf("scaffold: write %s: %w", RecordFile, err)
+	}
+	return buf.Bytes(), nil
+}
+
+// options turns the record back into what the owned files need.
+func (r record) options() (Options, error) {
+	p, ok := family.Lookup(r.Compiler)
+	if !ok {
+		return Options{}, fmt.Errorf("scaffold: %s: no compiler profile %q", RecordFile, r.Compiler)
+	}
+	end, err := strconv.ParseUint(strings.TrimPrefix(strings.ToLower(r.CodeEnd), "0x"), 16, 32)
+	if err != nil {
+		return Options{}, fmt.Errorf("scaffold: %s: code_end %q is not an address", RecordFile, r.CodeEnd)
+	}
+	return Options{ID: r.ID, Title: r.Title, Publisher: r.Publisher, Build: r.Build, Rights: r.Rights, Owner: r.Owner,
+		Prefix: r.Prefix, Flags: r.Flags, Profile: p, Target: Target{Name: r.Exe, CodeEnd: uint32(end)}}, nil
+}
+
+// Refresh writes the template's own files of the project in dir again from its recorded values, and returns those that
+// change. With check it writes nothing: a project is current when the list is empty.
+func Refresh(dir string, check bool) ([]string, error) {
+	raw, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(RecordFile))) //nolint:gosec // G304: the project to refresh
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("scaffold: %s is missing; write it with the values the project was scaffolded with", RecordFile)
+	} else if err != nil {
+		return nil, err
+	}
+	var r record
+	if err := toml.Unmarshal(raw, &r); err != nil {
+		return nil, fmt.Errorf("scaffold: read %s: %w", RecordFile, err)
+	}
+	o, err := r.options()
+	if err != nil {
+		return nil, err
+	}
+	files := map[string][]byte{}
+	for _, name := range Owned {
+		body, err := templates.ReadFile("templates/common/" + name)
+		if err != nil {
+			return nil, fmt.Errorf("scaffold: template %s: %w", name, err)
+		}
+		files[name] = body
+	}
+	out, err := fill(files, values(o, 0))
+	if err != nil {
+		return nil, err
+	}
+	var changed []string
+	for _, name := range Owned {
+		p := filepath.Join(dir, filepath.FromSlash(name))
+		current, err := os.ReadFile(p) //nolint:gosec // G304: a file of the project being refreshed
+		if err == nil && bytes.Equal(current, out[name]) {
+			continue
+		}
+		changed = append(changed, name)
+		if check {
+			continue
+		}
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil { //nolint:gosec // G301: a shared repository
+			return nil, err
+		}
+		if err := os.WriteFile(p, out[name], 0o644); err != nil { //nolint:gosec // G306: a shared repository
+			return nil, err
+		}
+	}
+	sort.Strings(changed)
+	return changed, nil
+}

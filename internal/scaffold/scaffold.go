@@ -216,26 +216,15 @@ func Write(dir string, o Options) (Result, error) {
 	}
 
 	res := Result{Overlay: hasOverlay, CodeBytes: o.codeBytes()}
-	size := uint64(o.Target.Size) //nolint:gosec // G115: a file size, never negative
-	values := strings.NewReplacer(
-		"@@ID@@", o.ID, "@@TITLE@@", o.Title, "@@PUBLISHER@@", o.Publisher, "@@BUILD@@", o.Build,
-		"@@RIGHTS@@", o.Rights, "@@OWNER@@", o.Owner, "@@PREFIX@@", o.Prefix, "@@FLAGS@@", o.Flags,
-		"@@COMPILER@@", o.Profile.ID, "@@PRODUCT@@", o.Profile.Product, "@@EXE@@", o.Target.Name,
-		"@@SHA256@@", o.Target.SHA256, "@@SIZE@@", thousands(size),
-		"@@CODE_END@@", fmt.Sprintf("0x%X", o.Target.CodeEnd), "@@CODE_BYTES@@", thousands(uint64(res.CodeBytes)),
-		"@@GHIDRA_COUNT@@", strconv.Itoa(len(o.Ghidra)),
-	)
-	out := map[string][]byte{}
-	for name, body := range files {
-		filled := values.Replace(string(body))
-		if left := placeholder.FindString(filled); left != "" {
-			return Result{}, fmt.Errorf("template %s: no value for %s", name, left)
-		}
-		if name == "gitignore" { // kept without the dot so the template folder's own git does not read it
-			name = ".gitignore"
-		}
-		out[name] = []byte(filled)
+	out, err := fill(files, values(o, res.CodeBytes))
+	if err != nil {
+		return Result{}, err
 	}
+	record, err := recordOf(o).marshal()
+	if err != nil {
+		return Result{}, err
+	}
+	out[RecordFile] = record
 
 	var list strings.Builder
 	fmt.Fprintf(&list, "# Function starts of %s from a Ghidra headless analysis, one per line.\n", o.Target.Name)
@@ -258,6 +247,35 @@ func Write(dir string, o Options) (Result, error) {
 	}
 	sort.Strings(res.Files)
 	return res, nil
+}
+
+// values are the template values of a project.
+func values(o Options, codeBytes uint32) *strings.Replacer {
+	size := uint64(o.Target.Size) //nolint:gosec // G115: a file size, never negative
+	return strings.NewReplacer(
+		"@@ID@@", o.ID, "@@TITLE@@", o.Title, "@@PUBLISHER@@", o.Publisher, "@@BUILD@@", o.Build,
+		"@@RIGHTS@@", o.Rights, "@@OWNER@@", o.Owner, "@@PREFIX@@", o.Prefix, "@@FLAGS@@", o.Flags,
+		"@@COMPILER@@", o.Profile.ID, "@@PRODUCT@@", o.Profile.Product, "@@EXE@@", o.Target.Name,
+		"@@SHA256@@", o.Target.SHA256, "@@SIZE@@", thousands(size),
+		"@@CODE_END@@", fmt.Sprintf("0x%X", o.Target.CodeEnd), "@@CODE_BYTES@@", thousands(uint64(codeBytes)),
+		"@@GHIDRA_COUNT@@", strconv.Itoa(len(o.Ghidra)),
+	)
+}
+
+// fill puts the values into each template; a value left unfilled is an error.
+func fill(files map[string][]byte, v *strings.Replacer) (map[string][]byte, error) {
+	out := map[string][]byte{}
+	for name, body := range files {
+		filled := v.Replace(string(body))
+		if left := placeholder.FindString(filled); left != "" {
+			return nil, fmt.Errorf("template %s: no value for %s", name, left)
+		}
+		if name == "gitignore" { // kept without the dot so the template folder's own git does not read it
+			name = ".gitignore"
+		}
+		out[name] = []byte(filled)
+	}
+	return out, nil
 }
 
 // collect adds every file under root to files, keyed by its path below root.
