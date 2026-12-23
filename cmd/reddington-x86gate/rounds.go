@@ -1,0 +1,208 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"reddington/internal/adapters/x86/census"
+	"reddington/internal/adapters/x86/gate"
+	"reddington/internal/adapters/x86/pe"
+)
+
+// defaultMaxRounds bounds how many candidates of each function rounds tries.
+const defaultMaxRounds = 32
+
+// roundEntry is one seed function and its candidates, in the order the readers give them.
+type roundEntry struct {
+	row   census.Row
+	kind  string
+	cands []seedCandidate
+}
+
+// runRounds drives the seed readers to the end: round r writes the r-th candidate of every seed function not yet
+// accepted, gates them all at --max-masked 0 with symbols resolved from their names, and keeps the SAME ones in
+// <out>/accepted with a row each in <out>/accepted.csv. It stops when no function has a candidate left.
+//
+// The gate takes sources relative to the working directory and inside it, so rounds resolves every path it is given
+// first and then works inside --out, where each round's sources are written to roundN/. Generated sources include
+// nothing, so --include-dir is refused.
+func runRounds(args []string, stdout, stderr io.Writer, runner gate.Runner) int {
+	fs := flag.NewFlagSet("reddington-x86gate rounds", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	c := addCommon(fs)
+	table := fs.String("table", "", "the project's table of trusted functions, tables/functions.csv")
+	out := fs.String("out", "", "the folder for the rounds, the accepted sources and accepted.csv (must not exist)")
+	maxRounds := fs.Int("max-rounds", defaultMaxRounds, "the most candidates of each function to try")
+	jobs := fs.Int("jobs", defaultJobs, "functions checked at once (1 to 4; more is cut to 4)")
+	var flagSets stringList
+	fs.Var(&flagSets, "flags", "a switch set to try; repeat for several (default: the three the list uses most)")
+	if err := parse(fs, args, c, namedFlag{"--table", table}, namedFlag{"--out", out}); err != nil {
+		return usageError(stderr, "rounds: "+err.Error())
+	}
+	switch {
+	case len(*c.includeDirs) > 0:
+		return usageError(stderr, "rounds: generated sources include nothing, so --include-dir is not used")
+	case *c.maxMasked != 0:
+		return usageError(stderr, "rounds: only --max-masked 0 is kept")
+	case *maxRounds < 1 || *jobs < 1:
+		return usageError(stderr, "rounds: --max-rounds and --jobs must be 1 or more")
+	}
+	if _, err := os.Stat(*out); err == nil {
+		return usageError(stderr, "rounds: "+*out+" exists; each run writes a new folder")
+	}
+	*c.fromNames = true
+	cfg, fns, err := c.load(stderr)
+	if err != nil {
+		return usageError(stderr, "rounds: "+err.Error())
+	}
+	entries, err := seedEntries(cfg.Target, *table, fns, flagSets)
+	if err != nil {
+		return usageError(stderr, "rounds: "+err.Error())
+	}
+	if cfg.Target, err = filepath.Abs(cfg.Target); err != nil {
+		return usageError(stderr, "rounds: "+err.Error())
+	}
+	if cfg.CompilerDir, err = filepath.Abs(cfg.CompilerDir); err != nil {
+		return usageError(stderr, "rounds: "+err.Error())
+	}
+	if strings.ContainsAny(cfg.CompilerProgram, `/\`) {
+		if cfg.CompilerProgram, err = filepath.Abs(cfg.CompilerProgram); err != nil {
+			return usageError(stderr, "rounds: "+err.Error())
+		}
+	}
+	dir, err := filepath.Abs(*out)
+	if err != nil {
+		return usageError(stderr, "rounds: "+err.Error())
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "accepted"), 0o750); err != nil {
+		return usageError(stderr, "rounds: "+err.Error())
+	}
+	back, err := os.Getwd()
+	if err != nil {
+		return usageError(stderr, "rounds: "+err.Error())
+	}
+	if err := os.Chdir(dir); err != nil {
+		return usageError(stderr, "rounds: "+err.Error())
+	}
+	defer func() { _ = os.Chdir(back) }()
+	prefix := commonPrefix(fns)
+	accepted := map[uint32]bool{}
+	var report strings.Builder
+	report.WriteString("address,size,kind,form,flags,file\n")
+	for r := 0; r < *maxRounds; r++ {
+		roundDir := fmt.Sprintf("round%d", r)
+		var list strings.Builder
+		files := map[string]roundEntry{}
+		for _, e := range entries {
+			if accepted[e.row.Address] || r >= len(e.cands) {
+				continue
+			}
+			if len(files) == 0 {
+				if err := os.MkdirAll(roundDir, 0o750); err != nil {
+					return usageError(stderr, "rounds: "+err.Error())
+				}
+			}
+			cand := e.cands[r]
+			name := fmt.Sprintf("%s%08x", prefix, e.row.Address)
+			src := roundDir + "/" + name + ".cpp"
+			if err := os.WriteFile(src, []byte(cand.render(e.row.Address, e.row.Size)), 0o644); err != nil { //nolint:gosec // G306: a candidate source
+				return usageError(stderr, "rounds: "+err.Error())
+			}
+			fmt.Fprintf(&list, "[[function]]\nname = %q\nsource = %q\naddress = \"0x%08x\"\nsize = %d\nflags = %q\n\n",
+				name, src, e.row.Address, e.row.Size, cand.flags)
+			files[name] = e
+		}
+		if len(files) == 0 {
+			break
+		}
+		round, err := gate.ParseFunctions([]byte(list.String()))
+		if err != nil {
+			return usageError(stderr, "rounds: "+err.Error())
+		}
+		results := gate.RunAll(context.Background(), cfg, round, *jobs, runner)
+		var lines strings.Builder // the gate's line for each function, as regress prints it, and the summary
+		for _, res := range results {
+			fmt.Fprintf(&lines, "%s 0x%08x %d %s %s\n", res.Function.Name, res.Function.Address, res.Function.Size,
+				verdictWord[classify(res)], detail(res))
+		}
+		fmt.Fprintln(&lines, summarize(results).line())
+		if err := os.WriteFile(filepath.Join(roundDir, "gate.txt"), []byte(lines.String()), 0o644); err != nil { //nolint:gosec // G306: a report
+			return usageError(stderr, "rounds: "+err.Error())
+		}
+		kept := 0
+		for _, res := range results {
+			if classify(res) != classSame || res.Verdict.Masked != 0 {
+				continue
+			}
+			e := files[res.Function.Name]
+			raw, err := os.ReadFile(res.Function.Source)
+			if err != nil {
+				return usageError(stderr, "rounds: "+err.Error())
+			}
+			file := res.Function.Name + ".cpp"
+			if err := os.WriteFile(filepath.Join("accepted", file), raw, 0o644); err != nil { //nolint:gosec // G306: an accepted source
+				return usageError(stderr, "rounds: "+err.Error())
+			}
+			cand := e.cands[r]
+			fmt.Fprintf(&report, "0x%08x,%d,%s,%s,%s,%s\n", e.row.Address, e.row.Size, e.kind, csvField(cand.form),
+				csvField(cand.flags), file)
+			accepted[e.row.Address] = true
+			kept++
+		}
+		_, _ = fmt.Fprintf(stdout, "round %d: %d candidates: %s; kept %d\n", r, len(files), summarize(results).line(), kept)
+	}
+	if err := os.WriteFile("accepted.csv", []byte(report.String()), 0o644); err != nil { //nolint:gosec // G306: a report
+		return usageError(stderr, "rounds: "+err.Error())
+	}
+	_, _ = fmt.Fprintf(stdout, "accepted: %d of %d seed functions\n", len(accepted), len(entries))
+	return 0
+}
+
+// seedEntries reads the target and the table and returns every seed function the list does not hold, with its
+// candidates under the given switch sets, or under the three the list uses most.
+func seedEntries(target, table string, fns []gate.Function, flagSets []string) ([]roundEntry, error) {
+	data, err := os.ReadFile(target) //nolint:gosec // G304: the target the caller names
+	if err != nil {
+		return nil, err
+	}
+	img, err := pe.Parse(data)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := os.ReadFile(table) //nolint:gosec // G304: the table the caller names
+	if err != nil {
+		return nil, err
+	}
+	rows, err := census.ReadTable(bytes.NewReader(raw))
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", table, err)
+	}
+	matched := map[uint32]bool{}
+	for _, f := range fns {
+		matched[f.Address] = true
+	}
+	sets := flagSets
+	if len(sets) == 0 {
+		sets = commonFlags(fns, 3)
+	}
+	var entries []roundEntry
+	for _, r := range rows {
+		if matched[r.Address] {
+			continue
+		}
+		code, err := img.ReadAt(r.Address, r.Size)
+		if err != nil {
+			return nil, err
+		}
+		if kind, cands, ok := seedFor(code, r.Address, img, sets); ok {
+			entries = append(entries, roundEntry{row: r, kind: kind, cands: cands})
+		}
+	}
+	return entries, nil
+}

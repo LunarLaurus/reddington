@@ -53,6 +53,8 @@ func run(args []string, stdout, stderr io.Writer, runner gate.Runner) int {
 			return runSimilar(args[1:], stdout, stderr)
 		case "seeds":
 			return runSeeds(args[1:], stdout, stderr)
+		case "rounds":
+			return runRounds(args[1:], stdout, stderr, runner)
 		case "typeinfo":
 			return runTypeinfo(args[1:], stdout, stderr)
 		}
