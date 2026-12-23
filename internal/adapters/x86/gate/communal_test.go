@@ -178,13 +178,36 @@ func TestAnInlineFunctionWithAnUnresolvableReferenceCountsItsBytesAsMasked(t *te
 // reason says where it is, so the author can see that no name is missing from the map.
 func TestAnInlineFixupWithoutASymbolIsNamedInTheReason(t *testing.T) {
 	body := []byte{0x55, 0x8b, 0xec, 0xe8, 0, 0, 0, 0, 0x5d, 0xc3}
-	toData := object.Fixup{Offset: 4, Width: 4, TargetSegment: 1}
+	// A relative fixup into the module's code is not placed: where it lands is not checked.
+	toData := object.Fixup{Offset: 4, Width: 4, TargetSegment: 1, Relative: true}
 	obj := inlineObject(communalSeg(dtorName, body, toData))
 	img, target := targetImage(t, callerOf(tDtorAt, 0x401000), nil)
 	v, err := compare(obj, inlineFunction(), img, target, 0, resolver())
 	want := "the inline code " + dtorName + " has a fixup at byte 4 into the module's segment _TEXT, which the gate cannot place"
 	if err != nil || v.Same || !strings.Contains(v.Reason, want) {
 		t.Fatalf("reason %q, %v", v.Reason, err)
+	}
+}
+
+// A type descriptor Borland writes holds the address of the class's destructor, an absolute fixup into the module's own code.
+// The function under test fixes where that code segment sits in the target, so the pointer is checked, not masked.
+func TestAnInlinePointerIntoTheFunctionsOwnCodeSegmentIsChecked(t *testing.T) {
+	// The descriptor-like body holds, at byte 4, the offset 2 of _TEXT: the linker writes tImage+2 there.
+	body := []byte{0x55, 0x8b, 0xec, 0xe8, 2, 0, 0, 0, 0x5d, 0xc3}
+	toCode := object.Fixup{Offset: 4, Width: 4, TargetSegment: 1}
+	obj := inlineObject(communalSeg(dtorName, body, toCode))
+	linked := append([]byte(nil), body...)
+	copy(linked[4:], le32(tImage+2))
+	img, target := targetImage(t, linked, nil)
+	v, err := compare(obj, inlineFunction(), img, target, 0, resolver())
+	if err != nil || !v.Same || v.Masked != 0 {
+		t.Fatalf("a pointer to the right place: %+v, %v", v, err)
+	}
+	copy(linked[4:], le32(tImage+6))
+	img, target = targetImage(t, linked, nil)
+	v, err = compare(obj, inlineFunction(), img, target, 0, resolver())
+	if err != nil || v.Same || !strings.Contains(v.Reason, "segment _TEXT") {
+		t.Fatalf("a pointer to the wrong place: %+v, %v", v, err)
 	}
 }
 

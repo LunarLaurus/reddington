@@ -27,9 +27,18 @@ type communalState struct {
 	unplaced string
 	// proofs are the inline functions found equal, each once, the callees before the function that calls them.
 	proofs []InlineProof
+	// placed gives, by 1-based segment index, where a segment of the module sits in the target: the function under test
+	// fixes its own code segment (its address minus its offset), so an absolute pointer into that segment from inline code
+	// (a type descriptor's destructor address) has one right value.
+	placed map[int]uint32
 }
 
-func newCommunalState() *communalState { return &communalState{seen: map[string]bool{}} }
+func newCommunalState() *communalState {
+	return &communalState{seen: map[string]bool{}, placed: map[int]uint32{}}
+}
+
+// place records that the module's segment with 1-based index seg starts at base in the target.
+func (st *communalState) place(seg int, base uint32) { st.placed[seg] = base }
 
 // communalSegment returns the Borland virtual segment the object defines under name: the compiler's own inline function (a
 // constructor, a destructor, an inline member) or record that the linker places once. nil when the object does not define it,
@@ -79,6 +88,15 @@ func verifyInline(obj *object.Object, name string, addr uint32, img imageReader,
 	st.functions++
 	masked := 0
 	for _, fx := range seg.Fixups {
+		if base, ok := st.placed[fx.TargetSegment]; ok && fx.Symbol == "" && !fx.Relative && fx.Width == 4 &&
+			int(fx.Offset)+4 <= n {
+			want := base + binary.LittleEndian.Uint32(seg.Data[fx.Offset:]) + fx.Displacement
+			if binary.LittleEndian.Uint32(got[fx.Offset:]) != want {
+				return fmt.Sprintf("the code it uses at 0x%08x (%s) points into the module's segment %s at an address that "+
+					"differs from the target at byte %d", addr, name, segmentName(obj, fx.TargetSegment), fx.Offset)
+			}
+			continue
+		}
 		symAddr, known := syms.resolve(fx.Symbol)
 		if fx.Symbol == "" || !known || fx.Width != 4 || int(fx.Offset)+4 > n {
 			st.masked += fx.Width

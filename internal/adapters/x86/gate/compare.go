@@ -79,6 +79,7 @@ func compare(obj *object.Object, fn Function, img imageReader, target []byte, ma
 	firstMask := ""
 	tables := newDataTables()
 	inline := tables.inline
+	inline.place(f.Segment+1, fn.Address-f.Offset) // the function fixes where its own code segment sits in the target
 	for _, fx := range f.Fixups {
 		addr, known := syms.resolve(fx.Symbol)
 		if fx.Symbol == "" || !known || fx.Width != 4 {

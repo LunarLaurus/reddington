@@ -144,6 +144,12 @@ it checks (a Borland exception table points to its type descriptors):
 - A fixup inside it is resolved through the symbol map and must hold the expected value. One the gate cannot resolve counts as
   masked, so `--max-masked 0` fails until the symbol map supplies it, and the masked-bytes line names the first such symbol and
   the inline function that uses it.
+- An absolute pointer from inline code into the module's own code segment (a type descriptor holds the address of the class's
+  destructor) is checked too: the function under test fixes where that segment sits in the target, its address minus its
+  offset, so the pointer must hold that base plus the offset the object stores. A pointer to another place is `DIFFERENT`
+  (`points into the module's segment _TEXT at an address that differs from the target at byte 40`). This needs the rest of the
+  file to lay out as the original's did: a destructor at another offset is a difference, not a pass. A relative fixup, or one
+  into a segment the function does not fix, stays masked.
 - The inline symbols it names are followed, each once, however deep the chain goes. More than 8192 bytes of inline code for one
   function is `DIFFERENT` (refused, not cut short).
 - A symbol the object does not define (a function in another module) is still checked by its address only, and so is one
