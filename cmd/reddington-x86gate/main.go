@@ -49,6 +49,8 @@ func run(args []string, stdout, stderr io.Writer, runner gate.Runner) int {
 			return runCensus(args[1:], stdout, stderr)
 		case "twins":
 			return runTwins(args[1:], stdout, stderr)
+		case "similar":
+			return runSimilar(args[1:], stdout, stderr)
 		}
 	}
 	return runSingle(args, stdout, stderr, runner)
