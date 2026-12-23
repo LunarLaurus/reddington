@@ -70,6 +70,8 @@ type Image struct {
 	Segments []Segment
 	// AutoData is the number of the automatic data segment, DGROUP: the one DS addresses. 0 when the program has none.
 	AutoData int
+	// Modules are the names in the module reference table, the DLLs the program imports from, in table order.
+	Modules []string
 }
 
 const (
@@ -110,7 +112,7 @@ func Parse(data []byte) (*Image, error) {
 		return nil, err
 	}
 
-	img := &Image{Segments: make([]Segment, count), AutoData: w(ne + 0x0e)}
+	img := &Image{Segments: make([]Segment, count), AutoData: w(ne + 0x0e), Modules: modules}
 	if img.AutoData > count {
 		return nil, fmt.Errorf("%w: automatic data segment %d of %d", ErrCorrupt, img.AutoData, count)
 	}
