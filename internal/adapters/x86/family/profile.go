@@ -35,6 +35,9 @@ type Profile struct {
 	// Target is the executable format the compiler's programs use: empty for a 32-bit PE program, "ne" for a 16-bit
 	// Windows program, which the gate matches by segment and offset.
 	Target string
+	// Programs are the files under the compiler directory that run this compiler, in the order the gate tries them, when
+	// neither --compiler-program nor the profile's variable (ProgramEnv) names one. Empty means the family's own list.
+	Programs []Program
 }
 
 // PE reports whether the profile's programs are 32-bit PE executables, the ones the code map and the scaffold read.
@@ -58,7 +61,8 @@ var Profiles = []Profile{
 	{ID: "borland", Family: "borland", ObjFormat: "omf", Product: "Borland C++ (BCC32), version not stated", Runnable: true,
 		Default: true, Note: "the compiler directory decides the version; Borland writes no Rich header"},
 	{ID: "borland-4.52", Family: "borland", ObjFormat: "omf", Product: "Borland C++ 4.52 for Win32", Runnable: true,
-		Note: "measured: the BCC32.EXE this was run with prints this banner"},
+		Note:     "measured: the BCC32.EXE this was run with prints this banner",
+		Programs: []Program{{Path: "BIN/BCC32.EXE"}, {Path: "BIN/bcc452-r.exe", Recompiled: true}, {Path: "BIN/bcc452-r", Recompiled: true}}},
 	frame("borland-4.0", "borland", "omf", "Borland C++ 4.0", notStaged),
 	frame("borland-4.5", "borland", "omf", "Borland C++ 4.5", notStaged),
 	frame("borland-4.51", "borland", "omf", "Borland C++ 4.51", notStaged),
@@ -118,8 +122,11 @@ var Profiles = []Profile{
 	frame("msvc-10.0", "msvc", "coff", "Visual C++ 2010", notStaged),
 	frame("msvc-11.0", "msvc", "coff", "Visual C++ 2012", notStaged),
 	{ID: "msc-7.0", Family: "msc16", ObjFormat: "omf", Target: "ne", Runnable: true, Required: []string{"toolset"},
-		Product: "Microsoft C/C++ 7.0 (retail, 1992), run as C7-R, the native recompilation (msc7.exe)",
-		Note:    "16-bit Windows (NE) targets, matched by segment and offset; measured on SIMANTW.EXE with /AM /G2 /Ox /Gs"},
+		Product: "Microsoft C/C++ 7.0 (retail, 1992), run as msc7-r, Anachron-R's native recompilation",
+		Note:    "16-bit Windows (NE) targets, matched by segment and offset; measured on SIMANTW.EXE with /AM /G2 /Ox /Gs",
+		// msc7 and msc7.exe are the builds made before Anachron-R named its programs with -r.
+		Programs: []Program{{Path: "msc7-r.exe", Recompiled: true}, {Path: "msc7-r", Recompiled: true},
+			{Path: "msc7.exe", Recompiled: true}, {Path: "msc7", Recompiled: true}}},
 	frame("msvc-1.5", "msvc", "", "Visual C++ 1.5", bit16),
 	frame("msvc-1.52", "msvc", "", "Visual C++ 1.52", bit16),
 	frame("msc-5.1", "msvc", "", "Microsoft C 5.1", bit16),

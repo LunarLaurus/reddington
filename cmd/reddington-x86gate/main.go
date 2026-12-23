@@ -53,7 +53,7 @@ func run(args []string, stdout, stderr io.Writer, runner gate.Runner) int {
 // common holds the flags every mode shares: the target, the function list, the compiler and the symbol sources.
 type common struct {
 	target, functions, compilerDir, runnerMode, objFormat, compiler *string
-	symbolsFile, functionsSHA, symbolsSHA                           *string
+	compilerProgram, symbolsFile, functionsSHA, symbolsSHA          *string
 	maxMasked                                                       *int
 	strictPaths, fromNames, fromHeader                              *bool
 	includeDirs, importLibs                                         *stringList
@@ -82,8 +82,10 @@ func addCommon(fs *flag.FlagSet) *common {
 		target:      fs.String("target", "", "path of the target PE executable"),
 		functions:   fs.String("functions", ".reddington/functions.toml", "path of the function list"),
 		compilerDir: fs.String("compiler-dir", "", "root of the unpacked compiler"),
-		runnerMode:  fs.String("runner", "native", "native or wine"),
-		objFormat:   fs.String("obj-format", "", "omf (Borland, the default) or coff (MSVC); a --compiler profile implies it"),
+		compilerProgram: fs.String("compiler-program", "", "the program that runs the compiler, original or an Anachron-R -r "+
+			"build; empty takes REDDINGTON_COMPILER_<PROFILE>, then the profile's programs under --compiler-dir"),
+		runnerMode: fs.String("runner", "native", "native or wine"),
+		objFormat:  fs.String("obj-format", "", "omf (Borland, the default) or coff (MSVC); a --compiler profile implies it"),
 		compiler: fs.String("compiler", "", "compiler profile, for example msvc-7.1; checked once against the target's Rich header. "+
 			"Empty runs the default profile of --obj-format"),
 		maxMasked:    fs.Int("max-masked", 0, "how many fixup-covered bytes a SAME may contain"),
@@ -142,7 +144,7 @@ func (c *common) load(stderr io.Writer) (gate.Config, []gate.Function, error) {
 		return gate.Config{}, nil, err
 	}
 	cfg := gate.Config{
-		Target: *c.target, CompilerDir: *c.compilerDir,
+		Target: *c.target, CompilerDir: *c.compilerDir, CompilerProgram: *c.compilerProgram,
 		Runner: *c.runnerMode, ObjFormat: *c.objFormat, Compiler: *c.compiler, MaxMasked: *c.maxMasked,
 		SymbolsFromNames: *c.fromNames, FlagsFromHeader: *c.fromHeader, IncludeDirs: []string(*c.includeDirs),
 	}

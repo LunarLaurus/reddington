@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -28,9 +29,46 @@ func (ExecRunner) Run(ctx context.Context, name string, args []string) ([]byte, 
 	return out.Bytes(), err
 }
 
-// buildCommand returns the program and arguments for one compile. mode is "native" or "wine"; wine prefixes the program
-// and writes every path the Windows compiler sees in Windows form.
-func buildCommand(f compilerFamily, mode, dir, obj, src string, flags, incs []string) (string, []string, error) {
+// EnvRunner is a Runner that can also add variables to the compiler's environment, which a recompiled compiler needs to
+// find its toolset. ExecRunner is one.
+type EnvRunner interface {
+	Runner
+	// RunEnv is Run with env ("NAME=value" entries) added to the inherited environment.
+	RunEnv(ctx context.Context, name string, args, env []string) ([]byte, error)
+}
+
+// RunEnv implements EnvRunner.
+func (ExecRunner) RunEnv(ctx context.Context, name string, args, env []string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // G204: as Run; env holds only the compiler directory
+	cmd.Env = append(os.Environ(), env...)
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	cmd.Stderr = &out
+	err := cmd.Run()
+	return out.Bytes(), err
+}
+
+// runCommand runs one compile, through RunEnv when the program needs variables set.
+func runCommand(ctx context.Context, run Runner, name string, args, env []string) ([]byte, error) {
+	if len(env) == 0 {
+		return run.Run(ctx, name, args)
+	}
+	er, ok := run.(EnvRunner)
+	if !ok {
+		return nil, fmt.Errorf("the compiler program needs %s set, and this runner cannot set variables", strings.Join(env, " "))
+	}
+	return er.RunEnv(ctx, name, args, env)
+}
+
+// buildCommand returns the program, arguments and added environment for one compile. mode is "native" or "wine"; wine
+// prefixes the program and writes every path the Windows compiler sees in Windows form. A recompiled program is given
+// "C:" for the compiler directory, which it maps there, and the variables its family names.
+func buildCommand(f compilerFamily, prog program, mode, dir, obj, src string, flags, incs []string) (string, []string,
+	[]string, error) {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		return "", nil, nil, fmt.Errorf("compiler directory %s: %w", dir, err)
+	}
 	switch mode {
 	case "", "native":
 		dir, obj, src = filepath.ToSlash(dir), filepath.ToSlash(obj), filepath.ToSlash(src)
@@ -38,16 +76,23 @@ func buildCommand(f compilerFamily, mode, dir, obj, src string, flags, incs []st
 		for i, inc := range incs {
 			slash[i] = filepath.ToSlash(inc)
 		}
-		return f.Executable(dir, "/"), f.Args(dir, obj, src, "/", flags, slash), nil
+		if prog.Recompiled {
+			return filepath.ToSlash(prog.Path), f.Args("C:", obj, src, "/", flags, slash), f.RecompiledEnv(filepath.ToSlash(abs)), nil
+		}
+		return filepath.ToSlash(prog.Path), f.Args(dir, obj, src, "/", flags, slash), nil, nil
 	case "wine":
 		dir, obj, src = WinePath(dir), WinePath(obj), WinePath(src)
 		windows := make([]string, len(incs))
 		for i, inc := range incs {
 			windows[i] = WinePath(inc)
 		}
-		return "wine", append([]string{f.Executable(dir, `\`)}, f.Args(dir, obj, src, `\`, flags, windows)...), nil
+		var env []string
+		if prog.Recompiled {
+			dir, env = "C:", f.RecompiledEnv(WinePath(abs))
+		}
+		return "wine", append([]string{WinePath(prog.Path)}, f.Args(dir, obj, src, `\`, flags, windows)...), env, nil
 	}
-	return "", nil, fmt.Errorf("runner %q is not native or wine", mode)
+	return "", nil, nil, fmt.Errorf("runner %q is not native or wine", mode)
 }
 
 // WinePath converts a path to the form a Windows program under Wine expects. An absolute Unix path becomes Z:\...

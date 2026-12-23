@@ -5,18 +5,15 @@ import (
 	"testing"
 )
 
-func TestTheCommandLineUsesRelativePathsAndTheCompilerBesideItsToolset(t *testing.T) {
+func TestTheCommandLineUsesRelativePathsAndTheToolsetIsNamedInTheCompilerDirectory(t *testing.T) {
 	var f Family
-	if got := f.Executable("c7", "/"); got != "c7/msc7.exe" {
-		t.Errorf("executable %q", got)
+	if got := f.RecompiledEnv("/c7"); !reflect.DeepEqual(got, []string{"TOOLSET=/c7/toolset"}) {
+		t.Errorf("environment %q", got)
 	}
 	got := f.Args("c7", ".x86gate-1/out.obj", "src/simantw/ABS.c", "/", []string{"/AM", "/G2", "/Ox", "/Gs"}, []string{"include"})
 	want := []string{"/c", "/AM", "/G2", "/Ox", "/Gs", "/Iinclude", "/Fo.x86gate-1/out.obj", "src/simantw/ABS.c"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("args %q, want %q", got, want)
-	}
-	if !f.RelativePaths() {
-		t.Error("the recompiled C 7.0 maps only the current directory: the gate must pass relative paths")
 	}
 }
 

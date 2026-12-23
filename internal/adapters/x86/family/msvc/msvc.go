@@ -20,8 +20,11 @@ func (Family) Name() string { return "msvc" }
 // ObjFormat returns "coff", the format cl.exe writes.
 func (Family) ObjFormat() string { return "coff" }
 
-// Executable returns the compiler's path under dir, joined with sep.
-func (Family) Executable(dir, sep string) string { return dir + sep + "bin" + sep + "cl.exe" }
+// Programs returns the program a Visual C++ compiler directory runs when the profile names none: the original cl.exe.
+func (Family) Programs() []family.Program { return []family.Program{{Path: "bin/cl.exe"}} }
+
+// RecompiledEnv returns nothing: no recompiled build of a 32-bit Visual C++ exists yet.
+func (Family) RecompiledEnv(string) []string { return nil }
 
 // Args builds the argument list for compiling src into obj with the given switches. incs are the project's own include
 // directories, searched before the compiler's.

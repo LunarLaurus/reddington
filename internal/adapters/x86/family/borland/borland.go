@@ -19,11 +19,16 @@ func (Family) Name() string { return "borland" }
 // ObjFormat returns "omf", the format BCC32 writes.
 func (Family) ObjFormat() string { return "omf" }
 
-// Executable returns the compiler's path under dir, joined with sep.
-func (Family) Executable(dir, sep string) string { return dir + sep + "BIN" + sep + "BCC32.EXE" }
+// Programs returns the program a Borland compiler directory runs when the profile names none: the original BCC32.
+func (Family) Programs() []family.Program { return []family.Program{{Path: "BIN/BCC32.EXE"}} }
+
+// RecompiledEnv returns the environment an Anachron-R build of BCC32 needs: BORLAND names the Borland folder (the one
+// holding BIN, INCLUDE and LIB), which the program maps as its drive C:.
+func (Family) RecompiledEnv(dir string) []string { return []string{"BORLAND=" + dir} }
 
 // Args builds the argument list for compiling src into obj with the given switches. incs are the project's own include
-// directories, searched before the compiler's.
+// directories, searched before the compiler's. dir is the compiler directory as the program sees it: the folder for the
+// original BCC32, "C:" for a recompiled one.
 func (Family) Args(dir, obj, src, sep string, flags, incs []string) []string {
 	args := append([]string{"-c"}, flags...)
 	for _, inc := range incs {

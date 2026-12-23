@@ -69,18 +69,22 @@ func TestRequiredFilesAreFoundWhateverTheirCase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = checkRequired(prof, fam, dir)
+	prog, err := programFor(prof, fam, Config{CompilerDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = checkRequired(prof, prog, dir)
 	if err == nil || !strings.Contains(err.Error(), "MSPDB60.DLL") {
 		t.Fatalf("a missing MSPDB60.DLL was not named: %v", err)
 	}
 	if err := os.WriteFile(filepath.Join(bin, "mspdb60.dll"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := checkRequired(prof, fam, dir); err != nil {
+	if err := checkRequired(prof, prog, dir); err != nil {
 		t.Fatalf("a complete directory was refused: %v", err)
 	}
-	generic, gfam, _ := profileFor("", "coff")
-	if err := checkRequired(generic, gfam, filepath.Join(dir, "absent")); err != nil {
+	generic, _, _ := profileFor("", "coff")
+	if err := checkRequired(generic, program{Path: filepath.Join(dir, "absent", "bin", "cl.exe")}, filepath.Join(dir, "absent")); err != nil {
 		t.Fatalf("the generic profile checked files it does not list: %v", err)
 	}
 }

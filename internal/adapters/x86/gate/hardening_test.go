@@ -176,7 +176,9 @@ func TestWinePath(t *testing.T) {
 }
 
 func TestWineCommandUsesWindowsPaths(t *testing.T) {
-	name, args, err := buildCommand(families["borland"], "wine", "/opt/bc5", "/tmp/g/out.obj", "src/f.cpp", []string{"-3"}, nil)
+	bcc := program{Path: "/opt/bc5/BIN/BCC32.EXE"}
+	name, args, _, err := buildCommand(families["borland"], bcc, "wine", "/opt/bc5", "/tmp/g/out.obj", "src/f.cpp", []string{"-3"},
+		nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,7 +186,8 @@ func TestWineCommandUsesWindowsPaths(t *testing.T) {
 	if name != "wine" || strings.Join(args, "|") != strings.Join(want, "|") {
 		t.Fatalf("wine command = %s %q", name, args)
 	}
-	name, args, err = buildCommand(families["borland"], "native", "/opt/bc5", "/tmp/g/out.obj", "src/f.cpp", []string{"-3"}, nil)
+	name, args, _, err = buildCommand(families["borland"], bcc, "native", "/opt/bc5", "/tmp/g/out.obj", "src/f.cpp", []string{"-3"},
+		nil)
 	if err != nil || name != "/opt/bc5/BIN/BCC32.EXE" || args[len(args)-1] != "src/f.cpp" {
 		t.Fatalf("native command = %s %q, %v", name, args, err)
 	}

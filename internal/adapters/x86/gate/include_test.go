@@ -9,7 +9,7 @@ import (
 )
 
 func TestIncludeDirsComeBeforeTheCompilersOwnAndFollowTheRunnersPathForm(t *testing.T) {
-	_, args, err := buildCommand(families["borland"], "native", "/opt/bc5", "/tmp/g/out.obj", "src/f.cpp", []string{"-3"},
+	_, args, _, err := buildCommand(families["borland"], program{Path: "/opt/bc5/BIN/BCC32.EXE"}, "native", "/opt/bc5", "/tmp/g/out.obj", "src/f.cpp", []string{"-3"},
 		[]string{"include", "more/headers"})
 	if err != nil {
 		t.Fatal(err)
@@ -18,7 +18,7 @@ func TestIncludeDirsComeBeforeTheCompilersOwnAndFollowTheRunnersPathForm(t *test
 	if strings.Join(args, "|") != strings.Join(want, "|") {
 		t.Fatalf("native args = %q, want %q", args, want)
 	}
-	_, args, err = buildCommand(families["borland"], "wine", "/opt/bc5", "/tmp/g/out.obj", "src/f.cpp", []string{"-3"},
+	_, args, _, err = buildCommand(families["borland"], program{Path: "/opt/bc5/BIN/BCC32.EXE"}, "wine", "/opt/bc5", "/tmp/g/out.obj", "src/f.cpp", []string{"-3"},
 		[]string{"include"})
 	if err != nil {
 		t.Fatal(err)
@@ -29,7 +29,7 @@ func TestIncludeDirsComeBeforeTheCompilersOwnAndFollowTheRunnersPathForm(t *test
 }
 
 func TestNoIncludeDirsLeavesTheCommandAsItWas(t *testing.T) {
-	_, args, err := buildCommand(families["borland"], "native", "/opt/bc5", "/tmp/g/out.obj", "src/f.cpp", []string{"-3"}, nil)
+	_, args, _, err := buildCommand(families["borland"], program{Path: "/opt/bc5/BIN/BCC32.EXE"}, "native", "/opt/bc5", "/tmp/g/out.obj", "src/f.cpp", []string{"-3"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

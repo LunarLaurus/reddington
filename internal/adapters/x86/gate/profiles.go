@@ -3,7 +3,6 @@ package gate
 import (
 	"fmt"
 	"os"
-	"path"
 	"path/filepath"
 	"strings"
 
@@ -44,15 +43,16 @@ func profileFor(compiler, objFormat string) (family.Profile, compilerFamily, err
 	return prof, fam, nil
 }
 
-// checkRequired reports the first file of the profile's list that is missing beside the compiler executable. Names are
-// compared without regard to case, because the same compiler is staged as "C2.DLL" in one tree and "c2.dll" in another.
-func checkRequired(prof family.Profile, fam compilerFamily, compilerDir string) error {
+// checkRequired reports the first file of the profile's list that is missing beside the original compiler's program, or
+// in the compiler directory for a recompiled one (whose toolset it names). Names are compared without regard to case,
+// because the same compiler is staged as "C2.DLL" in one tree and "c2.dll" in another.
+func checkRequired(prof family.Profile, prog program, compilerDir string) error {
 	if len(prof.Required) == 0 {
 		return nil
 	}
-	binDir, err := foldedDir(compilerDir, path.Dir(fam.Executable("", "/")))
-	if err != nil {
-		return fmt.Errorf("compiler profile %q: %w", prof.ID, err)
+	binDir := filepath.Dir(prog.Path)
+	if prog.Recompiled {
+		binDir = compilerDir
 	}
 	entries, err := os.ReadDir(binDir)
 	if err != nil {

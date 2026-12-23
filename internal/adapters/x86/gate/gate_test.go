@@ -26,6 +26,13 @@ type stubRunner struct {
 	out    string
 	name   string
 	args   []string
+	env    []string
+}
+
+// RunEnv records the added environment and runs as Run does.
+func (s *stubRunner) RunEnv(ctx context.Context, name string, args, env []string) ([]byte, error) {
+	s.env = env
+	return s.Run(ctx, name, args)
 }
 
 func (s *stubRunner) Run(_ context.Context, name string, args []string) ([]byte, error) {

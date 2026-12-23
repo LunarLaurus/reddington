@@ -26,7 +26,11 @@ func Compile(ctx context.Context, cfg Config, run Runner) (*object.Object, error
 	if cfg.CompilerDir == "" {
 		return nil, errors.New("the compiler directory is empty")
 	}
-	if err := checkRequired(prof, fam, cfg.CompilerDir); err != nil {
+	prog, err := programFor(prof, fam, cfg)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkRequired(prof, prog, cfg.CompilerDir); err != nil {
 		return nil, err
 	}
 	if cfg.MaxMasked < 0 {
@@ -72,10 +76,10 @@ func Compile(ctx context.Context, cfg Config, run Runner) (*object.Object, error
 	if err := checkIncludeDirs(cfg.IncludeDirs); err != nil {
 		return nil, err
 	}
-	// A compiler that sees only the current directory (the recompiled C 7.0 maps it to its drive D:) writes its object
-	// into a directory made there, named by a relative path, and removed afterwards. The tree was scanned above.
+	// A recompiled compiler sees only the current directory (it maps it to its drive D:), so it writes its object into a
+	// directory made there, named by a relative path, and removed afterwards. The tree was scanned above.
 	tmpRoot := ""
-	if rp, ok := fam.(interface{ RelativePaths() bool }); ok && rp.RelativePaths() {
+	if prog.Recompiled {
 		tmpRoot = "."
 	}
 	dir, remove, err := makeScratch(tmpRoot)
@@ -84,11 +88,11 @@ func Compile(ctx context.Context, cfg Config, run Runner) (*object.Object, error
 	}
 	defer remove()
 	objPath := filepath.Join(dir, "out.obj")
-	name, args, err := buildCommand(fam, cfg.Runner, cfg.CompilerDir, objPath, fn.Source, flags, cfg.IncludeDirs)
+	name, args, env, err := buildCommand(fam, prog, cfg.Runner, cfg.CompilerDir, objPath, fn.Source, flags, cfg.IncludeDirs)
 	if err != nil {
 		return nil, err
 	}
-	out, runErr := run.Run(ctx, name, args)
+	out, runErr := runCommand(ctx, run, name, args, env)
 	if runErr != nil {
 		return nil, &CompileError{Output: string(out), Err: runErr}
 	}

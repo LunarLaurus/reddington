@@ -17,6 +17,9 @@ type Config struct {
 	Flags *string
 	// CompilerDir is the root of the unpacked compiler.
 	CompilerDir string
+	// CompilerProgram is the program that runs the compiler, named on the command line (--compiler-program). Empty takes
+	// the profile's variable (family.ProgramEnv), then the profile's programs under CompilerDir.
+	CompilerProgram string
 	// Runner is "native" (the default) or "wine".
 	Runner string
 	// ObjFormat is "omf" (Borland, the default) or "coff" (MSVC).

@@ -1,6 +1,7 @@
 package gate
 
 import (
+	"reddington/internal/adapters/x86/family"
 	"reddington/internal/adapters/x86/family/borland"
 	"reddington/internal/adapters/x86/family/msc16"
 	"reddington/internal/adapters/x86/family/msvc"
@@ -15,9 +16,12 @@ type compilerFamily interface {
 	Name() string
 	// ObjFormat is the object format the family writes: "omf" or "coff".
 	ObjFormat() string
-	// Executable is the compiler's path under the compiler directory dir, joined with sep.
-	Executable(dir, sep string) string
-	// Args builds the argument list for compiling src into obj with the given switches and the project's include directories.
+	// Programs are the files under the compiler directory that run the family's compiler, for a profile that names none.
+	Programs() []family.Program
+	// RecompiledEnv is the environment an Anachron-R build of the family's compiler needs, given the compiler directory.
+	RecompiledEnv(dir string) []string
+	// Args builds the argument list for compiling src into obj with the given switches and the project's include
+	// directories. dir is the compiler directory as the program sees it ("C:" for a recompiled build).
 	Args(dir, obj, src, sep string, flags, incs []string) []string
 	// CheckSwitches refuses every switch the family does not allow.
 	CheckSwitches(flags []string) error
