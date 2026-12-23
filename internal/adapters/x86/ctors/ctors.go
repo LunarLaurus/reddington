@@ -235,24 +235,89 @@ type Candidate struct {
 	Ctor Ctor
 	// Form names the way the function is written; Flags is the switch set.
 	Form, Flags string
-	ordered     bool // set the fields in the order of their offsets, as a member initializer list would
+	order       []int // the stores in source order, as indexes into Ctor.Stores; nil is the order of the code
 }
 
-// Candidates returns the forms to try, in order, each under every switch set: a member function of a struct that calls
-// the base by its address, sets the fields in the order of the code and returns this; then, when that order is not the
-// order of their offsets, the same with the fields in offset order, which the compiler's scheduling of the loads can
-// hide.
+// maxOrders bounds how many orders of the parameter stores Candidates tries beyond the code's own.
+const maxOrders = 24
+
+// Candidates returns the forms to try, in order, each under every switch set. Each is a member function of a struct that
+// calls the base by its address, sets the fields and returns this; the forms differ only in the order of the stores,
+// which the compiler's scheduling of the loads can hide:
+//   - the order of the code;
+//   - the order of the offsets, as a member initializer list would set them;
+//   - every other order of the stores of parameters, each in the places the code gives parameter stores, up to maxOrders
+//     of them, the others kept where they are.
+//
+// An order that gives a body already listed is left out.
 func Candidates(c Ctor, sets []string) []Candidate {
-	out := make([]Candidate, 0, 2*len(sets))
-	for _, flags := range sets {
-		out = append(out, Candidate{Ctor: c, Form: "member returning this", Flags: flags})
+	code := make([]int, len(c.Stores))
+	for i := range code {
+		code[i] = i
 	}
-	if !sort.SliceIsSorted(c.Stores, func(i, j int) bool { return c.Stores[i].Offset < c.Stores[j].Offset }) {
+	byOffset := append([]int(nil), code...)
+	sort.SliceStable(byOffset, func(i, j int) bool { return c.Stores[byOffset[i]].Offset < c.Stores[byOffset[j]].Offset })
+	type form struct {
+		name  string
+		order []int
+	}
+	forms := []form{{"member returning this", nil}, {"member returning this with the fields in order", byOffset}}
+	var places []int // where the code stores a parameter
+	for i, s := range c.Stores {
+		if s.Value.Kind == wrappers.ArgParam {
+			places = append(places, i)
+		}
+	}
+	perm := append([]int(nil), places...)
+	for n := 0; n < maxOrders && nextPermutation(perm); n++ {
+		order := append([]int(nil), code...)
+		for k, at := range places {
+			order[at] = perm[k]
+		}
+		names := make([]string, len(order))
+		for k, i := range order {
+			names[k] = fmt.Sprintf("%02x", c.Stores[i].Offset)
+		}
+		forms = append(forms, form{"member returning this with the stores in order " + strings.Join(names, " "), order})
+	}
+	var out []Candidate
+	seen := map[string]bool{}
+	for _, f := range forms {
+		order := f.order
+		if order == nil {
+			order = code
+		}
+		key := fmt.Sprint(order)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
 		for _, flags := range sets {
-			out = append(out, Candidate{Ctor: c, Form: "member returning this with the fields in order", Flags: flags, ordered: true})
+			out = append(out, Candidate{Ctor: c, Form: f.name, Flags: flags, order: f.order})
 		}
 	}
 	return out
+}
+
+// nextPermutation steps p to the next permutation in lexicographic order and reports whether there was one. The first
+// call on a list in the code's order (ascending) gives the second order; the last order wraps to nothing.
+func nextPermutation(p []int) bool {
+	i := len(p) - 2
+	for i >= 0 && p[i] >= p[i+1] {
+		i--
+	}
+	if i < 0 {
+		return false
+	}
+	j := len(p) - 1
+	for p[j] <= p[i] {
+		j--
+	}
+	p[i], p[j] = p[j], p[i]
+	for l, r := i+1, len(p)-1; l < r; l, r = l+1, r-1 {
+		p[l], p[r] = p[r], p[l]
+	}
+	return true
 }
 
 // value is the source text of an argument or a stored value.
@@ -325,11 +390,11 @@ func (c Candidate) Render(address uint32, size int) string {
 	fmt.Fprintf(&b, "    S* fn_%08x(%s);\n};\n\n", address, strings.Join(params, ", "))
 	fmt.Fprintf(&b, "S* S::fn_%08x(%s)\n{\n", address, strings.Join(params, ", "))
 	fmt.Fprintf(&b, "    %s(%s);\n", target, strings.Join(args, ", "))
-	body := c.Ctor.Stores
-	if c.ordered {
-		body = stores
-	}
-	for _, s := range body {
+	for k := range c.Ctor.Stores {
+		s := c.Ctor.Stores[k]
+		if c.order != nil {
+			s = c.Ctor.Stores[c.order[k]]
+		}
 		fmt.Fprintf(&b, "    f_%02x = %s;\n", s.Offset, value(s.Value))
 	}
 	b.WriteString("    return this;\n}\n")

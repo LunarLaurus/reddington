@@ -117,10 +117,54 @@ func TestASecondFormSetsTheFieldsInTheirOrder(t *testing.T) {
 	if src := cands[1].Render(0x402000, 20); !strings.Contains(src, "    f_04 = p0;\n    f_08 = p1;\n") {
 		t.Errorf("source:\n%s", src)
 	}
-	// Stores already in order give one form only.
+	// Stores already in offset order give no separate offset-order form: the code's order, then the swap of the two
+	// parameter stores, each under both switch sets.
 	c.Stores[0], c.Stores[1] = c.Stores[1], c.Stores[0]
-	if n := len(Candidates(c, []string{"/O1", "/O2"})); n != 2 {
-		t.Errorf("%d candidates for fields already in order under two switch sets, want 2", n)
+	if n := len(Candidates(c, []string{"/O1", "/O2"})); n != 4 {
+		t.Errorf("%d candidates for fields already in order under two switch sets, want 4", n)
+	}
+}
+
+func TestTheParameterStoresArePermuted(t *testing.T) {
+	// 0x00409590's shape: stores of p1, p3, p2, then two tables.
+	param := func(off, p int) Store {
+		return Store{Offset: off, Width: 4, Value: wrappers.Arg{Kind: wrappers.ArgParam, Param: p}}
+	}
+	table := func(off int, a uint32) Store {
+		return Store{Offset: off, Width: 4, Value: wrappers.Arg{Kind: wrappers.ArgAddress, Address: a}}
+	}
+	c := Ctor{Target: 0x43eda0, Params: 4, Args: []wrappers.Arg{{Kind: wrappers.ArgParam}},
+		Stores: []Store{param(0x1c, 1), param(0x24, 3), param(0x20, 2), table(0, 0x4a20f8), table(4, 0x4a20f0)}}
+	cands := Candidates(c, []string{"/O2"})
+	bodies := map[string]bool{}
+	want := "    f_1c = p1;\n    f_20 = p2;\n    f_24 = p3;\n    f_00 = &g_004a20f8;\n    f_04 = &g_004a20f0;\n"
+	found := false
+	for _, cand := range cands {
+		src := cand.Render(0x409590, 49)
+		_, body, ok := strings.Cut(src, "    fn_0043eda0(p0);\n")
+		if !ok {
+			t.Fatalf("form %q has no base call:\n%s", cand.Form, src)
+		}
+		if bodies[body] {
+			t.Errorf("form %q repeats an earlier body", cand.Form)
+		}
+		bodies[body] = true
+		found = found || strings.Contains(body, want)
+	}
+	// code order, offset order, and the other five orders of the three parameter stores in their places
+	if len(cands) != 7 || !found {
+		t.Errorf("%d candidates, members in parameter order found: %v", len(cands), found)
+	}
+	if cands[0].Form != "member returning this" || !strings.HasPrefix(cands[2].Form, "member returning this with the stores in order ") {
+		t.Errorf("forms %q, %q", cands[0].Form, cands[2].Form)
+	}
+	// Many parameter stores are capped.
+	var many []Store
+	for i := 0; i < 7; i++ {
+		many = append(many, param(4+4*i, 6-i))
+	}
+	if n := len(Candidates(Ctor{Params: 7, Stores: many}, []string{"/O2"})); n > maxOrders+2 {
+		t.Errorf("%d candidates for seven parameter stores, want at most %d", n, maxOrders+2)
 	}
 }
 
