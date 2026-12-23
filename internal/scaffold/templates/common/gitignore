@@ -5,6 +5,8 @@
 *.dll
 *.pdb
 __pycache__/
+# Private patterns for tools/public_check.py, one regular expression per line; never committed.
+/.public-check-local
 
 # Ghidra projects and exports stay local; ghidra_functions.txt is the one Ghidra file a repository keeps.
 *.gpr

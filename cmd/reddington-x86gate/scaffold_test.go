@@ -63,7 +63,7 @@ func TestScaffoldRefreshChecksAndRewritesTheTemplatesFiles(t *testing.T) {
 	check(1, "site/style.css")
 	stdout.Reset()
 	if code := run([]string{"scaffold", "--refresh", out}, &stdout, &stderr, gate.ExecRunner{}); code != 0 ||
-		!strings.Contains(stdout.String(), "refreshed 1 of the template's 7 files: site/style.css") {
+		!strings.Contains(stdout.String(), "refreshed 1 of the template's 13 files: site/style.css") {
 		t.Fatalf("refresh: exit %d, %q", code, stdout.String())
 	}
 	check(0, "PASS")

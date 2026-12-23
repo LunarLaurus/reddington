@@ -22,12 +22,18 @@ const RecordFile = ".reddington/scaffold.toml"
 // Owned are the files the template owns in every project: the same in each, apart from the recorded values. Refresh
 // writes them again; every other file belongs to the project once it is scaffolded.
 var Owned = []string{
+	".githooks/commit-msg",
+	".githooks/pre-commit",
+	".githooks/pre-push",
+	".githooks/private-guard.sh",
+	".github/workflows/check.yml",
 	".github/workflows/pages.yml",
 	"site/index.html",
 	"site/main.js",
 	"site/style.css",
 	"tools/function_list.py",
 	"tools/progress.py",
+	"tools/public_check.py",
 	"tools/publish_pages.py",
 }
 
@@ -50,11 +56,15 @@ type record struct {
 	Compiler  string `toml:"compiler"`
 	Exe       string `toml:"exe"`
 	CodeEnd   string `toml:"code_end"`
+	// SHA256 are the hashes of the game's files, the target's first, which tools/public_check.py refuses to see
+	// committed. A project with more than one game file lists each.
+	SHA256 []string `toml:"sha256"`
 }
 
 func recordOf(o Options) record {
 	return record{ID: o.ID, Title: o.Title, Publisher: o.Publisher, Build: o.Build, Rights: o.Rights, Owner: o.Owner,
-		Prefix: o.Prefix, Flags: o.Flags, Compiler: o.Profile.ID, Exe: o.Target.Name, CodeEnd: fmt.Sprintf("0x%X", o.Target.CodeEnd)}
+		Prefix: o.Prefix, Flags: o.Flags, Compiler: o.Profile.ID, Exe: o.Target.Name,
+		CodeEnd: fmt.Sprintf("0x%X", o.Target.CodeEnd), SHA256: []string{o.Target.SHA256}}
 }
 
 func (r record) marshal() ([]byte, error) {

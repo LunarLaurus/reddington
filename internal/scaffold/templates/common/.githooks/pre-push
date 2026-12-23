@@ -1,0 +1,14 @@
+#!/bin/sh
+# Check every commit that is about to leave: its message, its identities, its added lines and its paths.
+zero=0000000000000000000000000000000000000000
+while read -r local_ref local_sha remote_ref remote_sha; do
+    [ "$local_sha" = "$zero" ] && continue
+    if [ "$remote_sha" = "$zero" ]; then
+        range="$local_sha --not --remotes"
+    else
+        range="$remote_sha..$local_sha"
+    fi
+    # shellcheck disable=SC2086
+    sh "$(dirname "$0")/private-guard.sh" --range "$range" || exit 1
+done
+exit 0

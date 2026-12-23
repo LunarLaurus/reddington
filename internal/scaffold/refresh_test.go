@@ -1,7 +1,10 @@
 package scaffold
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -14,7 +17,7 @@ func TestTheScaffoldRecordsTheValuesItFilledIn(t *testing.T) {
 	}
 	s := read(t, dir, ".reddington/scaffold.toml")
 	for _, want := range []string{"id = 'game-decomp'", "prefix = 'gm'", "compiler = 'msvc-5.0-sp3'", "exe = 'GAME.EXE'",
-		"code_end = '0x40A000'"} {
+		"code_end = '0x40A000'", "sha256 = ['ab12']"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("scaffold.toml lacks %s:\n%s", want, s)
 		}
@@ -80,5 +83,55 @@ func TestAnEditedValueReachesTheOwnedFiles(t *testing.T) {
 func TestRefreshNeedsTheRecordedValues(t *testing.T) {
 	if _, err := Refresh(t.TempDir(), true); err == nil {
 		t.Fatal("a folder without .reddington/scaffold.toml was refreshed")
+	}
+}
+
+func TestANewProjectPassesItsOwnPublicCheck(t *testing.T) {
+	python, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("python3 is not installed")
+	}
+	dir := filepath.Join(t.TempDir(), "out")
+	if _, err := Write(dir, options(t, "msvc-5.0-sp3")); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{".githooks/pre-commit", ".githooks/pre-push", ".githooks/commit-msg",
+		".githooks/private-guard.sh", ".github/workflows/check.yml", "tools/public_check.py"} {
+		if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(name))); err != nil {
+			t.Errorf("%s was not written", name)
+		}
+	}
+	if !strings.Contains(read(t, dir, ".gitignore"), "/.public-check-local") {
+		t.Error(".gitignore does not keep the private pattern file out")
+	}
+	out, err := exec.Command(python, "-I", filepath.Join(dir, "tools", "public_check.py"), "--dir", dir).CombinedOutput()
+	if err != nil {
+		t.Fatalf("public_check.py --dir on a new project: %v\n%s", err, out)
+	}
+}
+
+func TestThePublicCheckRefusesAGameFileByItsRecordedHash(t *testing.T) {
+	python, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("python3 is not installed")
+	}
+	dir := filepath.Join(t.TempDir(), "out")
+	if _, err := Write(dir, options(t, "msvc-5.0-sp3")); err != nil {
+		t.Fatal(err)
+	}
+	game := []byte("not an executable, but the game's file all the same")
+	sum := sha256.Sum256(game)
+	p := filepath.Join(dir, ".reddington", "scaffold.toml")
+	body := strings.Replace(read(t, dir, ".reddington/scaffold.toml"), "sha256 = ['ab12']",
+		"sha256 = ['ab12', '"+hex.EncodeToString(sum[:])+"']", 1)
+	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "notes.txt"), game, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command(python, "-I", filepath.Join(dir, "tools", "public_check.py"), "--dir", dir).CombinedOutput()
+	if err == nil {
+		t.Fatalf("a file with a recorded game hash passed:\n%s", out)
 	}
 }
