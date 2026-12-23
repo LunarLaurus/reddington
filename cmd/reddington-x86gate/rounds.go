@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"reddington/internal/adapters/x86/census"
+	"reddington/internal/adapters/x86/ctors"
 	"reddington/internal/adapters/x86/gate"
 	"reddington/internal/adapters/x86/pe"
 	"reddington/internal/adapters/x86/seedgen"
@@ -95,6 +96,10 @@ func runRounds(args []string, stdout, stderr io.Writer, runner gate.Runner) int 
 	defer func() { _ = os.Chdir(back) }()
 	prefix := commonPrefix(fns)
 	accepted := map[uint32]bool{}
+	taken := map[uint32]bool{} // the list's functions and the extra functions of kept sources: never written again
+	for _, f := range fns {
+		taken[f.Address] = true
+	}
 	keptSymbols := map[string]uint32{} // the names the accepted sources need beyond the project's map
 	var report strings.Builder
 	report.WriteString("address,size,kind,form,flags,file\n")
@@ -104,7 +109,7 @@ func runRounds(args []string, stdout, stderr io.Writer, runner gate.Runner) int 
 		files := map[string]roundEntry{}
 		roundSyms := cfg.Symbols
 		for _, e := range entries {
-			if accepted[e.row.Address] || r >= len(e.cands) {
+			if accepted[e.row.Address] || taken[e.row.Address] || r >= len(e.cands) || anyTaken(taken, e.cands[r].Extra) {
 				continue
 			}
 			merged, ok := withSymbols(roundSyms, e.cands[r].Symbols)
@@ -125,6 +130,10 @@ func runRounds(args []string, stdout, stderr io.Writer, runner gate.Runner) int 
 			}
 			fmt.Fprintf(&list, "[[function]]\nname = %q\nsource = %q\naddress = \"0x%08x\"\nsize = %d\nflags = %q\n\n",
 				name, src, e.row.Address, e.row.Size, cand.Flags)
+			for _, h := range cand.Extra {
+				fmt.Fprintf(&list, "[[function]]\nname = \"%s%08x\"\nsource = %q\naddress = \"0x%08x\"\nsize = %d\nflags = %q\n\n",
+					prefix, h.Address, src, h.Address, h.Size, cand.Flags)
+			}
 			files[name] = e
 		}
 		if len(files) == 0 {
@@ -147,11 +156,12 @@ func runRounds(args []string, stdout, stderr io.Writer, runner gate.Runner) int 
 			return usageError(stderr, "rounds: "+err.Error())
 		}
 		kept := 0
+		good := sameSources(results)
 		for _, res := range results {
-			if classify(res) != classSame || res.Verdict.Masked != 0 {
-				continue
+			e, own := files[res.Function.Name]
+			if !own || !good[res.Function.Source] {
+				continue // another function of a source (kept with it), or a source whose functions are not all the target's
 			}
-			e := files[res.Function.Name]
 			raw, err := os.ReadFile(res.Function.Source)
 			if err != nil {
 				return usageError(stderr, "rounds: "+err.Error())
@@ -163,6 +173,11 @@ func runRounds(args []string, stdout, stderr io.Writer, runner gate.Runner) int 
 			cand := e.cands[r]
 			fmt.Fprintf(&report, "0x%08x,%d,%s,%s,%s,%s\n", e.row.Address, e.row.Size, e.kind, csvField(cand.Form),
 				csvField(cand.Flags), file)
+			for _, h := range cand.Extra {
+				fmt.Fprintf(&report, "0x%08x,%d,%s,%s,%s,%s\n", h.Address, h.Size, e.kind, csvField(cand.Form+" (with it)"),
+					csvField(cand.Flags), file)
+				taken[h.Address] = true
+			}
 			for name, addr := range cand.Symbols {
 				keptSymbols[name] = addr
 			}
@@ -181,6 +196,33 @@ func runRounds(args []string, stdout, stderr io.Writer, runner gate.Runner) int 
 	}
 	_, _ = fmt.Fprintf(stdout, "accepted: %d of %d seed functions\n", len(accepted), len(entries))
 	return 0
+}
+
+// sameSources is the set of sources every function of which is SAME with nothing masked: a source that holds a start-up
+// and an exit function is kept only when both are the target's.
+func sameSources(results []gate.Result) map[string]bool {
+	good, bad := map[string]bool{}, map[string]bool{}
+	for _, res := range results {
+		if classify(res) == classSame && res.Verdict.Masked == 0 {
+			good[res.Function.Source] = true
+		} else {
+			bad[res.Function.Source] = true
+		}
+	}
+	for src := range bad {
+		delete(good, src)
+	}
+	return good
+}
+
+// anyTaken says whether one of the extra functions is held already: by the list, or by a source kept before.
+func anyTaken(taken map[uint32]bool, extra []ctors.Header) bool {
+	for _, h := range extra {
+		if taken[h.Address] {
+			return true
+		}
+	}
+	return false
 }
 
 // withSymbols returns base with add joined to it, as a new map, or false when add places a name of base at another

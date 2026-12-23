@@ -67,6 +67,42 @@ func TestAStartupFunctionIsReadWithItsClassFromTheTypeDescriptor(t *testing.T) {
 	}
 }
 
+// exitCode is Widget Workshop's 0x4103c2, the exit function right after startupCode: the destructor called on the object
+// with flags 2.
+var exitCode = []byte{0x6a, 0x02, 0x68, 0x58, 0x25, 0x4a, 0x00, 0xe8, 0xa0, 0xff, 0xff, 0xff, 0x83, 0xc4, 0x08, 0xc3}
+
+func TestTheExitFunctionRightAfterTheStartupFunctionGoesWithIt(t *testing.T) {
+	img := startupImage("CWHInstanceInit")
+	img[0x4103c2] = exitCode
+	s, why := ReadStartup(startupCode, 0x410394, img)
+	if why != "" || s.Exit != 0x4103c2 {
+		t.Fatalf("Exit = %#x, %q; want 0x4103c2", s.Exit, why)
+	}
+	cands := StartupCandidates(s, []string{"-3 -O1"})
+	c := cands[0]
+	if len(c.Extra) != 1 || c.Extra[0] != (Header{Address: 0x4103c2, Size: 16}) {
+		t.Errorf("Extra = %+v", c.Extra)
+	}
+	// The same source without the exit function comes next: a project may hold that function in a file of its own already.
+	if len(cands) != 2 || len(cands[1].Extra) != 0 || strings.Contains(cands[1].Render(0x410394, 46), "0x004103c2") {
+		t.Errorf("the form without the exit function: %d candidates, %+v", len(cands), cands[len(cands)-1])
+	}
+	src := c.Render(0x410394, 46)
+	if !strings.HasPrefix(src, "// 0x00410394 MATCH flags=-3 -O1 size=46\n// 0x004103c2 MATCH flags=-3 -O1 size=16\n\nstruct") {
+		t.Errorf("source:\n%s", src)
+	}
+	other := append([]byte(nil), exitCode...)
+	other[3] = 0x5c // another object
+	img[0x4103c2] = other
+	if s, _ := ReadStartup(startupCode, 0x410394, img); s.Exit != 0 {
+		t.Errorf("the exit function of another object went with it: %#x", s.Exit)
+	}
+	if s, _ := ReadStartup(startupCode, 0x410394, startupImage("CWHInstanceInit")); s.Exit != 0 ||
+		len(StartupCandidates(s, []string{"-3"})[0].Extra) != 0 {
+		t.Errorf("no exit function in the image: %+v", s)
+	}
+}
+
 func TestWhatIsNotAStartupFunctionIsRefused(t *testing.T) {
 	bad := func(at int, b byte) []byte {
 		c := append([]byte(nil), startupCode...)

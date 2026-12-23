@@ -21,6 +21,9 @@ type Candidate struct {
 	// Symbols are names the candidate's object uses that no address spells, with the addresses the target gives them
 	// (a class's constructor). A driver adds them to the symbol map for this candidate. Nil for most readers.
 	Symbols map[string]uint32
+	// Extra are more functions the source holds, each with its own header line (the exit function of a start-up
+	// function). A driver keeps the source only when every one of them is the target's too. Nil for most readers.
+	Extra []ctors.Header
 }
 
 // For reads code, the whole function at va in img, with the seed reader, then the wrapper reader, then the constructor
@@ -74,7 +77,7 @@ func For(code []byte, va uint32, img *pe.Image, sets []string) (kind string, can
 	if s, why := ctors.ReadStartup(code, va, img); why == "" {
 		var out []Candidate
 		for _, c := range ctors.StartupCandidates(s, sets) {
-			out = append(out, Candidate{Form: c.Form, Flags: c.Flags, Render: c.Render, Symbols: c.Symbols})
+			out = append(out, Candidate{Form: c.Form, Flags: c.Flags, Render: c.Render, Symbols: c.Symbols, Extra: c.Extra})
 		}
 		return "startup", out, true
 	}

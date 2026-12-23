@@ -24,7 +24,19 @@ type Startup struct {
 	// Class is the class name the descriptor holds, and Size its size in bytes.
 	Class string
 	Size  uint32
+	// Exit is the exit function right after the start-up function when there is one: the destructor called on the same
+	// object with flags 2. The two are one file's, so its source holds both. 0 when the bytes there are not that.
+	Exit uint32
 }
+
+// Header is one more function a candidate's source holds, with its own header line.
+type Header struct {
+	Address uint32
+	Size    int
+}
+
+// exitSize is the length of the exit function: push 2; push object; call dtor; add esp,8; ret.
+const exitSize = 16
 
 // ImageReader reads bytes of the target at a virtual address.
 type ImageReader interface {
@@ -96,7 +108,26 @@ func ReadStartup(code []byte, va uint32, img ImageReader) (Startup, string) {
 	if r.at != len(code) {
 		return Startup{}, "more after the return"
 	}
-	return readClass(s, img)
+	s, why := readClass(s, img)
+	if why == "" {
+		s.Exit = exitAfter(s, va+uint32(len(code)), img) //nolint:gosec // G115: a function's length
+	}
+	return s, why
+}
+
+// exitAfter returns at when the bytes there are the exit function of s's object, push 2; push object; call dtor;
+// add esp,8; ret, and 0 otherwise.
+func exitAfter(s Startup, at uint32, img ImageReader) uint32 {
+	b, err := img.ReadAt(at, exitSize)
+	if err != nil || b[0] != 0x6a || b[1] != 2 || b[2] != 0x68 || b[7] != 0xe8 || b[12] != 0x83 || b[13] != 0xc4 || b[14] != 8 ||
+		b[15] != 0xc3 {
+		return 0
+	}
+	callee := at + 12 + binary.LittleEndian.Uint32(b[8:])
+	if binary.LittleEndian.Uint32(b[3:]) != s.Object || callee != s.Dtor {
+		return 0
+	}
+	return at
 }
 
 // readClass fills in the class from the target: the type descriptor the table's header points to, its size, name and
@@ -146,6 +177,8 @@ type StartupCandidate struct {
 	Form, Flags string
 	// Symbols are the class's constructor, destructor and type descriptor, as Borland C++ spells them.
 	Symbols map[string]uint32
+	// Extra is the exit function, when the source holds it too.
+	Extra []Header
 }
 
 // StartupCandidates returns one candidate per switch set: the class with its constructor and destructor declared, and
@@ -156,10 +189,18 @@ func StartupCandidates(s Startup, sets []string) []StartupCandidate {
 		"@" + s.Class + "@$bdtr$qv":                     s.Dtor,
 		fmt.Sprintf("@$xt$%d%s", len(s.Class), s.Class): s.Descriptor,
 	}
-	out := make([]StartupCandidate, 0, len(sets))
+	// With an exit function after it, the source that holds both comes first, then the same source without it: a project
+	// may hold the exit function in a file of its own already, and a driver then takes the second.
+	forms := [][]Header{nil}
+	if s.Exit != 0 {
+		forms = [][]Header{{{Address: s.Exit, Size: exitSize}}, nil}
+	}
+	out := make([]StartupCandidate, 0, len(sets)*len(forms))
 	for _, flags := range sets {
-		out = append(out, StartupCandidate{Startup: s, Form: "static object of a class with a destructor", Flags: flags,
-			Symbols: syms})
+		for _, extra := range forms {
+			out = append(out, StartupCandidate{Startup: s, Form: "static object of a class with a destructor", Flags: flags,
+				Symbols: syms, Extra: extra})
+		}
 	}
 	return out
 }
@@ -168,8 +209,11 @@ func StartupCandidates(s Startup, sets []string) []StartupCandidate {
 func (c StartupCandidate) Render(address uint32, size int) string {
 	s := c.Startup
 	var b strings.Builder
-	fmt.Fprintf(&b, "// 0x%08x MATCH flags=%s size=%d\n\nstruct %s {\n    %s();\n    ~%s();\n", address, c.Flags, size,
-		s.Class, s.Class, s.Class)
+	fmt.Fprintf(&b, "// 0x%08x MATCH flags=%s size=%d\n", address, c.Flags, size)
+	for _, h := range c.Extra {
+		fmt.Fprintf(&b, "// 0x%08x MATCH flags=%s size=%d\n", h.Address, c.Flags, h.Size)
+	}
+	fmt.Fprintf(&b, "\nstruct %s {\n    %s();\n    ~%s();\n", s.Class, s.Class, s.Class)
 	if s.Size > 1 {
 		fmt.Fprintf(&b, "    char d[%d];\n", s.Size)
 	}
