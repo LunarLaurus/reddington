@@ -31,3 +31,17 @@ func ImportLib(entries ...ImportEntry) []byte {
 	}
 	return append(out, OMFRecord(0xf1, make([]byte, 8))...)
 }
+
+// Library builds an OMF library of whole object modules (as OMF16 writes them): a library header record, each module on
+// 16-byte pages, and the end record.
+func Library(modules ...[]byte) []byte {
+	const page = 16
+	out := OMFRecord(0xf0, make([]byte, page-4))
+	for _, m := range modules {
+		out = append(out, m...)
+		for len(out)%page != 0 {
+			out = append(out, 0)
+		}
+	}
+	return append(out, OMFRecord(0xf1, make([]byte, 8))...)
+}

@@ -26,48 +26,27 @@ const (
 // entries by the name an object refers to: the internal name of each IMPDEF record. Every record is framed and
 // checksummed as in an object; the library's modules sit on pages whose size the header record gives.
 func Imports(data []byte) (map[string]Import, error) {
-	if len(data) < 3 || data[0] != recLibHdr {
-		return nil, fmt.Errorf("%w: not an OMF library (no library header record)", ErrCorrupt)
-	}
-	page := int(data[1]) | int(data[2])<<8 + 3
-	if page < 16 || page&(page-1) != 0 {
-		return nil, fmt.Errorf("%w: library page size %d is not a power of two of at least 16", ErrCorrupt, page)
-	}
 	out := map[string]Import{}
-	for pos := page; ; {
-		if pos+3 > len(data) {
-			return nil, fmt.Errorf("%w: the library ends at byte %d without its end record", ErrCorrupt, pos)
+	err := eachLibraryRecord(data, func(typ byte, body []byte, _, end int) error {
+		if typ != recCOMENT {
+			return nil
 		}
-		typ := data[pos]
-		n := int(data[pos+1]) | int(data[pos+2])<<8
-		if n < 1 || pos+3+n > len(data) {
-			return nil, fmt.Errorf("%w: record type %#x at byte %d declares %d bytes but %d remain", ErrCorrupt, typ, pos, n,
-				len(data)-pos-3)
+		name, imp, ok, err := readImpdef(body)
+		if err != nil {
+			return fmt.Errorf("IMPDEF record before byte %d: %w", end, err)
 		}
-		if typ == recLibEnd {
-			return out, nil
-		}
-		body := data[pos+3 : pos+3+n]
-		if err := checksum(typ, n, body); err != nil {
-			return nil, fmt.Errorf("%w: record type %#x at byte %d: %v", ErrCorrupt, typ, pos, err)
-		}
-		pos += 3 + n
-		switch typ {
-		case recCOMENT:
-			name, imp, ok, err := readImpdef(body[:n-1])
-			if err != nil {
-				return nil, fmt.Errorf("IMPDEF record before byte %d: %w", pos, err)
+		if ok {
+			if len(out) >= maxImports {
+				return fmt.Errorf("%w: more than %d imports", ErrCorrupt, maxImports)
 			}
-			if ok {
-				if len(out) >= maxImports {
-					return nil, fmt.Errorf("%w: more than %d imports", ErrCorrupt, maxImports)
-				}
-				out[name] = imp
-			}
-		case recMODEND, recMODEND | 1:
-			pos = (pos + page - 1) / page * page
+			out[name] = imp
 		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
+	return out, nil
 }
 
 // readImpdef reads a COMENT body; ok is false for a comment that is not IMPDEF.

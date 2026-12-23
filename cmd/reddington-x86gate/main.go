@@ -43,6 +43,8 @@ func run(args []string, stdout, stderr io.Writer, runner gate.Runner) int {
 			return runMap(args[1:], stdout, stderr)
 		case "survey":
 			return runSurvey(args[1:], stdout, stderr)
+		case "libmap":
+			return runLibmap(args[1:], stdout, stderr)
 		}
 	}
 	return runSingle(args, stdout, stderr, runner)
