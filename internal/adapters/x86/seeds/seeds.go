@@ -34,6 +34,11 @@ type Facts struct {
 	Value int64
 	// Sign is "signed" or "unsigned" when the instruction that read the field says so (movsx, movzx), else "".
 	Sign string
+	// FPU is "fild" when a getter loads an integer field onto the FPU stack (it returns a floating value), "fld" when it
+	// loads a floating field, else "".
+	FPU string
+	// ArgBytes is N of a final ret N: the bytes of arguments the function pops itself.
+	ArgBytes int
 }
 
 // Read decodes code, the whole function, and returns its facts. ok is false when the function is not one of the four
@@ -52,6 +57,9 @@ func Read(code []byte) (Facts, bool) {
 			rets++
 			if at != len(code) {
 				return Facts{}, false
+			}
+			if n, isImm := inst.Args[0].(x86asm.Imm); isImm {
+				f.ArgBytes = int(n)
 			}
 			continue
 		case x86asm.CALL, x86asm.JMP, x86asm.LCALL, x86asm.LJMP:
@@ -76,20 +84,24 @@ func Read(code []byte) (Facts, bool) {
 			if inst.MemBytes == 0 {
 				f.Width = inst.DataSize / 8
 			}
-			if dst, isMem := inst.Args[0].(x86asm.Mem); isMem && dst == field {
+			dst, dstIsMem := inst.Args[0].(x86asm.Mem)
+			switch {
+			case inst.Op == x86asm.FILD || inst.Op == x86asm.FLD:
+				f.Kind, f.FPU = KindGet, strings.ToLower(inst.Op.String())
+			case inst.Op == x86asm.MOV && dstIsMem && dst == field:
 				if imm, isImm := inst.Args[1].(x86asm.Imm); isImm {
 					f.Kind, f.Value = KindStore, int64(imm)
 				} else {
 					f.Kind = KindSet
 				}
-			} else {
+			case inst.Op == x86asm.MOV && !dstIsMem:
 				f.Kind = KindGet
-				switch inst.Op {
-				case x86asm.MOVSX:
-					f.Sign = "signed"
-				case x86asm.MOVZX:
-					f.Sign = "unsigned"
-				}
+			case inst.Op == x86asm.MOVSX:
+				f.Kind, f.Sign = KindGet, "signed"
+			case inst.Op == x86asm.MOVZX:
+				f.Kind, f.Sign = KindGet, "unsigned"
+			default:
+				return Facts{}, false
 			}
 		case isConstantToEAX(inst):
 			consts++
@@ -172,7 +184,11 @@ type Candidate struct {
 	// Form names the way the function is written, for example "member int"; Flags is the switch set.
 	Form, Flags string
 	member      bool
-	typ         string
+	// typ is the field's type and ret the return type (they differ when an FPU load returns a floating value).
+	typ, ret string
+	// conv is "" or "__stdcall"; extra is how many unused int arguments make up the bytes ret N pops.
+	conv  string
+	extra int
 }
 
 // typesFor lists the C types of a field of width bytes, the reading instruction's sign first.
@@ -197,22 +213,115 @@ func typesFor(width int, sign string) []string {
 	return []string{signed, unsigned}
 }
 
+// typePair is a field type and the type the function returns.
+type typePair struct{ field, ret string }
+
+// pairsFor lists the field and return types for f: for an FPU load, the field type its width and instruction give,
+// returned as each floating type; otherwise each type of the field's width, returned as itself.
+func pairsFor(f Facts) []typePair {
+	if f.Kind == KindConst {
+		return []typePair{{"int", "int"}}
+	}
+	var fields []string
+	switch {
+	case f.FPU == "fild" && f.Width == 2:
+		fields = []string{"short"}
+	case f.FPU == "fild" && f.Width == 4:
+		fields = []string{"int", "long"}
+	case f.FPU == "fld" && f.Width == 4:
+		fields = []string{"float"}
+	case f.FPU == "fld" && f.Width == 8:
+		fields = []string{"double"}
+	case f.FPU == "fld" && f.Width == 10:
+		fields = []string{"long double"}
+	case f.FPU != "":
+		return nil
+	default:
+		var out []typePair
+		for _, t := range typesFor(f.Width, f.Sign) {
+			out = append(out, typePair{t, t})
+		}
+		return out
+	}
+	var out []typePair
+	for _, field := range fields {
+		rets := []string{"double", "float", "long double"}
+		if f.FPU == "fld" {
+			rets = []string{field}
+			if field != "double" {
+				rets = append(rets, "double")
+			}
+		}
+		for _, r := range rets {
+			out = append(out, typePair{field, r})
+		}
+	}
+	return out
+}
+
+// stackParams is how many 4-byte arguments the form declares on the stack before any extra ones: the object pointer of
+// a free function and the value of a setter.
+func stackParams(f Facts, member bool) int {
+	n := 0
+	if !member && f.Kind != KindConst {
+		n++
+	}
+	if f.Kind == KindSet {
+		n++
+	}
+	return n
+}
+
+// callForms lists the calling convention and the count of unused int arguments to try. With no ret N there is one: the
+// default convention and none. With ret N, the default and __stdcall each with enough extra arguments to make up N, for
+// the object pointer passed in a register (Visual C++) and on the stack (Borland).
+func callForms(f Facts, member bool) [][2]int {
+	if f.ArgBytes == 0 {
+		return [][2]int{{0, 0}}
+	}
+	n := f.ArgBytes / 4
+	explicit := stackParams(f, member)
+	var out [][2]int
+	for conv := 0; conv < 2; conv++ {
+		for _, e := range []int{n - explicit, n - explicit - 1} {
+			if e < 0 || (e == n-explicit-1 && !member) {
+				continue
+			}
+			out = append(out, [2]int{conv, e})
+		}
+	}
+	return out
+}
+
 // Candidates lists every form for f, each under every switch set in flagSets; the switch set is the inner order, so the
 // likeliest forms are tried under every set first.
 func Candidates(f Facts, flagSets []string) []Candidate {
-	types := []string{"int"}
-	if f.Kind != KindConst {
-		types = typesFor(f.Width, f.Sign)
-	}
 	var out []Candidate
 	for _, member := range []bool{true, false} {
-		for _, typ := range types {
-			form := "free " + typ
-			if member {
-				form = "member " + typ
-			}
-			for _, flags := range flagSets {
-				out = append(out, Candidate{Facts: f, Form: form, Flags: flags, member: member, typ: typ})
+		for _, tp := range pairsFor(f) {
+			for _, cf := range callForms(f, member) {
+				conv := ""
+				if cf[0] == 1 {
+					conv = "__stdcall"
+				}
+				form := "free "
+				if member {
+					form = "member "
+				}
+				form += tp.field
+				if tp.ret != tp.field {
+					form += " as " + tp.ret
+				}
+				if conv != "" {
+					form += " " + conv
+				}
+				if cf[1] > 0 {
+					form += fmt.Sprintf(" +%d", cf[1])
+				}
+				for _, flags := range flagSets {
+					out = append(out, Candidate{Facts: f, Form: form, Flags: flags, member: member, typ: tp.field,
+						ret: tp.ret, conv: conv, extra: cf[1]})
+				}
 			}
 		}
 	}
@@ -226,31 +335,40 @@ func (c Candidate) Render(address uint32, size int) string {
 	fmt.Fprintf(&b, "// 0x%08x MATCH flags=%s size=%d\n", address, c.Flags, size)
 	fields := c.fields()
 	field := fmt.Sprintf("f%x", c.Facts.Offset)
-	var ret, params, body string
+	var ret, body string
+	var params []string
+	if !c.member && c.Facts.Kind != KindConst {
+		params = append(params, "S* p")
+	}
 	switch c.Facts.Kind {
 	case KindGet:
-		ret, body = c.typ, "return "+c.access(field)+";"
+		ret, body = c.ret, "return "+c.access(field)+";"
 	case KindSet:
-		ret, params, body = "void", c.typ+" value", c.access(field)+" = value;"
+		ret, body = "void", c.access(field)+" = value;"
+		params = append(params, c.typ+" value")
 	case KindStore:
 		ret, body = "void", fmt.Sprintf("%s = %d;", c.access(field), c.Facts.Value)
 	case KindConst:
 		ret, body = "int", fmt.Sprintf("return %d;", c.Facts.Value)
 	}
-	if c.member {
-		fmt.Fprintf(&b, "struct S\n{\n%s    %s %s(%s);\n};\n\n%s S::%s(%s)\n{\n    %s\n}\n", fields, ret, name, params, ret,
-			name, params, body)
-		return b.String()
+	for i := 0; i < c.extra; i++ {
+		params = append(params, "int")
 	}
-	free := "S* p"
-	if params != "" {
-		free += ", " + params
+	sig := strings.Join(params, ", ")
+	head := ret
+	if c.conv != "" {
+		head += " " + c.conv
+	}
+	if c.member {
+		fmt.Fprintf(&b, "struct S\n{\n%s    %s %s(%s);\n};\n\n%s S::%s(%s)\n{\n    %s\n}\n", fields, head, name, sig, head,
+			name, sig, body)
+		return b.String()
 	}
 	if c.Facts.Kind == KindConst {
-		fmt.Fprintf(&b, "%s %s()\n{\n    %s\n}\n", ret, name, body)
+		fmt.Fprintf(&b, "%s %s(%s)\n{\n    %s\n}\n", head, name, sig, body)
 		return b.String()
 	}
-	fmt.Fprintf(&b, "struct S\n{\n%s};\n\n%s %s(%s)\n{\n    %s\n}\n", fields, ret, name, free, body)
+	fmt.Fprintf(&b, "struct S\n{\n%s};\n\n%s %s(%s)\n{\n    %s\n}\n", fields, head, name, sig, body)
 	return b.String()
 }
 

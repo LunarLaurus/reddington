@@ -42,6 +42,58 @@ func TestFactsOfASetterAndAStoreAndAConstant(t *testing.T) {
 	}
 }
 
+func TestAnFPULoadOfAFieldIsAGetterOfAFloatingValue(t *testing.T) {
+	// push ebp; mov ebp,esp; mov eax,[ebp+8]; fild dword ptr [eax+0x142]; pop ebp; ret
+	f, ok := Read([]byte{0x55, 0x8b, 0xec, 0x8b, 0x45, 0x08, 0xdb, 0x80, 0x42, 0x01, 0x00, 0x00, 0x5d, 0xc3})
+	if !ok || f.Kind != KindGet || f.Offset != 0x142 || f.Width != 4 || f.FPU != "fild" {
+		t.Fatalf("fild: %+v ok=%v", f, ok)
+	}
+	// fld qword ptr [ecx+8]; ret
+	f, ok = Read([]byte{0xdd, 0x41, 0x08, 0xc3})
+	if !ok || f.Kind != KindGet || f.Offset != 8 || f.Width != 8 || f.FPU != "fld" {
+		t.Fatalf("fld: %+v ok=%v", f, ok)
+	}
+	src := Candidates(Facts{Kind: KindGet, Offset: 8, Width: 4, FPU: "fild"}, []string{"-3"})[0].Render(0x00401000, 4)
+	for _, want := range []string{"int f8;", "double fn_00401000(", "return f8;"} {
+		if !strings.Contains(src, want) {
+			t.Errorf("fild source lacks %q:\n%s", want, src)
+		}
+	}
+	src = Candidates(Facts{Kind: KindGet, Offset: 8, Width: 8, FPU: "fld"}, []string{"-3"})[0].Render(0x00401000, 4)
+	if !strings.Contains(src, "double f8;") {
+		t.Errorf("fld source lacks the double field:\n%s", src)
+	}
+}
+
+func TestAWriteThatIsNotAMoveIsRefused(t *testing.T) {
+	for name, code := range map[string][]byte{
+		"inc dword ptr [ecx+8]":  {0xff, 0x41, 0x08, 0xc3},
+		"add [ecx+8],eax":        {0x01, 0x41, 0x08, 0xc3},
+		"fstp qword ptr [ecx+8]": {0xdd, 0x59, 0x08, 0xc3},
+	} {
+		if f, ok := Read(code); ok {
+			t.Errorf("%s: read %+v", name, f)
+		}
+	}
+}
+
+func TestRetNRecordsTheArgumentBytesAndAddsStdcallForms(t *testing.T) {
+	// push ebp; mov ebp,esp; xor eax,eax; pop ebp; ret 4
+	f, ok := Read([]byte{0x55, 0x8b, 0xec, 0x33, 0xc0, 0x5d, 0xc2, 0x04, 0x00})
+	if !ok || f.Kind != KindConst || f.ArgBytes != 4 {
+		t.Fatalf("facts = %+v ok=%v", f, ok)
+	}
+	var found bool
+	for _, c := range Candidates(f, []string{"-3"}) {
+		if src := c.Render(0x00401000, 9); strings.Contains(src, "int __stdcall fn_00401000(int)") {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("no __stdcall form with one int argument")
+	}
+}
+
 func TestFactsRefuseWhatNoTemplateCovers(t *testing.T) {
 	for name, code := range map[string][]byte{
 		"a call":          {0xe8, 0, 0, 0, 0, 0xc3},
