@@ -126,6 +126,25 @@ func TestAMemberCallOnAGlobalObjectKeepsItsThis(t *testing.T) {
 	}
 }
 
+func TestACalleeThatPopsItsArgumentsIsStdcall(t *testing.T) {
+	// push 0; push 0xa9; call 0x527b24; ret: nothing cleans up after the call, so the callee pops its arguments
+	va := uint32(0x46cac0)
+	code := cat([]byte{0x6a, 0x00, 0x68}, le(0xa9), call(va, 7, 0x527b24), []byte{0xc3})
+	c, ok := Read(code, va, data)
+	if !ok || !c.CalleePops {
+		t.Fatalf("call = %+v ok=%v", c, ok)
+	}
+	if src := Candidates(c, []string{"/O2"})[0].Render(va, len(code)); !strings.Contains(src,
+		"extern void __stdcall fn_00527b24(int, int);") {
+		t.Errorf("source:\n%s", src)
+	}
+	// With the caller's cleanup the callee is the default.
+	cdecl := cat([]byte{0x6a, 0x00, 0x68}, le(0xa9), call(va, 7, 0x527b24), []byte{0x83, 0xc4, 0x08, 0xc3})
+	if c, ok := Read(cdecl, va, data); !ok || c.CalleePops {
+		t.Errorf("a cleaned-up call: %+v ok=%v", c, ok)
+	}
+}
+
 func TestCandidatesRenderPlainCallsWithAddressNames(t *testing.T) {
 	va := uint32(0x4103c2)
 	code := cat([]byte{0x6a, 0x02, 0x68}, le(0x4a2558), call(va, 7, 0x41036e), []byte{0x83, 0xc4, 0x08, 0xc3})

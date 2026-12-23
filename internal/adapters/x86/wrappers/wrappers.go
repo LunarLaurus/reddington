@@ -47,6 +47,9 @@ type Call struct {
 	// This is the object of a member call when ecx holds it at the call (Visual C++'s thiscall): a global object
 	// (ArgAddress), a global pointer (ArgGlobal) or a parameter (ArgParam). nil for a plain call.
 	This *Arg
+	// CalleePops says arguments were pushed and nothing cleaned them up after the call: the callee pops them itself
+	// (__stdcall, as a Windows API is, or a thiscall member).
+	CalleePops bool
 }
 
 // Where says where an address lies in the program.
@@ -68,7 +71,7 @@ func Read(code []byte, va uint32, where func(uint32) Where) (Call, bool) {
 	var pushes []Arg
 	regs := map[x86asm.Reg]Arg{}
 	pushed := map[x86asm.Reg]bool{} // registers whose loaded value was pushed
-	frame, called, at := false, false, 0
+	frame, called, cleaned, at := false, false, false, 0
 	param := func(m x86asm.Mem) (Arg, bool) {
 		switch {
 		case m.Index != 0 || m.Segment != 0:
@@ -160,7 +163,7 @@ func Read(code []byte, va uint32, where func(uint32) Where) (Call, bool) {
 			}
 		case called && (inst.Op == x86asm.ADD && inst.Args[0] == x86asm.ESP ||
 			inst.Op == x86asm.POP && (inst.Args[0] == x86asm.ECX || inst.Args[0] == x86asm.EDX)):
-			// the caller's cleanup of the arguments
+			cleaned = true // the caller's cleanup of the arguments
 		case called && inst.Op == x86asm.POP && inst.Args[0] == x86asm.EBP && frame:
 		case called && inst.Op == x86asm.MOV && (inst.Args[0] == x86asm.AL || inst.Args[0] == x86asm.EAX):
 			v, isImm := inst.Args[1].(x86asm.Imm)
@@ -195,6 +198,7 @@ func Read(code []byte, va uint32, where func(uint32) Where) (Call, bool) {
 	if c.This != nil && c.This.Kind == ArgParam && c.This.Param+1 > c.Params {
 		c.Params = c.This.Param + 1
 	}
+	c.CalleePops = len(pushes) > 0 && !cleaned
 	return c, true
 }
 
@@ -295,6 +299,9 @@ func (c Candidate) Render(address uint32, size int) string {
 		}
 		b.WriteString("\n")
 	} else {
+		if c.Call.CalleePops {
+			callee += "__stdcall " // a plain callee that pops its own arguments; a thiscall member does so anyway
+		}
 		fmt.Fprintf(&b, "extern %s%s(%s);\n\n", callee, target, strings.Join(types, ", "))
 	}
 	head := c.ret
