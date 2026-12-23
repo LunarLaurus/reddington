@@ -51,6 +51,9 @@ func (c Config) resolver() symbolResolver {
 	r := symbolResolver{explicit: c.Symbols, fromNames: c.SymbolsFromNames}
 	if _, fam, err := profileFor(c.Compiler, c.ObjFormat); err == nil {
 		r.names = fam.AddressFromName
+		if abs, ok := fam.(absoluteSymbols); ok {
+			r.absolute = abs.AbsoluteSymbol
+		}
 	}
 	return r
 }

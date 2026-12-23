@@ -135,3 +135,19 @@ func TestAnExplicitSymbolWinsOverTheAddressInAName(t *testing.T) {
 		t.Fatalf("resolve = %#x, %v; a name outside the map keeps its own address", got, ok)
 	}
 }
+
+// A family's absolute symbols resolve without the symbol map and without --symbols-from-names: they are facts of the
+// run-time library, not a naming rule.
+func TestAFamilysAbsoluteSymbolResolvesWithoutTheMap(t *testing.T) {
+	r := symbolResolver{absolute: func(n string) (uint32, bool) { return 0, n == "__except_list" }}
+	if a, ok := r.resolve("__except_list"); !ok || a != 0 {
+		t.Errorf("resolve(__except_list) = %#x, %v", a, ok)
+	}
+	if _, ok := r.resolve("_printf"); ok {
+		t.Error("an unknown name resolved")
+	}
+	c := Config{Compiler: "msvc-5.0-sp3", ObjFormat: "coff"}
+	if a, ok := c.resolver().resolve("__except_list"); !ok || a != 0 {
+		t.Errorf("the MSVC profile's resolver: __except_list = %#x, %v", a, ok)
+	}
+}

@@ -15,6 +15,13 @@ type symbolResolver struct {
 	names func(string) (uint32, bool)
 	// imports resolves an __imp_ name to the target's import table slot; nil when the target has none.
 	imports func(string) (uint32, bool)
+	// absolute gives the value of a symbol the family's run-time library defines as an absolute number; nil when it has none.
+	absolute func(string) (uint32, bool)
+}
+
+// absoluteSymbols is a family whose run-time library defines symbols as absolute numbers, the same in every program.
+type absoluteSymbols interface {
+	AbsoluteSymbol(name string) (uint32, bool)
 }
 
 // importAddresses turns the target's import table (slot address to "DLL!name") into a lookup of the names an object uses
@@ -58,6 +65,11 @@ func (r symbolResolver) resolve(name string) (uint32, bool) {
 	}
 	if r.imports != nil {
 		if a, ok := r.imports(name); ok {
+			return a, true
+		}
+	}
+	if r.absolute != nil {
+		if a, ok := r.absolute(name); ok {
 			return a, true
 		}
 	}

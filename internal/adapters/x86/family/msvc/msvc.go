@@ -45,6 +45,15 @@ func (Family) Parse(raw []byte) (*object.Object, error) { return coff.Parse(raw)
 // AddressFromName reads the address a name spells. MSVC's own decoration is not learnt yet, so this is the shared rule.
 func (Family) AddressFromName(name string) (uint32, bool) { return family.AddressFromName(name) }
 
+// AbsoluteSymbol returns the value of a symbol the run-time library defines as an absolute number, the same in every
+// program: __except_list, the offset 0 of the exception list in the thread information block (fs:[__except_list]).
+func (Family) AbsoluteSymbol(name string) (uint32, bool) {
+	if name == "__except_list" {
+		return 0, true
+	}
+	return 0, false
+}
+
 // switches lists the cl.exe switches that change code generation only.
 var switches = regexp.MustCompile(`^[/-](` + strings.Join([]string{
 	`O[12dxsty]-?`, `Ob[012]`, `O[gi]-?`, `Oy-?`,
