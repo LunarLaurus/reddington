@@ -49,6 +49,9 @@ func Select(obj *object.Object, fn Function) (object.Function, error) {
 		if all, lerr := obj.Functions(); lerr == nil && len(all) == 1 {
 			return all[0], nil
 		}
+		if f, ok := onlyStartupOfSize(obj, fn); ok {
+			return f, nil
+		}
 	}
 	if errors.Is(err, object.ErrNotFound) && fn.Symbol == "" && fn.Ordinal > 0 && fn.Total > 1 {
 		// A class member in a whole-file module has no declared symbol, and the compiler's own name for it is not one the list
@@ -66,6 +69,28 @@ func Select(obj *object.Object, fn Function) (object.Function, error) {
 		return all[fn.Ordinal-1], nil
 	}
 	return f, err
+}
+
+// onlyStartupOfSize is the start-up or exit function of a file that defines no other code, a file of static objects, when
+// exactly one of them has the declared size: such a file always holds both, and the size tells them apart.
+func onlyStartupOfSize(obj *object.Object, fn Function) (object.Function, bool) {
+	if all, err := obj.Functions(); err != nil || len(all) != 0 || fn.Size <= 0 {
+		return object.Function{}, false
+	}
+	startups, err := obj.Startups()
+	if err != nil {
+		return object.Function{}, false
+	}
+	var hit []object.Function
+	for _, f := range startups {
+		if len(f.Bytes) == fn.Size {
+			hit = append(hit, f)
+		}
+	}
+	if len(hit) != 1 {
+		return object.Function{}, false
+	}
+	return hit[0], true
 }
 
 // resolveOpenSize gives an open function (a gap and no size) the size its source header declares. It refuses a source with no

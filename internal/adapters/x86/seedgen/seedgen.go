@@ -1,5 +1,6 @@
 // Package seedgen runs the x86 readers that write first candidates from a function's instructions alone: the seed reader
-// (field getters, setters, stores, constants), the wrapper reader (one call) and the constructor reader. The seeds and
+// (field getters, setters, stores, constants), the wrapper reader (one call), the constructor and destructor readers and
+// the reader of start-up functions. The seeds and
 // rounds commands and the worker's seeds generator all take their candidates from here, so they always agree.
 package seedgen
 
@@ -17,6 +18,9 @@ import (
 type Candidate struct {
 	Form, Flags string
 	Render      func(address uint32, size int) string
+	// Symbols are names the candidate's object uses that no address spells, with the addresses the target gives them
+	// (a class's constructor). A driver adds them to the symbol map for this candidate. Nil for most readers.
+	Symbols map[string]uint32
 }
 
 // For reads code, the whole function at va in img, with the seed reader, then the wrapper reader, then the constructor
@@ -26,7 +30,7 @@ func For(code []byte, va uint32, img *pe.Image, sets []string) (kind string, can
 	if facts, ok := seeds.Read(code); ok {
 		var out []Candidate
 		for _, c := range seeds.Candidates(facts, sets) {
-			out = append(out, Candidate{c.Form, c.Flags, c.Render})
+			out = append(out, Candidate{Form: c.Form, Flags: c.Flags, Render: c.Render})
 		}
 		return string(facts.Kind), out, true
 	}
@@ -42,30 +46,37 @@ func For(code []byte, va uint32, img *pe.Image, sets []string) (kind string, can
 	if call, ok := wrappers.Read(code, va, where); ok {
 		var out []Candidate
 		for _, c := range wrappers.Candidates(call, sets) {
-			out = append(out, Candidate{c.Form, c.Flags, c.Render})
+			out = append(out, Candidate{Form: c.Form, Flags: c.Flags, Render: c.Render})
 		}
 		return "call", out, true
 	}
 	if ctor, why := ctors.Read(code, va, where); why == "" {
 		var out []Candidate
 		for _, c := range ctors.Candidates(ctor, sets) {
-			out = append(out, Candidate{c.Form, c.Flags, c.Render})
+			out = append(out, Candidate{Form: c.Form, Flags: c.Flags, Render: c.Render})
 		}
 		return "ctor", out, true
 	}
 	if d, why := ctors.ReadDeleting(code, va); why == "" {
 		var out []Candidate
 		for _, c := range ctors.DeletingCandidates(d, sets) {
-			out = append(out, Candidate{c.Form, c.Flags, c.Render})
+			out = append(out, Candidate{Form: c.Form, Flags: c.Flags, Render: c.Render})
 		}
 		return "dtor", out, true
 	}
 	if d, why := ctors.ReadBorlandDeleting(code, va); why == "" {
 		var out []Candidate
 		for _, c := range ctors.BorlandDeletingCandidates(d, sets) {
-			out = append(out, Candidate{c.Form, c.Flags, c.Render})
+			out = append(out, Candidate{Form: c.Form, Flags: c.Flags, Render: c.Render})
 		}
 		return "dtor", out, true
+	}
+	if s, why := ctors.ReadStartup(code, va, img); why == "" {
+		var out []Candidate
+		for _, c := range ctors.StartupCandidates(s, sets) {
+			out = append(out, Candidate{Form: c.Form, Flags: c.Flags, Render: c.Render, Symbols: c.Symbols})
+		}
+		return "startup", out, true
 	}
 	return wrappers.Why(code, va, where), nil, false
 }

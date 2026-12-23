@@ -5,6 +5,7 @@
 package object
 
 import (
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"math"
@@ -212,8 +213,13 @@ func (o *Object) Find(name string) (Function, error) {
 			communal = append(communal, f)
 		}
 	}
+	startups, err := o.Startups()
+	if err != nil {
+		return Function{}, err
+	}
 	tiers := [][]Function{pick(funcs, func(n string) bool { return n == name }),
 		pick(communal, func(n string) bool { return n == name }),
+		pick(startups, func(n string) bool { return n == name }),
 		pick(funcs, func(n string) bool { return strings.Contains(n, name) }),
 		pick(communal, func(n string) bool { return strings.Contains(n, name) })}
 	for _, tier := range tiers {
@@ -230,6 +236,72 @@ func (o *Object) Find(name string) (Function, error) {
 		return Function{}, fmt.Errorf("%w: %q (object defines 0 code functions)", ErrNotFound, name)
 	}
 	return Function{}, fmt.Errorf("%w: %q (object defines %d code functions: %s)", ErrNotFound, name, len(funcs), names(funcs))
+}
+
+// startupSegments are the segments of Borland's start-up and exit records. Each record names a function that the run-time
+// library calls before or after the program: the constructors or destructors of a file's static objects.
+var startupSegments = []string{"_INIT_", "_EXIT_"}
+
+// Startups lists the functions the start-up and exit records point at. They have no symbol, so each is named after its
+// segment, with its number from the second on ("_INIT_", "_INIT_2"). A function runs from its record's offset to the
+// next public symbol or record in its code segment, or to the segment's end. Find takes them by exact name only: they are
+// not in Functions, so a file that defines one function and a static object still selects that function.
+func (o *Object) Startups() ([]Function, error) {
+	type start struct {
+		name string
+		seg  int
+		off  uint32
+	}
+	var starts []start
+	for _, kind := range startupSegments {
+		n := 0
+		for _, seg := range o.Segments {
+			if seg.Name != kind {
+				continue
+			}
+			for _, fx := range seg.Fixups {
+				if fx.Symbol != "" || fx.Width != 4 || fx.Relative || fx.TargetSegment < 1 || fx.TargetSegment > len(o.Segments) ||
+					int(fx.Offset)+4 > len(seg.Data) {
+					continue
+				}
+				code := o.Segments[fx.TargetSegment-1]
+				if !code.Code || code.Communal {
+					continue
+				}
+				n++
+				name := kind
+				if n > 1 {
+					name = fmt.Sprintf("%s%d", kind, n)
+				}
+				off := binary.LittleEndian.Uint32(seg.Data[fx.Offset:]) + fx.Displacement
+				starts = append(starts, start{name, fx.TargetSegment - 1, off})
+			}
+		}
+	}
+	var out []Function
+	for _, s := range starts {
+		seg := o.Segments[s.seg]
+		end := seg.Length
+		if n := seg.dataLen(); n > end {
+			end = n
+		}
+		for _, p := range o.Publics {
+			if p.Segment == s.seg && p.Offset > s.off && p.Offset < end {
+				end = p.Offset
+			}
+		}
+		for _, t := range starts {
+			if t.seg == s.seg && t.off > s.off && t.off < end {
+				end = t.off
+			}
+		}
+		f, err := seg.slice(s.name, s.seg, s.off, end)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, f)
+	}
+	return out, nil
 }
 
 func pick(in []Function, keep func(string) bool) []Function {

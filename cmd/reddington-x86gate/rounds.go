@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"reddington/internal/adapters/x86/census"
@@ -94,16 +95,23 @@ func runRounds(args []string, stdout, stderr io.Writer, runner gate.Runner) int 
 	defer func() { _ = os.Chdir(back) }()
 	prefix := commonPrefix(fns)
 	accepted := map[uint32]bool{}
+	keptSymbols := map[string]uint32{} // the names the accepted sources need beyond the project's map
 	var report strings.Builder
 	report.WriteString("address,size,kind,form,flags,file\n")
 	for r := 0; r < *maxRounds; r++ {
 		roundDir := fmt.Sprintf("round%d", r)
 		var list strings.Builder
 		files := map[string]roundEntry{}
+		roundSyms := cfg.Symbols
 		for _, e := range entries {
 			if accepted[e.row.Address] || r >= len(e.cands) {
 				continue
 			}
+			merged, ok := withSymbols(roundSyms, e.cands[r].Symbols)
+			if !ok {
+				continue // its names disagree with the map or with another candidate of the round: its next candidate, next round
+			}
+			roundSyms = merged
 			if len(files) == 0 {
 				if err := os.MkdirAll(roundDir, 0o750); err != nil {
 					return usageError(stderr, "rounds: "+err.Error())
@@ -126,7 +134,9 @@ func runRounds(args []string, stdout, stderr io.Writer, runner gate.Runner) int 
 		if err != nil {
 			return usageError(stderr, "rounds: "+err.Error())
 		}
-		results := gate.RunAll(context.Background(), cfg, round, *jobs, runner)
+		roundCfg := cfg
+		roundCfg.Symbols = roundSyms
+		results := gate.RunAll(context.Background(), roundCfg, round, *jobs, runner)
 		var lines strings.Builder // the gate's line for each function, as regress prints it, and the summary
 		for _, res := range results {
 			fmt.Fprintf(&lines, "%s 0x%08x %d %s %s\n", res.Function.Name, res.Function.Address, res.Function.Size,
@@ -153,6 +163,9 @@ func runRounds(args []string, stdout, stderr io.Writer, runner gate.Runner) int 
 			cand := e.cands[r]
 			fmt.Fprintf(&report, "0x%08x,%d,%s,%s,%s,%s\n", e.row.Address, e.row.Size, e.kind, csvField(cand.Form),
 				csvField(cand.Flags), file)
+			for name, addr := range cand.Symbols {
+				keptSymbols[name] = addr
+			}
 			accepted[e.row.Address] = true
 			kept++
 		}
@@ -161,8 +174,47 @@ func runRounds(args []string, stdout, stderr io.Writer, runner gate.Runner) int 
 	if err := os.WriteFile("accepted.csv", []byte(report.String()), 0o644); err != nil { //nolint:gosec // G306: a report
 		return usageError(stderr, "rounds: "+err.Error())
 	}
+	if len(keptSymbols) > 0 {
+		if err := os.WriteFile("accepted-symbols.toml", []byte(symbolsTOML(keptSymbols)), 0o644); err != nil { //nolint:gosec // G306: a report
+			return usageError(stderr, "rounds: "+err.Error())
+		}
+	}
 	_, _ = fmt.Fprintf(stdout, "accepted: %d of %d seed functions\n", len(accepted), len(entries))
 	return 0
+}
+
+// withSymbols returns base with add joined to it, as a new map, or false when add places a name of base at another
+// address. base is never changed.
+func withSymbols(base, add map[string]uint32) (map[string]uint32, bool) {
+	for name, addr := range add {
+		if have, ok := base[name]; ok && have != addr {
+			return nil, false
+		}
+	}
+	out := make(map[string]uint32, len(base)+len(add))
+	for name, addr := range base {
+		out[name] = addr
+	}
+	for name, addr := range add {
+		out[name] = addr
+	}
+	return out, true
+}
+
+// symbolsTOML writes names and addresses in the symbol map's form, sorted by name: the names the accepted sources need
+// that the project's map does not hold.
+func symbolsTOML(syms map[string]uint32) string {
+	names := make([]string, 0, len(syms))
+	for name := range syms {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	var b strings.Builder
+	b.WriteString("# The names the accepted sources need beyond the project's symbol map, with the addresses the target gives them.\n")
+	for _, name := range names {
+		fmt.Fprintf(&b, "\n[[symbol]]\nname = %q\naddress = \"0x%08x\"\n", name, syms[name])
+	}
+	return b.String()
 }
 
 // seedEntries reads the target and the table and returns every seed function the list does not hold, with its

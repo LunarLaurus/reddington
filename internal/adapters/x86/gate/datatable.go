@@ -244,9 +244,40 @@ func walkDataTable(obj *object.Object, segIdx int, offset, address, site uint32,
 				}
 			}
 		default:
-			st.mask(4, fmt.Sprintf("the pointer at address 0x%08x into another segment of the module", at))
+			name, placed, ok := namedPlace(obj, fx.TargetSegment-1, stored, syms)
+			if !ok {
+				st.mask(4, fmt.Sprintf("the pointer at address 0x%08x into another segment of the module", at))
+				break
+			}
+			if found != placed {
+				return fmt.Sprintf("%s: the pointer at address 0x%08x into the module's %q should hold 0x%08x, the target holds 0x%08x",
+					where, at, name, placed, found)
+			}
+			st.dataBytes += 4
 		}
 		p += 4
 	}
 	return ""
+}
+
+// namedPlace places offset off of the module's segment seg by the public symbol that starts at or before it, the nearest
+// one, when the symbol map places that symbol: a file's static object (_g_004a2558 at _BSS:0) is where its name says, and
+// a pointer to it, or into it, must hold that address plus the distance. A symbol the map cannot place gives false, and
+// the pointer stays masked.
+func namedPlace(obj *object.Object, seg int, off uint32, syms symbolResolver) (string, uint32, bool) {
+	best := -1
+	for i, p := range obj.Publics {
+		if p.Segment == seg && p.Offset <= off && (best < 0 || p.Offset > obj.Publics[best].Offset) {
+			best = i
+		}
+	}
+	if best < 0 {
+		return "", 0, false
+	}
+	p := obj.Publics[best]
+	addr, ok := syms.resolve(p.Name)
+	if !ok {
+		return "", 0, false
+	}
+	return p.Name, addr + (off - p.Offset), true
 }

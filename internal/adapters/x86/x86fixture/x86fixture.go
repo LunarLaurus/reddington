@@ -42,9 +42,17 @@ type Module struct {
 	// BSSData, when not empty, is written into _BSS by a data record, as Borland C++ writes its uninitialised statics:
 	// an LIDATA of zeros. Without it the object supplies no _BSS bytes.
 	BSSData []byte
+	// BSSNames are public symbols in _BSS, as a file's static objects are.
+	BSSNames []BSSName
 	// Refs lists the 4-byte fixups inside Data: a pointer to a named symbol or to a segment of the module itself, as in an
 	// exception table or a table of pointers.
 	Refs []DataRef
+}
+
+// BSSName is a public symbol at an offset of the module's _BSS segment.
+type BSSName struct {
+	Name   string
+	Offset int
 }
 
 // DataRef is a 4-byte absolute fixup inside the module's _DATA bytes. When Symbol is set the target is that external symbol;
@@ -182,6 +190,12 @@ func OMFModule(funcs []Func, mod *Module) []byte {
 		pd = append(pd, OMFName(f.Name)...)
 		pd = append(pd, low8(starts[i]), low8(starts[i]>>8), 0)
 		out = append(out, OMFRecord(0x90, pd)...)
+	}
+	if mod != nil {
+		for _, n := range mod.BSSNames {
+			pd := append([]byte{0, 3}, OMFName(n.Name)...)
+			out = append(out, OMFRecord(0x90, append(pd, low8(n.Offset), low8(n.Offset>>8), 0))...)
+		}
 	}
 	if mod != nil && len(mod.BSSData) > 0 {
 		out = append(out, OMFRecord(0xA0, append([]byte{3, 0, 0}, mod.BSSData...))...)

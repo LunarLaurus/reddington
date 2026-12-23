@@ -117,6 +117,34 @@ func TestAFixupInsideTheTableThatIsNotResolvedCountsAsMasked(t *testing.T) {
 	}
 }
 
+// bssTable is the exception table of a file's static object: the pointer at 44 is to offset 4 of _BSS, inside the object
+// whose public symbol "_obj" starts _BSS. The target holds held there.
+func bssTable(t *testing.T, held uint32, syms map[string]uint32) Verdict {
+	t.Helper()
+	data := tableData()
+	copy(data[44:48], le32(4))
+	mod := &x86fixture.Module{Data: data, BSS: 8, BSSNames: []x86fixture.BSSName{{Name: "_obj", Offset: 0}},
+		Refs: []x86fixture.DataRef{{Offset: 0, Symbol: "@$xt$T"}, {Offset: 44, Segment: "_BSS"}}}
+	img := tableImage()
+	copy(img[44:48], le32(held))
+	return tableCheck(t, loadTable(tableOffset), tableCode, mod, loadTable(0x402010), img, syms, 0)
+}
+
+func TestAPointerToANamedStaticOfTheModuleIsCheckedByItsName(t *testing.T) {
+	syms := map[string]uint32{"@$xt$T": 0x404000, "_obj": 0x402100}
+	if v := bssTable(t, 0x402104, syms); !v.Same || v.Masked != 0 {
+		t.Fatalf("the pointer to _obj+4 where the symbol map places _obj: %+v", v)
+	}
+	v := bssTable(t, 0x402108, syms)
+	if v.Same || !strings.Contains(v.Reason, `into the module's "_obj" should hold 0x00402104, the target holds 0x00402108`) {
+		t.Errorf("a pointer to another place: %+v", v)
+	}
+	// A static whose name the symbol map cannot place says nothing about the address: still masked.
+	if v := bssTable(t, 0x402104, tableSyms); v.Same || v.Masked != 4 {
+		t.Errorf("an unplaced static: %+v", v)
+	}
+}
+
 // A masked verdict says what it masked first, so the author knows which name the symbol map lacks.
 func TestAMaskedTableEntryIsNamedInTheReason(t *testing.T) {
 	text, img := loadTable(0x402010), tableImage()
