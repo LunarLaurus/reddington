@@ -13,6 +13,7 @@ import (
 	"reddington/internal/adapters/x86/census"
 	"reddington/internal/adapters/x86/gate"
 	"reddington/internal/adapters/x86/pe"
+	"reddington/internal/adapters/x86/seedgen"
 )
 
 // defaultMaxRounds bounds how many candidates of each function rounds tries.
@@ -22,7 +23,7 @@ const defaultMaxRounds = 32
 type roundEntry struct {
 	row   census.Row
 	kind  string
-	cands []seedCandidate
+	cands []seedgen.Candidate
 }
 
 // runRounds drives the seed readers to the end: round r writes the r-th candidate of every seed function not yet
@@ -111,11 +112,11 @@ func runRounds(args []string, stdout, stderr io.Writer, runner gate.Runner) int 
 			cand := e.cands[r]
 			name := fmt.Sprintf("%s%08x", prefix, e.row.Address)
 			src := roundDir + "/" + name + ".cpp"
-			if err := os.WriteFile(src, []byte(cand.render(e.row.Address, e.row.Size)), 0o644); err != nil { //nolint:gosec // G306: a candidate source
+			if err := os.WriteFile(src, []byte(cand.Render(e.row.Address, e.row.Size)), 0o644); err != nil { //nolint:gosec // G306: a candidate source
 				return usageError(stderr, "rounds: "+err.Error())
 			}
 			fmt.Fprintf(&list, "[[function]]\nname = %q\nsource = %q\naddress = \"0x%08x\"\nsize = %d\nflags = %q\n\n",
-				name, src, e.row.Address, e.row.Size, cand.flags)
+				name, src, e.row.Address, e.row.Size, cand.Flags)
 			files[name] = e
 		}
 		if len(files) == 0 {
@@ -150,8 +151,8 @@ func runRounds(args []string, stdout, stderr io.Writer, runner gate.Runner) int 
 				return usageError(stderr, "rounds: "+err.Error())
 			}
 			cand := e.cands[r]
-			fmt.Fprintf(&report, "0x%08x,%d,%s,%s,%s,%s\n", e.row.Address, e.row.Size, e.kind, csvField(cand.form),
-				csvField(cand.flags), file)
+			fmt.Fprintf(&report, "0x%08x,%d,%s,%s,%s,%s\n", e.row.Address, e.row.Size, e.kind, csvField(cand.Form),
+				csvField(cand.Flags), file)
 			accepted[e.row.Address] = true
 			kept++
 		}
@@ -189,7 +190,7 @@ func seedEntries(target, table string, fns []gate.Function, flagSets []string) (
 	}
 	sets := flagSets
 	if len(sets) == 0 {
-		sets = commonFlags(fns, 3)
+		sets = seedgen.CommonFlags(fns, 3)
 	}
 	var entries []roundEntry
 	for _, r := range rows {
@@ -200,7 +201,7 @@ func seedEntries(target, table string, fns []gate.Function, flagSets []string) (
 		if err != nil {
 			return nil, err
 		}
-		if kind, cands, ok := seedFor(code, r.Address, img, sets); ok {
+		if kind, cands, ok := seedgen.For(code, r.Address, img, sets); ok {
 			entries = append(entries, roundEntry{row: r, kind: kind, cands: cands})
 		}
 	}

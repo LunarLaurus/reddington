@@ -7,58 +7,14 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 
 	"reddington/internal/adapters/x86/census"
-	"reddington/internal/adapters/x86/ctors"
 	"reddington/internal/adapters/x86/gate"
 	"reddington/internal/adapters/x86/pe"
+	"reddington/internal/adapters/x86/seedgen"
 	"reddington/internal/adapters/x86/seeds"
-	"reddington/internal/adapters/x86/wrappers"
 )
-
-// seedCandidate is one candidate of either reader: the form and switch set it names, and its source.
-type seedCandidate struct {
-	form, flags string
-	render      func(address uint32, size int) string
-}
-
-// seedFor reads code with the seed reader, then the wrapper reader, and returns the kind and the candidates in order.
-// When both refuse it, the kind is the wrapper reader's reason instead.
-func seedFor(code []byte, va uint32, img *pe.Image, sets []string) (string, []seedCandidate, bool) {
-	if facts, ok := seeds.Read(code); ok {
-		var out []seedCandidate
-		for _, c := range seeds.Candidates(facts, sets) {
-			out = append(out, seedCandidate{c.Form, c.Flags, c.Render})
-		}
-		return string(facts.Kind), out, true
-	}
-	where := func(a uint32) wrappers.Where {
-		switch _, inData := img.DataExtent(a, 1); {
-		case inData:
-			return wrappers.InData
-		case img.Contains(a):
-			return wrappers.InCode
-		}
-		return wrappers.Outside
-	}
-	if call, ok := wrappers.Read(code, va, where); ok {
-		var out []seedCandidate
-		for _, c := range wrappers.Candidates(call, sets) {
-			out = append(out, seedCandidate{c.Form, c.Flags, c.Render})
-		}
-		return "call", out, true
-	}
-	if ctor, why := ctors.Read(code, va, where); why == "" {
-		var out []seedCandidate
-		for _, c := range ctors.Candidates(ctor, sets) {
-			out = append(out, seedCandidate{c.Form, c.Flags, c.Render})
-		}
-		return "ctor", out, true
-	}
-	return wrappers.Why(code, va, where), nil, false
-}
 
 // runSeeds writes, for every program function the list does not hold whose instructions are a field getter, a setter,
 // a store of a constant or a returned constant, the candidate of the given round: round r is the r-th of seeds.Candidates
@@ -109,7 +65,7 @@ func runSeeds(args []string, stdout, stderr io.Writer) int {
 	}
 	sets := []string(flagSets)
 	if len(sets) == 0 {
-		sets = commonFlags(fns, 3)
+		sets = seedgen.CommonFlags(fns, 3)
 	}
 	prefix := commonPrefix(fns)
 	if err := os.MkdirAll(*out, 0o750); err != nil {
@@ -128,7 +84,7 @@ func runSeeds(args []string, stdout, stderr io.Writer) int {
 		if err != nil {
 			return usageError(stderr, "seeds: "+err.Error())
 		}
-		kind, cands, ok := seedFor(code, r.Address, img, sets)
+		kind, cands, ok := seedgen.For(code, r.Address, img, sets)
 		if !ok {
 			if kind != "no call" {
 				fmt.Fprintf(&refused, "0x%08x,%d,%s\n", r.Address, r.Size, csvField(kind))
@@ -142,11 +98,11 @@ func runSeeds(args []string, stdout, stderr io.Writer) int {
 		}
 		c := cands[*round]
 		name := fmt.Sprintf("%s%08x.cpp", prefix, r.Address)
-		if err := os.WriteFile(filepath.Join(*out, name), []byte(c.render(r.Address, r.Size)), 0o644); err != nil { //nolint:gosec // G306: a candidate source
+		if err := os.WriteFile(filepath.Join(*out, name), []byte(c.Render(r.Address, r.Size)), 0o644); err != nil { //nolint:gosec // G306: a candidate source
 			return usageError(stderr, "seeds: "+err.Error())
 		}
 		written++
-		fmt.Fprintf(&report, "0x%08x,%d,%s,%s,%s,%s\n", r.Address, r.Size, kind, csvField(c.form), csvField(c.flags), name)
+		fmt.Fprintf(&report, "0x%08x,%d,%s,%s,%s,%s\n", r.Address, r.Size, kind, csvField(c.Form), csvField(c.Flags), name)
 	}
 	if err := os.WriteFile(filepath.Join(*out, "seeds.csv"), []byte(report.String()), 0o644); err != nil { //nolint:gosec // G306: a report
 		return usageError(stderr, "seeds: "+err.Error())
@@ -160,28 +116,6 @@ func runSeeds(args []string, stdout, stderr io.Writer) int {
 		*round, written, eligible, kinds[string(seeds.KindGet)], kinds[string(seeds.KindSet)], kinds[string(seeds.KindStore)],
 		kinds[string(seeds.KindConst)], kinds["call"], kinds["ctor"])
 	return 0
-}
-
-// commonFlags returns the n switch sets the functions use most, most used first, ties in text order.
-func commonFlags(fns []gate.Function, n int) []string {
-	count := map[string]int{}
-	for _, f := range fns {
-		count[f.Flags]++
-	}
-	sets := make([]string, 0, len(count))
-	for s := range count {
-		sets = append(sets, s)
-	}
-	sort.Slice(sets, func(i, j int) bool {
-		if count[sets[i]] != count[sets[j]] {
-			return count[sets[i]] > count[sets[j]]
-		}
-		return sets[i] < sets[j]
-	})
-	if len(sets) > n {
-		sets = sets[:n]
-	}
-	return sets
 }
 
 // commonPrefix is the part before the address in most of the list's source file names ("tl_" for "src/tl_0041c7b0.cpp"),
