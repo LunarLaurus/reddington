@@ -124,6 +124,42 @@ func TestASecondFormSetsTheFieldsInTheirOrder(t *testing.T) {
 	}
 }
 
+func TestFieldsClearedThroughAZeroedRegister(t *testing.T) {
+	// push esi; mov esi,ecx; call; xor eax,eax; mov dword [esi],table; mov [esi+4],eax; mov [esi+8],eax; mov eax,esi; ...
+	va := uint32(0x47bd60)
+	code := cat(prologue, call(va, 3, 0x401000), []byte{0x33, 0xc0, 0xc7, 0x06}, le(0x4a2000),
+		[]byte{0x89, 0x46, 0x04, 0x89, 0x46, 0x08}, epilogue)
+	c, why := Read(code, va, data)
+	if why != "" {
+		t.Fatalf("refused: %s", why)
+	}
+	zero := wrappers.Arg{Kind: wrappers.ArgConst}
+	if len(c.Stores) != 3 || c.Stores[1] != (Store{Offset: 4, Width: 4, Value: zero}) ||
+		c.Stores[2] != (Store{Offset: 8, Width: 4, Value: zero}) {
+		t.Fatalf("ctor = %+v", c)
+	}
+}
+
+func TestEcxCarriesAnArgumentAndThisIsPutBack(t *testing.T) {
+	// mov eax,[esp+4]; push esi; mov esi,ecx; mov ecx,[esp+0xc]; push eax; push ecx; mov ecx,esi; call; ... ret 8
+	va := uint32(0x41fa50)
+	code := cat([]byte{0x8b, 0x44, 0x24, 0x04}, prologue, []byte{0x8b, 0x4c, 0x24, 0x0c, 0x50, 0x51, 0x8b, 0xce},
+		call(va, 15, 0x401000), []byte{0xc7, 0x06}, le(0x4a2000), []byte{0x8b, 0xc6, 0x5e, 0xc2, 0x08, 0x00})
+	c, why := Read(code, va, data)
+	if why != "" {
+		t.Fatalf("refused: %s", why)
+	}
+	if c.Params != 2 || len(c.Args) != 2 || c.Args[0].Param != 1 || c.Args[1].Param != 0 {
+		t.Fatalf("ctor = %+v", c)
+	}
+	// Without mov ecx,esi the call is not on this.
+	lost := cat([]byte{0x8b, 0x44, 0x24, 0x04}, prologue, []byte{0x8b, 0x4c, 0x24, 0x0c, 0x50, 0x51},
+		call(va, 13, 0x401000), []byte{0xc7, 0x06}, le(0x4a2000), []byte{0x8b, 0xc6, 0x5e, 0xc2, 0x08, 0x00})
+	if c, why := Read(lost, va, data); why == "" {
+		t.Errorf("a call with ecx not this was read: %+v", c)
+	}
+}
+
 func TestWhatIsNotADerivedConstructorIsRefused(t *testing.T) {
 	va := uint32(0x404000)
 	for name, code := range map[string][]byte{

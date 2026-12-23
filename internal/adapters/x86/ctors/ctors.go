@@ -45,6 +45,7 @@ func Read(code []byte, va uint32, where func(uint32) wrappers.Where) (Ctor, stri
 	regs := map[x86asm.Reg]wrappers.Arg{}
 	var pushes []wrappers.Arg
 	saved, kept, called, returned, popped := false, false, false, false, false
+	ecxThis := true // ecx holds this: at entry, and again after mov ecx,esi
 	depth, at, maxParam := 0, 0, -1
 	constant := func(v x86asm.Imm) (wrappers.Arg, bool) {
 		switch u := uint32(int32(v)); where(u) { //nolint:gosec // G115: a 32-bit immediate
@@ -110,14 +111,26 @@ func Read(code []byte, va uint32, where func(uint32) wrappers.Where) (Ctor, stri
 			why = "more after this is returned"
 		case !saved && inst.Op == x86asm.PUSH && dst == x86asm.ESI:
 			saved, depth = true, depth+4
-		case saved && !kept && inst.Op == x86asm.MOV && dst == x86asm.ESI && inst.Args[1] == x86asm.ECX:
+		case saved && !kept && ecxThis && inst.Op == x86asm.MOV && dst == x86asm.ESI && inst.Args[1] == x86asm.ECX:
 			kept = true
+		case kept && !called && inst.Op == x86asm.MOV && dst == x86asm.ECX && inst.Args[1] == x86asm.ESI:
+			ecxThis = true // this put back for the call
+			delete(regs, x86asm.ECX)
+		case kept && inst.Op == x86asm.XOR && toReg && inst.Args[1] == dst &&
+			dst != x86asm.ESI && dst != x86asm.ESP && dst != x86asm.EBP:
+			regs[dst] = wrappers.Arg{Kind: wrappers.ArgConst} // a zeroed register
+			if dst == x86asm.ECX && !called {
+				ecxThis = false
+			}
 		case called && inst.Op == x86asm.MOV && dst == x86asm.EAX && inst.Args[1] == x86asm.ESI:
 			returned = true
 		case inst.Op == x86asm.MOV && toReg:
-			if dst == x86asm.ESI || dst == x86asm.ESP || dst == x86asm.EBP || dst == x86asm.ECX && !called {
+			if dst == x86asm.ESI || dst == x86asm.ESP || dst == x86asm.EBP {
 				why = "this changed"
 				break
+			}
+			if dst == x86asm.ECX && !called {
+				ecxThis = false // ecx carries an argument; the call needs mov ecx,esi first
 			}
 			var a wrappers.Arg
 			ok := false
@@ -183,6 +196,10 @@ func Read(code []byte, va uint32, where func(uint32) wrappers.Where) (Ctor, stri
 			rel, isRel := inst.Args[0].(x86asm.Rel)
 			if !isRel {
 				why = "an indirect call"
+				break
+			}
+			if !ecxThis {
+				why = "this changed"
 				break
 			}
 			c.Target = va + uint32(next) + uint32(int32(rel)) //nolint:gosec // G115: a 32-bit displacement
