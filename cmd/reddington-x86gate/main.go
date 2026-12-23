@@ -51,6 +51,8 @@ func run(args []string, stdout, stderr io.Writer, runner gate.Runner) int {
 			return runTwins(args[1:], stdout, stderr)
 		case "similar":
 			return runSimilar(args[1:], stdout, stderr)
+		case "seeds":
+			return runSeeds(args[1:], stdout, stderr)
 		}
 	}
 	return runSingle(args, stdout, stderr, runner)
