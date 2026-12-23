@@ -78,11 +78,11 @@ func Compile(ctx context.Context, cfg Config, run Runner) (*object.Object, error
 	if rp, ok := fam.(interface{ RelativePaths() bool }); ok && rp.RelativePaths() {
 		tmpRoot = "."
 	}
-	dir, err := os.MkdirTemp(tmpRoot, ".x86gate-")
+	dir, remove, err := makeScratch(tmpRoot)
 	if err != nil {
 		return nil, fmt.Errorf("make scratch directory: %w", err)
 	}
-	defer func() { _ = os.RemoveAll(dir) }()
+	defer remove()
 	objPath := filepath.Join(dir, "out.obj")
 	name, args, err := buildCommand(fam, cfg.Runner, cfg.CompilerDir, objPath, fn.Source, flags, cfg.IncludeDirs)
 	if err != nil {

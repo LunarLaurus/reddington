@@ -3,6 +3,7 @@ package gate
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -55,6 +56,82 @@ func TestScanTreeSizeLimit(t *testing.T) {
 	var re *RefusedError
 	if !errors.As(err, &re) || !strings.Contains(err.Error(), "oversize") || !strings.Contains(err.Error(), "big.h") {
 		t.Fatalf("a file of %d bytes: err = %v", maxScanFile+1, err)
+	}
+}
+
+func TestScanEntrySkipsWhatVanishesDuringTheWalk(t *testing.T) {
+	inTempTree(t)
+	if err := os.WriteFile("gone.h", []byte("int x;\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(".")
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("entries %v, err %v", entries, err)
+	}
+	if err := os.Remove("gone.h"); err != nil {
+		t.Fatal(err)
+	}
+	if err := scanEntry(".", "gone.h", entries[0], nil); err != nil {
+		t.Errorf("a file removed after it was listed: %v", err)
+	}
+	vanished := &fs.PathError{Op: "open", Path: ".x86gate-1", Err: fs.ErrNotExist}
+	if err := scanEntry(".", ".x86gate-1", nil, vanished); err != nil {
+		t.Errorf("a directory removed before it was read: %v", err)
+	}
+	if err := scanEntry(".", ".", nil, vanished); err == nil {
+		t.Error("a missing root was not an error: a scan of nothing has failed")
+	}
+	denied := &fs.PathError{Op: "open", Path: "sub", Err: fs.ErrPermission}
+	if err := scanEntry(".", "sub", nil, denied); err == nil {
+		t.Error("an unreadable directory was not an error")
+	}
+}
+
+// Another job of the same run makes its scratch directory in the tree (a compiler that sees only the current directory)
+// and removes it while this scan walks past: the scan must not fail on it.
+func TestScanTreeIsNotUpsetByAnotherJobsScratchDirectory(t *testing.T) {
+	inTempTree(t)
+	if err := os.WriteFile("a.c", []byte("int a;\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			dir, remove, err := makeScratch(".")
+			if err != nil {
+				continue
+			}
+			_ = os.WriteFile(filepath.Join(dir, "out.obj"), []byte{0}, 0o600)
+			remove()
+		}
+	}()
+	defer func() { close(stop); <-done }()
+	for i := 0; i < 300; i++ {
+		if err := ScanTree("."); err != nil {
+			t.Fatalf("scan %d: %v", i, err)
+		}
+	}
+}
+
+// Only the directories the gate made itself are skipped: one a patch adds under the same name is scanned.
+func TestScanTreeStillReadsADirectoryNamedLikeAScratchDirectory(t *testing.T) {
+	inTempTree(t)
+	if err := os.Mkdir(".x86gate-1", 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(".x86gate-1", "bad.h"), []byte("#pragma inline\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var re *RefusedError
+	if err := ScanTree("."); !errors.As(err, &re) || !strings.Contains(err.Error(), "bad.h") {
+		t.Fatalf("err = %v", err)
 	}
 }
 

@@ -1,12 +1,14 @@
 package gate
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 )
 
 // sourceExts are the file extensions the tree scan reads.
@@ -73,39 +75,76 @@ func badInclude(operand string) string {
 	return ""
 }
 
+// scratchDirs holds the scratch directories this process has made and not yet removed. Another job's directory in
+// the tree holds only its object and is removed while a scan may walk past it, so the scan skips exactly these: a
+// directory a patch adds is never one of them.
+var scratchDirs sync.Map
+
+// makeScratch makes a scratch directory under parent ("" for the system's), recorded in scratchDirs until remove has
+// removed it.
+func makeScratch(parent string) (dir string, remove func(), err error) {
+	dir, err = os.MkdirTemp(parent, ".x86gate-")
+	if err != nil {
+		return "", nil, err
+	}
+	key := filepath.Clean(dir)
+	scratchDirs.Store(key, struct{}{})
+	return dir, func() {
+		_ = os.RemoveAll(dir)
+		scratchDirs.Delete(key)
+	}, nil
+}
+
 // ScanTree reads every source and header under root and refuses the first one that ScanSource rejects. A symbolic link
 // with a source extension is refused too, since it could point outside the tree. Directories named .git are skipped.
 func ScanTree(root string) error {
 	return filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return fmt.Errorf("scan %s: %w", p, err)
-		}
-		if d.IsDir() {
-			if d.Name() == ".git" {
-				return filepath.SkipDir
-			}
+		return scanEntry(root, p, d, err)
+	})
+}
+
+// scanEntry scans one entry of the walk under root. An entry that is gone by the time the walk reads it is skipped:
+// another job of the same run removes its scratch directory from the tree (a compiler that sees only the current
+// directory works there), and what is not there cannot be compiled. The root itself must exist, since a scan of
+// nothing has failed.
+func scanEntry(root, p string, d fs.DirEntry, err error) error {
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) && p != root {
 			return nil
 		}
-		if !sourceExts[strings.ToLower(filepath.Ext(p))] {
-			return nil
-		}
-		if d.Type()&fs.ModeSymlink != 0 {
-			return &RefusedError{Token: "a symbolic link", Detail: p}
-		}
-		info, err := d.Info()
-		if err != nil {
-			return fmt.Errorf("scan %s: %w", p, err)
-		}
-		if info.Size() > maxScanFile {
-			return &RefusedError{Token: "an oversize file (over 4 MiB)", Detail: p}
-		}
-		raw, err := os.ReadFile(p) //nolint:gosec // G304: p comes from walking the scratch tree the gate was told to scan
-		if err != nil {
-			return fmt.Errorf("scan %s: %w", p, err)
-		}
-		if why := ScanSource(raw); why != "" {
-			return &RefusedError{Token: why, Detail: filepath.ToSlash(p)}
+		return fmt.Errorf("scan %s: %w", p, err)
+	}
+	if d.IsDir() {
+		if _, ours := scratchDirs.Load(filepath.Clean(p)); ours || d.Name() == ".git" {
+			return filepath.SkipDir
 		}
 		return nil
-	})
+	}
+	if !sourceExts[strings.ToLower(filepath.Ext(p))] {
+		return nil
+	}
+	if d.Type()&fs.ModeSymlink != 0 {
+		return &RefusedError{Token: "a symbolic link", Detail: p}
+	}
+	info, err := d.Info()
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("scan %s: %w", p, err)
+	}
+	if info.Size() > maxScanFile {
+		return &RefusedError{Token: "an oversize file (over 4 MiB)", Detail: p}
+	}
+	raw, err := os.ReadFile(p) //nolint:gosec // G304: p comes from walking the scratch tree the gate was told to scan
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("scan %s: %w", p, err)
+	}
+	if why := ScanSource(raw); why != "" {
+		return &RefusedError{Token: why, Detail: filepath.ToSlash(p)}
+	}
+	return nil
 }
