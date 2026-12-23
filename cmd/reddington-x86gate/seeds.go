@@ -14,7 +14,42 @@ import (
 	"reddington/internal/adapters/x86/gate"
 	"reddington/internal/adapters/x86/pe"
 	"reddington/internal/adapters/x86/seeds"
+	"reddington/internal/adapters/x86/wrappers"
 )
+
+// seedCandidate is one candidate of either reader: the form and switch set it names, and its source.
+type seedCandidate struct {
+	form, flags string
+	render      func(address uint32, size int) string
+}
+
+// seedFor reads code with the seed reader, then the wrapper reader, and returns the kind and the candidates in order.
+func seedFor(code []byte, va uint32, img *pe.Image, sets []string) (string, []seedCandidate, bool) {
+	if facts, ok := seeds.Read(code); ok {
+		var out []seedCandidate
+		for _, c := range seeds.Candidates(facts, sets) {
+			out = append(out, seedCandidate{c.Form, c.Flags, c.Render})
+		}
+		return string(facts.Kind), out, true
+	}
+	where := func(a uint32) wrappers.Where {
+		switch _, inData := img.DataExtent(a, 1); {
+		case inData:
+			return wrappers.InData
+		case img.Contains(a):
+			return wrappers.InCode
+		}
+		return wrappers.Outside
+	}
+	if call, ok := wrappers.Read(code, va, where); ok {
+		var out []seedCandidate
+		for _, c := range wrappers.Candidates(call, sets) {
+			out = append(out, seedCandidate{c.Form, c.Flags, c.Render})
+		}
+		return "call", out, true
+	}
+	return "", nil, false
+}
 
 // runSeeds writes, for every program function the list does not hold whose instructions are a field getter, a setter,
 // a store of a constant or a returned constant, the candidate of the given round: round r is the r-th of seeds.Candidates
@@ -73,7 +108,7 @@ func runSeeds(args []string, stdout, stderr io.Writer) int {
 	}
 	var report strings.Builder
 	report.WriteString("address,size,kind,form,flags,file\n")
-	kinds := map[seeds.Kind]int{}
+	kinds := map[string]int{}
 	eligible, written := 0, 0
 	for _, r := range rows {
 		if matched[r.Address] {
@@ -83,29 +118,29 @@ func runSeeds(args []string, stdout, stderr io.Writer) int {
 		if err != nil {
 			return usageError(stderr, "seeds: "+err.Error())
 		}
-		facts, ok := seeds.Read(code)
+		kind, cands, ok := seedFor(code, r.Address, img, sets)
 		if !ok {
 			continue
 		}
 		eligible++
-		kinds[facts.Kind]++
-		cands := seeds.Candidates(facts, sets)
+		kinds[kind]++
 		if *round >= len(cands) {
 			continue
 		}
 		c := cands[*round]
 		name := fmt.Sprintf("%s%08x.cpp", prefix, r.Address)
-		if err := os.WriteFile(filepath.Join(*out, name), []byte(c.Render(r.Address, r.Size)), 0o644); err != nil { //nolint:gosec // G306: a candidate source
+		if err := os.WriteFile(filepath.Join(*out, name), []byte(c.render(r.Address, r.Size)), 0o644); err != nil { //nolint:gosec // G306: a candidate source
 			return usageError(stderr, "seeds: "+err.Error())
 		}
 		written++
-		fmt.Fprintf(&report, "0x%08x,%d,%s,%s,%s,%s\n", r.Address, r.Size, facts.Kind, c.Form, csvField(c.Flags), name)
+		fmt.Fprintf(&report, "0x%08x,%d,%s,%s,%s,%s\n", r.Address, r.Size, kind, c.form, csvField(c.flags), name)
 	}
 	if err := os.WriteFile(filepath.Join(*out, "seeds.csv"), []byte(report.String()), 0o644); err != nil { //nolint:gosec // G306: a report
 		return usageError(stderr, "seeds: "+err.Error())
 	}
-	_, _ = fmt.Fprintf(stdout, "round %d: %d candidates of %d seed functions (get %d, set %d, store %d, const %d)\n", *round,
-		written, eligible, kinds[seeds.KindGet], kinds[seeds.KindSet], kinds[seeds.KindStore], kinds[seeds.KindConst])
+	_, _ = fmt.Fprintf(stdout, "round %d: %d candidates of %d seed functions (get %d, set %d, store %d, const %d, call %d)\n",
+		*round, written, eligible, kinds[string(seeds.KindGet)], kinds[string(seeds.KindSet)], kinds[string(seeds.KindStore)],
+		kinds[string(seeds.KindConst)], kinds["call"])
 	return 0
 }
 
