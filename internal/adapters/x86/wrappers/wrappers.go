@@ -44,6 +44,9 @@ type Call struct {
 	ReturnWidth  int
 	// ArgBytes is N of a final ret N.
 	ArgBytes int
+	// This is the object of a member call when ecx holds it at the call (Visual C++'s thiscall): a global object
+	// (ArgAddress), a global pointer (ArgGlobal) or a parameter (ArgParam). nil for a plain call.
+	This *Arg
 }
 
 // Where says where an address lies in the program.
@@ -145,9 +148,14 @@ func Read(code []byte, va uint32, where func(uint32) Where) (Call, bool) {
 			}
 			c.Target = va + uint32(next) + uint32(int32(rel)) //nolint:gosec // G115: a 32-bit displacement
 			called = true
-			for r := range regs {
-				if !pushed[r] {
-					return Call{}, false // a register the call reads, such as this in ecx: not a plain call
+			for r, a := range regs {
+				switch {
+				case pushed[r]:
+				case r == x86asm.ECX && a.Kind != ArgConst:
+					this := a // the object of a member call
+					c.This = &this
+				default:
+					return Call{}, false // a value the call reads from a register: not a call this reader can write
 				}
 			}
 		case called && (inst.Op == x86asm.ADD && inst.Args[0] == x86asm.ESP ||
@@ -183,6 +191,9 @@ func Read(code []byte, va uint32, where func(uint32) Where) (Call, bool) {
 		if a.Kind == ArgParam && a.Param+1 > c.Params {
 			c.Params = a.Param + 1
 		}
+	}
+	if c.This != nil && c.This.Kind == ArgParam && c.This.Param+1 > c.Params {
+		c.Params = c.This.Param + 1
 	}
 	return c, true
 }
@@ -263,10 +274,28 @@ func (c Candidate) Render(address uint32, size int) string {
 		callee = "int"
 	}
 	target := fmt.Sprintf("fn_%08x", c.Call.Target)
-	fmt.Fprintf(&b, "extern %s %s(%s);\n\n", callee, target, strings.Join(types, ", "))
 	params := make([]string, c.Call.Params)
 	for i := range params {
 		params[i] = fmt.Sprintf("int p%d", i)
+	}
+	callee += " "
+	if this := c.Call.This; this != nil {
+		// A member call: the method is named by its address too, so the gate checks the target.
+		fmt.Fprintf(&b, "struct S\n{\n    %s%s(%s);\n};\n", callee, target, strings.Join(types, ", "))
+		switch this.Kind {
+		case ArgAddress:
+			fmt.Fprintf(&b, "extern S g_%08x;\n", this.Address)
+			target = fmt.Sprintf("g_%08x.%s", this.Address, target)
+		case ArgGlobal:
+			fmt.Fprintf(&b, "extern S* g_%08x;\n", this.Address)
+			target = fmt.Sprintf("g_%08x->%s", this.Address, target)
+		case ArgParam:
+			params[this.Param] = fmt.Sprintf("S* p%d", this.Param)
+			target = fmt.Sprintf("p%d->%s", this.Param, target)
+		}
+		b.WriteString("\n")
+	} else {
+		fmt.Fprintf(&b, "extern %s%s(%s);\n\n", callee, target, strings.Join(types, ", "))
 	}
 	head := c.ret
 	if c.conv != "" {

@@ -82,12 +82,47 @@ func TestWhatIsNotAPlainWrapperIsRefused(t *testing.T) {
 		"no call":                                {0x33, 0xc0, 0xc3},
 		"the caller's frame (an unwind funclet)": cat([]byte{0x8b, 0x45, 0xf0, 0x50}, call(va, 4, 0x401000), []byte{0xc3}),
 		"a code address pushed":                  cat([]byte{0x68}, le(0x401000), call(va, 5, 0x401000), []byte{0x59, 0xc3}),
-		// push 0x40; push 0x50; mov ecx,0x4a0bb8; call: a member call on a global object, whose this is never pushed
-		"this in ecx": cat([]byte{0x6a, 0x40, 0x6a, 0x50, 0xb9}, le(0x4a0bb8), call(va, 9, 0x401000), []byte{0xc3}),
 	} {
 		if c, ok := Read(code, va, data); ok {
 			t.Errorf("%s: read %+v", name, c)
 		}
+	}
+}
+
+func TestAMemberCallOnAGlobalObjectKeepsItsThis(t *testing.T) {
+	// push 0x40; push 0x50; mov ecx,0x4a0bb8; call 0x4152ca; ret
+	va := uint32(0x41d788)
+	code := cat([]byte{0x6a, 0x40, 0x6a, 0x50, 0xb9}, le(0x4a0bb8), call(va, 9, 0x4152ca), []byte{0xc3})
+	c, ok := Read(code, va, data)
+	if !ok || c.This == nil || c.This.Kind != ArgAddress || c.This.Address != 0x4a0bb8 || len(c.Args) != 2 {
+		t.Fatalf("call = %+v ok=%v", c, ok)
+	}
+	src := Candidates(c, []string{"/O2"})[0].Render(va, len(code))
+	for _, want := range []string{"struct S", "void fn_004152ca(int, int);", "extern S g_004a0bb8;",
+		"g_004a0bb8.fn_004152ca(80, 64);"} {
+		if !strings.Contains(src, want) {
+			t.Errorf("source lacks %q:\n%s", want, src)
+		}
+	}
+	// Through a global pointer and through a parameter.
+	ptr := cat([]byte{0x8b, 0x0d}, le(0x4a0bb8), call(va, 6, 0x4152ca), []byte{0xc3})
+	if c, ok := Read(ptr, va, data); !ok || c.This == nil || c.This.Kind != ArgGlobal {
+		t.Errorf("this from a global pointer: %+v ok=%v", c, ok)
+	} else if src := Candidates(c, []string{"/O2"})[0].Render(va, len(ptr)); !strings.Contains(src, "extern S* g_004a0bb8;") ||
+		!strings.Contains(src, "g_004a0bb8->fn_004152ca();") {
+		t.Errorf("source:\n%s", src)
+	}
+	param := cat([]byte{0x8b, 0x4c, 0x24, 0x04}, call(va, 4, 0x4152ca), []byte{0xc3})
+	if c, ok := Read(param, va, data); !ok || c.This == nil || c.This.Kind != ArgParam || c.Params != 1 {
+		t.Errorf("this from a parameter: %+v ok=%v", c, ok)
+	} else if src := Candidates(c, []string{"/O2"})[0].Render(va, len(param)); !strings.Contains(src, "(S* p0)") ||
+		!strings.Contains(src, "p0->fn_004152ca();") {
+		t.Errorf("source:\n%s", src)
+	}
+	// A register other than ecx loaded and not pushed is still refused.
+	edx := cat([]byte{0xba}, le(0x4a0bb8), call(va, 5, 0x4152ca), []byte{0xc3})
+	if c, ok := Read(edx, va, data); ok {
+		t.Errorf("a value left in edx was read: %+v", c)
 	}
 }
 
