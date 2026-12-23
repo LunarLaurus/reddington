@@ -60,6 +60,13 @@ func For(code []byte, va uint32, img *pe.Image, sets []string) (kind string, can
 		}
 		return "dtor", out, true
 	}
+	if d, why := ctors.ReadBorlandDeleting(code, va); why == "" {
+		var out []Candidate
+		for _, c := range ctors.BorlandDeletingCandidates(d, sets) {
+			out = append(out, Candidate{c.Form, c.Flags, c.Render})
+		}
+		return "dtor", out, true
+	}
 	return wrappers.Why(code, va, where), nil, false
 }
 
