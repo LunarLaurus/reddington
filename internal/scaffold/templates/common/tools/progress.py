@@ -18,6 +18,12 @@ Beside it, with `tables/functions.csv` (written by reddington-x86gate map), stan
 their functions: the program's own code, MFC, run-time library, imports. Here files with several functions count too, and
 tables/check_fail.csv (written by tools/check.py --all --write-fails) says how many of the MATCH lines check.py does not pass.
 
+With `.reddington/modules.toml` (written by reddington-x86gate survey, kinds confirmed by a person), the report also
+holds `programs`: each program of the game (exe, its DLLs, a launcher, others' DLLs) with its matched functions and
+bytes from the header lines its `sources` names, its parts from its `tables`, a row per code segment of a 16-bit
+program, the game's total and the total with the optional programs. A figure nobody has measured is null. The main
+line and the parts above then count only the sources of the program whose `tables` they read.
+
 Exit code 0 when every file is sound and, with --status, the numbers in STATUS.md agree; 1 otherwise; 2 when --check
 found no function to check.
 """
@@ -475,6 +481,96 @@ def documents(root: Path) -> List[List[str]]:
     return out
 
 
+# The programs of the game: .reddington/modules.toml, written by `reddington-x86gate survey` and confirmed by a person.
+MODULES = ROOT / ".reddington" / "modules.toml"
+COUNTED = ("game", "third-party", "launcher")  # kinds that get progress; a system file is listed, never counted
+OPTIONAL = ("third-party", "launcher")  # counted on their own and in the second total, never in the game's
+_ANY_HEADER = re.compile(
+    r"^//\s*(0x[0-9a-fA-F]{8}|[0-9]{1,4}:[0-9a-fA-F]{1,4})\s+(MATCH|OPEN)\b(?:\s+flags=(.*?))?(?:\s+size=(\d+))?\s*$"
+)
+
+
+def load_modules(path: Path = MODULES) -> Optional[dict]:
+    """The module file, or None when the project has none."""
+    if not path.is_file():
+        return None
+    import tomllib  # Python 3.11 and later; only a project with a module file needs it
+    return tomllib.loads(path.read_text(encoding="utf-8"))
+
+
+def table_module(modules: Optional[dict], tables: Path, root: Path = ROOT) -> Optional[dict]:
+    """The module whose tables are `tables`: the one the main line and the parts above count."""
+    for m in (modules or {}).get("module", []):
+        if m.get("tables") and (root / m["tables"]).resolve() == tables.resolve():
+            return m
+    return None
+
+
+def module_headers(root: Path, pattern: str) -> List[Tuple[str, str, Optional[int]]]:
+    """(address, state, size) of every header line in the files `pattern` names below root; an address is `0x...` or,
+    in a 16-bit program, `segment:offset`."""
+    out = []
+    for path in sorted(root.glob(pattern)):
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            match = _ANY_HEADER.match(line.strip())
+            if match:
+                out.append((match.group(1), match.group(2), int(match.group(4)) if match.group(4) else None))
+    return out
+
+
+def program_row(root: Path, m: dict) -> dict:
+    """One program's line of the report: what the module file says of it and, when it is counted, its progress. A figure
+    nobody has measured is None, never 0."""
+    row = {k: m.get(k) for k in ("file", "kind", "confirmed", "format", "maker", "product", "description", "version",
+                                 "linker", "date", "compiler")}
+    row.update(code_bytes=m.get("code_bytes", 0), notices=m.get("notices", []), counted=m.get("kind") in COUNTED,
+               matched=None, matched_bytes=None, open=None, own_bytes=None, library_bytes=None, thunk_bytes=None,
+               segments=None)
+    if not row["counted"]:
+        return row
+    headers = module_headers(root, m["sources"]) if m.get("sources") else []
+    done = [h for h in headers if h[1] == "MATCH"]
+    row.update(matched=len(done), matched_bytes=sum(h[2] or 0 for h in done), open=len(headers) - len(done))
+    if m.get("tables"):
+        code = load_tables(root / m["tables"])
+        if code:
+            size = lambda *parts: sum(f.size for f in code.functions if f.part in parts)  # noqa: E731
+            row.update(own_bytes=size("program"), library_bytes=size("runtime", "mfc"), thunk_bytes=size("imports"))
+    if m.get("segments"):
+        segs = []
+        for s in m["segments"]:
+            mine = [h for h in done if h[0].split(":")[0] == str(s["number"])]
+            segs.append({"number": s["number"], "name": s.get("name", ""), "bytes": s["bytes"], "matched": len(mine),
+                         "matched_bytes": sum(h[2] or 0 for h in mine)})
+        row["segments"] = segs
+    return row
+
+
+def program_total(rows: List[dict], kinds: Tuple[str, ...]) -> dict:
+    """The total over the programs of these kinds. Complete when each has its own code separated; until then the
+    figure is an upper bound that counts the others whole, and `missing` names them."""
+    members = [r for r in rows if r["kind"] in kinds]
+    missing = [r["file"] for r in members if r["own_bytes"] is None]
+    at_most = sum(r["own_bytes"] if r["own_bytes"] is not None else r["code_bytes"] for r in members)
+    matched_bytes = sum(r["matched_bytes"] or 0 for r in members)
+    return {"programs": [r["file"] for r in members], "matched": sum(r["matched"] or 0 for r in members),
+            "matched_bytes": matched_bytes, "own_bytes": None if missing else at_most, "at_most_bytes": at_most,
+            "complete": not missing, "missing": missing,
+            "matched_pct_bytes": 100.0 * matched_bytes / at_most if at_most else 0.0}
+
+
+def programs_report(modules: Optional[dict], root: Path = ROOT, tables_program: str = "") -> Optional[dict]:
+    """Every program of the game with its progress, the game's total and the total with the optional programs.
+    `tables_program` is the program the report's main line and parts count. The rebuildable figure (the game's code and
+    the libraries linked into it) is not computed yet, so it is None."""
+    if not modules:
+        return None
+    rows = [program_row(root, m) for m in modules.get("module", [])]
+    return {"target": modules.get("target", ""), "tables_program": tables_program, "rows": rows,
+            "game": program_total(rows, ("game",)), "with_optional": program_total(rows, ("game",) + OPTIONAL),
+            "rebuildable": None}
+
+
 HISTORY_POINTS = 200
 
 
@@ -568,6 +664,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     ghidra = load_ghidra(args.ghidra or ROOT / "ghidra_functions.txt")
     library_start = int(args.library_start, 16)
     code = load_tables(args.tables, library_start)
+    modules = load_modules()
+    counted = table_module(modules, args.tables)
+    if counted and counted.get("sources"):  # the tables are one program's: count only its sources against them
+        mine = {p.resolve() for p in ROOT.glob(counted["sources"])}
+        everything = [e for e in everything if e.path.resolve() in mine]
     entries, summary = main_line(everything, ghidra, library_start, code)
     problems, own, notes, rows = list(summary.problems), None, [], []
     if code:
@@ -587,6 +688,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         sizes = {e.header.va: e.header.size for e in entries if e.header and e.header.size}
         data["history"] = history(args.src.resolve().parent, sizes)
         data["documents"] = documents(ROOT)
+        data["programs"] = programs_report(modules, tables_program=counted["file"] if counted else "")
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(dump(data), encoding="utf-8", newline="\n")
 

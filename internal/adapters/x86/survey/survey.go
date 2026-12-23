@@ -52,6 +52,14 @@ type Module struct {
 	Uses []string
 	// Notices are the libraries whose notice text the file holds, a sign that their code is built into it. Sorted.
 	Notices []string
+	// Segments are the code segments of an NE program, by number; nil for a PE.
+	Segments []Segment
+}
+
+// Segment is one code segment of an NE program.
+type Segment struct {
+	Number int `toml:"number"`
+	Bytes  int `toml:"bytes"`
 }
 
 // notices maps a text found in a file to the library it shows.
@@ -141,6 +149,7 @@ func facts(name string, data []byte) (m Module, ok bool) {
 		for _, s := range img.Segments {
 			if s.Code {
 				m.CodeBytes += len(s.Data)
+				m.Segments = append(m.Segments, Segment{Number: s.Number, Bytes: len(s.Data)})
 			}
 		}
 	} else {

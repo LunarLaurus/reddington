@@ -25,20 +25,21 @@ type File struct {
 
 // Entry is one module: the survey's facts and proposal, and what a person decided.
 type Entry struct {
-	File        string   `toml:"file"`
-	Format      string   `toml:"format"`
-	Kind        string   `toml:"kind"`
-	Confirmed   bool     `toml:"confirmed"`
-	Why         string   `toml:"why"`
-	Maker       string   `toml:"maker"`
-	Product     string   `toml:"product"`
-	Description string   `toml:"description"`
-	Version     string   `toml:"version"`
-	Linker      string   `toml:"linker"`
-	Date        string   `toml:"date"`
-	CodeBytes   int      `toml:"code_bytes"`
-	Uses        []string `toml:"uses"`
-	Notices     []string `toml:"notices"`
+	File        string    `toml:"file"`
+	Format      string    `toml:"format"`
+	Kind        string    `toml:"kind"`
+	Confirmed   bool      `toml:"confirmed"`
+	Why         string    `toml:"why"`
+	Maker       string    `toml:"maker"`
+	Product     string    `toml:"product"`
+	Description string    `toml:"description"`
+	Version     string    `toml:"version"`
+	Linker      string    `toml:"linker"`
+	Date        string    `toml:"date"`
+	CodeBytes   int       `toml:"code_bytes"`
+	Uses        []string  `toml:"uses"`
+	Notices     []string  `toml:"notices"`
+	Segments    []Segment `toml:"segments,omitempty"`
 	// Compiler, Tables and Sources say how the module is matched: the gate's compiler profile, the folder with its
 	// functions.csv, and the glob of its source files. A person writes them; empty for a module not being matched.
 	Compiler string `toml:"compiler,omitempty"`
@@ -59,7 +60,7 @@ func Merge(old *File, target string, mods []Module) File {
 	for _, m := range mods {
 		e := Entry{File: m.File, Format: m.Format, Kind: m.Kind, Why: m.Why, Maker: m.Maker, Product: m.Product,
 			Description: m.Description, Version: m.Version, Linker: m.Linker, Date: m.Date, CodeBytes: m.CodeBytes,
-			Uses: nonNil(m.Uses), Notices: nonNil(m.Notices)}
+			Uses: nonNil(m.Uses), Notices: nonNil(m.Notices), Segments: m.Segments}
 		if p, ok := earlier[m.File]; ok {
 			if p.Confirmed {
 				e.Confirmed = true

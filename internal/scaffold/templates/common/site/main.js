@@ -22,13 +22,84 @@
     return box;
   }
 
+  // The figures at the top, as [value, label] pairs. With the game's programs (.reddington/modules.toml) the game's own
+  // code leads, and the other makers' programs follow apart; without them, the one program's code.
+  function headline(data) {
+    var p = data.programs;
+    if (!p) {
+      var o = data.overall;
+      return [[percent(o.matched_pct_bytes), 'of the program\'s code matched, by bytes'],
+        [number(o.matched) + ' of ' + number(o.program_functions),
+          'functions matched (' + percent(o.matched_pct_functions) + ')'],
+        [number(o.matched_bytes) + ' of ' + number(o.program_bytes), 'bytes matched']];
+    }
+    var g = p.game;
+    var bound = g.complete ? '' : 'at most ';
+    var out = [[percent(g.matched_pct_bytes), 'of the game\'s own code matched, by bytes' + (g.complete ? '' :
+        ', an upper bound: ' + g.missing.join(', ') + (g.missing.length === 1 ? ' still counts whole, its libraries' :
+        ' still count whole, their libraries') + ' not yet separated')],
+      [number(g.matched), 'functions matched in ' + plural(g.programs.length, 'program') + ' of the game'],
+      [number(g.matched_bytes) + ' of ' + bound + number(g.at_most_bytes), 'bytes of the game\'s own code matched']];
+    var others = p.with_optional.programs.filter(function (f) { return g.programs.indexOf(f) < 0; });
+    if (others.length) {
+      out.push([percent(p.with_optional.matched_pct_bytes), 'with the other makers\' programs (' + others.join(', ') +
+        '), which are counted apart from the game']);
+    }
+    return out;
+  }
+
+  var KINDS = {'game': 'the game\'s', 'third-party': 'another maker\'s', 'launcher': 'another maker\'s launcher',
+    'system': 'part of Windows', 'unknown': 'not known'};
+
+  // One table row per program, as text cells: program, kind, maker, code, matched, own code, built in.
+  function programRows(data) {
+    return data.programs.rows.map(function (r) {
+      var kind = (KINDS[r.kind] || r.kind) + (r.confirmed ? '' : ' (proposed)');
+      var open = r.open ? ', ' + number(r.open) + ' open' : '';
+      var matched = !r.counted ? 'not counted' :
+        plural(r.matched, 'function') + ', ' + number(r.matched_bytes) + ' bytes' + open;
+      var own = !r.counted ? '' : r.own_bytes === null ? 'not separated yet' :
+        number(r.own_bytes) + ' bytes (' + percent(r.own_bytes ? 100 * r.matched_bytes / r.own_bytes : 0) + ' matched)';
+      var inside = r.library_bytes ? number(r.library_bytes) + ' bytes of libraries' : '';
+      if (r.notices && r.notices.length) { inside += (inside ? '; ' : '') + 'notices of ' + r.notices.join(', '); }
+      return [r.file, kind, r.maker || 'not stated', number(r.code_bytes), matched, own, inside];
+    });
+  }
+
+  // The code segments of a 16-bit program, as text cells: segment, bytes, matched.
+  function segmentRows(row) {
+    return (row.segments || []).map(function (s) {
+      return ['segment ' + s.number + (s.name ? ' (' + s.name + ')' : ''), number(s.bytes),
+        plural(s.matched, 'function') + ', ' + number(s.matched_bytes) + ' bytes (' +
+        percent(s.bytes ? 100 * s.matched_bytes / s.bytes : 0) + ')'];
+    });
+  }
+
   function renderSummary(data) {
-    var o = data.overall;
     var target = document.getElementById('summary');
-    target.appendChild(tile(percent(o.matched_pct_bytes), 'of the program\'s code matched, by bytes'));
-    target.appendChild(tile(number(o.matched) + ' of ' + number(o.program_functions),
-      'functions matched (' + percent(o.matched_pct_functions) + ')'));
-    target.appendChild(tile(number(o.matched_bytes) + ' of ' + number(o.program_bytes), 'bytes matched'));
+    headline(data).forEach(function (t) { target.appendChild(tile(t[0], t[1])); });
+  }
+
+  function cells(row, values) {
+    values.forEach(function (v, i) { row.appendChild(el('td', v, i === 3 ? 'num' : null)); });
+    return row;
+  }
+
+  function renderPrograms(data) {
+    if (!data.programs) { return; }
+    var body = document.querySelector('#programs tbody');
+    var rows = data.programs.rows;
+    programRows(data).forEach(function (values, i) {
+      body.appendChild(cells(el('tr'), values));
+      segmentRows(rows[i]).forEach(function (seg) {
+        body.appendChild(cells(el('tr', null, 'segment'), ['', seg[0], '', seg[1], seg[2], '', '']));
+      });
+    });
+    var p = data.programs;
+    document.getElementById('programs-note').textContent = 'The game is ' + p.target + ' and the programs it uses. ' +
+      'Another maker\'s program is counted on its own and never in the game\'s total. A kind marked proposed comes ' +
+      'from fixed rules over what each file says about itself; the others a person confirmed.';
+    reveal('programs-section');
   }
 
   function bar(share, className) {
@@ -71,11 +142,19 @@
     var own = part.program;
     var passed = own.passed === null ? '' : ' Of these, ' + number(own.passed) + ' functions and ' + number(own.passed_bytes) +
       ' bytes also pass tools/check.py; the others use a class name that is not the one in the program.';
-    document.getElementById('counting').textContent = 'The figures at the top count all code before the run-time library, ' +
-      number(data.overall.program_bytes) + ' bytes. That takes in Microsoft\'s MFC (' + number(part.mfc.bytes) + ' bytes, linked ' +
-      'into the program) and the data between functions. The program\'s own code alone is ' + number(own.bytes) + ' bytes: ' +
+    var linked = data.parts.filter(function (p) { return p.key !== 'program' && p.key !== 'imports' && p.bytes > 0; })
+      .map(function (p) { return p.label + ' (' + number(p.bytes) + ' bytes)'; });
+    var name = data.programs && data.programs.tables_program ? data.programs.tables_program : 'the program';
+    if (data.programs && data.programs.tables_program) {
+      document.querySelector('#parts-section h2').textContent = 'What ' + name + ' consists of';
+    }
+    document.getElementById('counting').textContent = 'The main line counts the code of ' + name + ' from its first ' +
+      'function to the end of its code, ' + number(data.overall.program_bytes) + ' bytes, with the libraries named ' +
+      'below left out wherever the linker put them' + (linked.length ? ': ' + linked.join(', ') : '') + '. It still ' +
+      'holds the data between functions. Its own code alone is ' + number(own.bytes) + ' bytes: ' +
       number(own.matched) + ' functions and ' + number(own.matched_bytes) + ' bytes of it are matched, ' +
-      percent(100 * own.matched_bytes / own.bytes) + ', the files with several functions included.' + passed;
+      percent(own.bytes ? 100 * own.matched_bytes / own.bytes : 0) + ', the files with several functions included.' +
+      passed;
     reveal('parts-section');
   }
 
@@ -316,6 +395,9 @@
     node.hidden = false;
   }
 
+  var api = {headline: headline, programRows: programRows, segmentRows: segmentRows};
+  if (typeof module !== 'undefined' && module.exports) { module.exports = api; return; } // a test, not a browser
+
   fetch('progress.json')
     .then(function (response) {
       if (!response.ok) { throw new Error('progress.json returned ' + response.status); }
@@ -323,6 +405,7 @@
     })
     .then(function (data) {
       renderSummary(data);
+      renderPrograms(data);
       renderParts(data);
       renderHelp(data);
       renderBands(data);
