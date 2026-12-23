@@ -41,7 +41,7 @@ func TestSeedsWritesTheFirstCandidateForEachSeedShape(t *testing.T) {
 		t.Fatalf("exit %d: %s", c, stderr.String())
 	}
 	if !strings.Contains(stdout.String(),
-		"round 0: 3 candidates of 3 seed functions (get 1, set 0, store 0, const 0, call 1, ctor 1)") {
+		"round 0: 3 candidates of 3 seed functions (get 1, set 0, store 0, const 0, call 1, ctor 1, dtor 0)") {
 		t.Errorf("summary: %q", stdout.String())
 	}
 	got, err := os.ReadFile(filepath.Join(dir, "out", "tl_00401010.cpp"))

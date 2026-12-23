@@ -53,6 +53,13 @@ func For(code []byte, va uint32, img *pe.Image, sets []string) (kind string, can
 		}
 		return "ctor", out, true
 	}
+	if d, why := ctors.ReadDeleting(code, va); why == "" {
+		var out []Candidate
+		for _, c := range ctors.DeletingCandidates(d, sets) {
+			out = append(out, Candidate{c.Form, c.Flags, c.Render})
+		}
+		return "dtor", out, true
+	}
 	return wrappers.Why(code, va, where), nil, false
 }
 

@@ -112,9 +112,9 @@ func runSeeds(args []string, stdout, stderr io.Writer) int {
 		return usageError(stderr, "seeds: "+err.Error())
 	}
 	_, _ = fmt.Fprintf(stdout,
-		"round %d: %d candidates of %d seed functions (get %d, set %d, store %d, const %d, call %d, ctor %d)\n",
+		"round %d: %d candidates of %d seed functions (get %d, set %d, store %d, const %d, call %d, ctor %d, dtor %d)\n",
 		*round, written, eligible, kinds[string(seeds.KindGet)], kinds[string(seeds.KindSet)], kinds[string(seeds.KindStore)],
-		kinds[string(seeds.KindConst)], kinds["call"], kinds["ctor"])
+		kinds[string(seeds.KindConst)], kinds["call"], kinds["ctor"], kinds["dtor"])
 	return 0
 }
 
