@@ -11,6 +11,7 @@ import (
 
 	"reddington/internal/adapters/x86/family"
 	"reddington/internal/scaffold"
+	"reddington/internal/settings"
 )
 
 // runScaffold writes a new decompilation repository for a target: the files every project has, then the files of the
@@ -18,23 +19,24 @@ import (
 func runScaffold(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("reddington-x86gate scaffold", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	out := fs.String("out", "", "folder to write the repository into; must not exist or be empty")
-	target := fs.String("target", "", "the target executable (read only, never copied)")
-	compiler := fs.String("compiler", "", "compiler profile: "+strings.Join(family.IDs(), ", "))
-	ghidra := fs.String("ghidra", "", "function start list from scripts/ghidra/export-functions.sh (<out>.txt)")
+	set := settings.New(fs, settings.ProcessEnv)
+	out := set.String(settings.X86Out)
+	target := set.String(settings.Target)
+	compiler := set.String(settings.X86Compiler)
+	ghidra := set.String(settings.X86Ghidra)
 	o := scaffold.Options{}
-	fs.StringVar(&o.ID, "id", "", "repository name, for example simant-decomp")
-	fs.StringVar(&o.Title, "title", "", "the game's name")
-	fs.StringVar(&o.Publisher, "publisher", "", "the game's publisher")
-	fs.StringVar(&o.Build, "build", "Win95 build", "which build of the program")
-	fs.StringVar(&o.Rights, "rights", "", "who holds the rights, for the disclaimer (default: the publisher)")
-	fs.StringVar(&o.Owner, "owner", "", "the account that hosts the repository, for links")
-	fs.StringVar(&o.Prefix, "prefix", "", "source file prefix: src/<prefix>_<address>.cpp")
-	fs.StringVar(&o.Flags, "flags", "", "compiler switches (default: the family's starting switches)")
-	exeName := fs.String("exe-name", "", "the program's file name as the game ships it (default: the --target file's name)")
-	refresh := fs.String("refresh", "", "a scaffolded project: write the template's own files again from its record")
-	check := fs.Bool("check", false, "with --refresh: write nothing; exit 1 when a template's file is not current")
-	if err := fs.Parse(args); err != nil {
+	set.StringVar(&o.ID, settings.ScaffoldID)
+	set.StringVar(&o.Title, settings.ScaffoldTitle)
+	set.StringVar(&o.Publisher, settings.ScaffoldPublisher)
+	set.StringVar(&o.Build, settings.ScaffoldBuild)
+	set.StringVar(&o.Rights, settings.ScaffoldRights)
+	set.StringVar(&o.Owner, settings.ScaffoldOwner)
+	set.StringVar(&o.Prefix, settings.ScaffoldPrefix)
+	set.StringVar(&o.Flags, settings.ScaffoldFlags)
+	exeName := set.String(settings.X86ExeName)
+	refresh := set.String(settings.X86Refresh)
+	check := set.Bool(settings.X86Check)
+	if err := set.Parse(args); err != nil {
 		return usageError(stderr, "scaffold: "+err.Error())
 	}
 	if *refresh != "" {

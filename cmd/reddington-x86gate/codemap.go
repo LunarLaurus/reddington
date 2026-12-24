@@ -11,6 +11,7 @@ import (
 	"reddington/internal/adapters/x86/codemap"
 	"reddington/internal/adapters/x86/family"
 	"reddington/internal/adapters/x86/pe"
+	"reddington/internal/settings"
 )
 
 // runMap writes or checks a project's tables/functions.csv (the trusted functions of the target's code section, the ones
@@ -19,14 +20,15 @@ import (
 func runMap(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("reddington-x86gate map", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	target := fs.String("target", "", "the target executable")
-	compiler := fs.String("compiler", "", "the target's compiler profile (required); its family sets the map's rules")
-	ghidra := fs.String("ghidra", "ghidra_functions.txt", "the function start list")
-	rtl := fs.String("rtl", "", "optional tables/rtl_symbols.csv: address,name of the run-time library's functions")
-	out := fs.String("out", filepath.Join("tables", "functions.csv"), "the table of trusted functions")
-	cands := fs.String("candidates", filepath.Join("tables", "candidates.csv"), "the table of candidates")
-	check := fs.Bool("check", false, "build again and compare with both tables; write nothing")
-	if err := fs.Parse(args); err != nil {
+	set := settings.New(fs, settings.ProcessEnv)
+	target := set.String(settings.Target)
+	compiler := set.String(settings.X86Compiler)
+	ghidra := set.String(settings.X86Ghidra.WithDefault("ghidra_functions.txt"))
+	rtl := set.String(settings.X86RTL)
+	out := set.String(settings.X86Out.WithDefault(filepath.Join("tables", "functions.csv")))
+	cands := set.String(settings.X86Candidates.WithDefault(filepath.Join("tables", "candidates.csv")))
+	check := set.Bool(settings.X86Check)
+	if err := set.Parse(args); err != nil {
 		return usageError(stderr, "map: "+err.Error())
 	}
 	if *target == "" || *compiler == "" {

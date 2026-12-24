@@ -16,6 +16,7 @@ import (
 	"reddington/internal/adapters/x86/gate"
 	"reddington/internal/adapters/x86/pe"
 	"reddington/internal/adapters/x86/twins"
+	"reddington/internal/settings"
 )
 
 // hexInName finds the 8-digit address in a source file's name, as in "tl_0041c7b0.cpp".
@@ -28,13 +29,14 @@ var hexInName = regexp.MustCompile(`[0-9a-f]{8}`)
 func runTwins(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("reddington-x86gate twins", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	target := flags.String("target", "", "the original program (read only)")
-	table := flags.String("table", "", "the project's table of trusted functions, tables/functions.csv")
-	list := flags.String("functions", "", "the function list of matched functions, .reddington/functions.toml")
-	root := flags.String("root", ".", "the working tree the list's source paths are relative to")
-	out := flags.String("out", "", "the folder the candidates and twins.csv are written to")
-	withMatched := flags.Bool("with-matched", false, "propose for matched functions too (to measure the generator)")
-	if err := flags.Parse(args); err != nil {
+	set := settings.New(flags, settings.ProcessEnv)
+	target := set.String(settings.Target)
+	table := set.String(settings.X86Table)
+	list := set.String(settings.X86FunctionList)
+	root := set.String(settings.X86Root)
+	out := set.String(settings.X86Out)
+	withMatched := set.Bool(settings.X86WithMatched)
+	if err := set.Parse(args); err != nil {
 		return usageError(stderr, "twins: "+err.Error())
 	}
 	if *target == "" || *table == "" || *list == "" || *out == "" {

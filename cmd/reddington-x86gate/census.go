@@ -11,6 +11,7 @@ import (
 	"reddington/internal/adapters/x86/census"
 	"reddington/internal/adapters/x86/gate"
 	"reddington/internal/adapters/x86/pe"
+	"reddington/internal/settings"
 )
 
 // runCensus sorts the program functions of a project's table that the function list does not hold yet by shape (leaf,
@@ -19,11 +20,12 @@ import (
 func runCensus(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("reddington-x86gate census", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	target := fs.String("target", "", "the original program (read only)")
-	table := fs.String("table", "", "the project's table of trusted functions, tables/functions.csv")
-	list := fs.String("functions", "", "the function list of matched functions, .reddington/functions.toml (optional)")
-	out := fs.String("out", "", "write address,size,shape for every unmatched function to this file (optional)")
-	if err := fs.Parse(args); err != nil {
+	set := settings.New(fs, settings.ProcessEnv)
+	target := set.String(settings.Target)
+	table := set.String(settings.X86Table)
+	list := set.String(settings.X86FunctionList)
+	out := set.String(settings.X86Out)
+	if err := set.Parse(args); err != nil {
 		return usageError(stderr, "census: "+err.Error())
 	}
 	if *target == "" || *table == "" {

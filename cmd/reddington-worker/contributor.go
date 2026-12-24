@@ -9,15 +9,12 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"time"
 
 	"reddington/internal/config"
 	"reddington/internal/contributor"
 	"reddington/internal/platform"
+	"reddington/internal/settings"
 )
-
-// keyFileEnv names the file the contributor key and id live in when there is no OS keyring (a container).
-const keyFileEnv = "REDDINGTON_CONTRIBUTOR_KEY_FILE"
 
 // exitPreflight is the status a start-up check exits with when the project needs a contributor key and there is none.
 const exitPreflight = 64
@@ -26,15 +23,25 @@ const exitPreflight = 64
 // then needs neither the project's submission key nor a contributor name.
 const exitKeyed = 10
 
-// contributorStore picks where the identity lives: the key file when one is named (by flag or environment), else the OS keyring.
+// contributorStore picks where the identity lives: the key file when one is named (by flag or environment), else the OS
+// keyring when one was opted in to, else the default key file.
 func contributorStore(keyFile string, lookup func(string) string, keyring platform.Keyring, serverURL string) contributor.Store {
 	if keyFile == "" && lookup != nil {
-		keyFile = strings.TrimSpace(lookup(keyFileEnv))
+		keyFile = strings.TrimSpace(settings.FromEnv(lookup, settings.ContributorKeyFile))
 	}
-	if keyFile != "" {
-		return contributor.Store{KeyFile: keyFile, ServerURL: serverURL}
+	return contributor.NewStore(keyFile, keyring, serverURL)
+}
+
+// withOptIn is the keyring a run may use: the injected one, or the OS keyring only when the operator asked for it. With
+// neither it is nil, and a key file or a variable is the only source.
+func withOptIn(keyring platform.Keyring, use bool) platform.Keyring {
+	if keyring != nil {
+		return keyring
 	}
-	return contributor.Store{Keyring: keyring, ServerURL: serverURL}
+	if use {
+		return platform.OSKeyring{}
+	}
+	return nil
 }
 
 // validLabel is printable ASCII, 1 to 64 characters, not all spaces: what the server accepts.
@@ -56,18 +63,21 @@ func validServer(raw string) bool {
 }
 
 // runConnect is "reddington-worker connect": it asks the server for a contributor identity and waits for the operator's
-// approval. The key stays in the key file (mode 0600) or the OS keyring and only its public half is sent. What it prints is
+// approval. The key stays in the key file (mode 0600) or, with --use-keyring, the OS keyring and only its public half is sent. What it prints is
 // the code, the key fingerprint and the id, never the seed. It returns the process exit code.
 func runConnect(ctx context.Context, args []string, out, errw io.Writer, keyring platform.Keyring, lookup func(string) string) int {
 	fs := flag.NewFlagSet("connect", flag.ContinueOnError)
 	fs.SetOutput(errw)
-	serverURL := fs.String("server", "", "the Reddington server base URL")
-	project := fs.String("project", "", "the project id the server registered")
-	label := fs.String("label", "", "a short name (printable ASCII) the operator sees when approving, for example this machine")
-	keyFile := fs.String("contributor-key-file", "", "keep the key in this file (mode 0600) instead of the OS keyring; default "+keyFileEnv)
-	tree := fs.String("tree", "", "the checkout; the key file may not lie inside it")
-	every := fs.Duration("poll-every", 3*time.Second, "how often to ask whether the operator has approved")
-	if err := fs.Parse(args); err != nil {
+	set := settings.New(fs, lookup)
+	serverURL := set.String(settings.ServerURL)
+	project := set.String(settings.ProjectName)
+	label := set.String(settings.Label)
+	keyFile := set.String(settings.ContributorKeyFile)
+	useKeyring := set.Bool(settings.UseKeyring)
+	tree := set.String(settings.Tree)
+	every := set.Duration(settings.PollEvery)
+	if err := set.Parse(args); err != nil {
+		_, _ = fmt.Fprintln(errw, "connect:", err)
 		return 2
 	}
 	switch {
@@ -81,7 +91,7 @@ func runConnect(ctx context.Context, args []string, out, errw io.Writer, keyring
 		_, _ = fmt.Fprintln(errw, "connect: --label is required: printable ASCII, at most 64 characters")
 		return 2
 	}
-	store := contributorStore(*keyFile, lookup, keyring, *serverURL)
+	store := contributorStore(*keyFile, lookup, withOptIn(keyring, *useKeyring), *serverURL)
 	if err := contributor.RefuseInside(store.KeyFile, *tree); err != nil {
 		_, _ = fmt.Fprintln(errw, "connect:", err)
 		return 1
@@ -100,18 +110,23 @@ func runConnect(ctx context.Context, args []string, out, errw io.Writer, keyring
 func runPreflight(ctx context.Context, args []string, out, errw io.Writer, keyring platform.Keyring, lookup func(string) string, client *http.Client) int {
 	fs := flag.NewFlagSet("preflight", flag.ContinueOnError)
 	fs.SetOutput(errw)
-	configPath := fs.String("config", "", "the project's config.toml")
-	serverURL := fs.String("server", "", "coordinator URL (defaults to the config's server URL)")
-	projectID := fs.String("project-id", "", "the id the coordinator registered the project under (defaults to the config's id)")
-	keyFile := fs.String("contributor-key-file", "", "the key file; default "+keyFileEnv)
-	if err := fs.Parse(args); err != nil {
+	set := settings.New(fs, lookup)
+	configPath := set.String(settings.ProjectConfig)
+	serverURL := set.String(settings.ServerURL)
+	projectID := set.String(settings.ProjectID)
+	keyFile := set.String(settings.ContributorKeyFile)
+	httpTimeout := set.Duration(settings.HTTPTimeout)
+	allowHTTP := set.Bool(settings.AllowHTTP)
+	useKeyring := set.Bool(settings.UseKeyring)
+	if err := set.Parse(args); err != nil {
+		_, _ = fmt.Fprintln(errw, "preflight:", err)
 		return 2
 	}
 	if *configPath == "" {
 		_, _ = fmt.Fprintln(errw, "preflight: --config is required")
 		return 2
 	}
-	cfg, err := config.Load(*configPath)
+	cfg, err := config.LoadWith(*configPath, config.Options{AllowHTTP: *allowHTTP})
 	if err != nil {
 		_, _ = fmt.Fprintln(errw, "preflight:", err)
 		return 1
@@ -130,7 +145,7 @@ func runPreflight(ctx context.Context, args []string, out, errw io.Writer, keyri
 		project = cfg.Project.ID
 	}
 	if client == nil {
-		client = &http.Client{Timeout: 30 * time.Second}
+		client = &http.Client{Timeout: *httpTimeout}
 	}
 	required, err := projectRequiresKeys(ctx, client, server, project, hash)
 	if err != nil {
@@ -140,7 +155,7 @@ func runPreflight(ctx context.Context, args []string, out, errw io.Writer, keyri
 	if !required {
 		return 0
 	}
-	store := contributorStore(*keyFile, lookup, keyring, server)
+	store := contributorStore(*keyFile, lookup, withOptIn(keyring, *useKeyring), server)
 	if _, _, err := store.Identity(project); err != nil {
 		_, _ = fmt.Fprintf(errw, "preflight: project %q requires a connected contributor key and there is none: run reddington-worker connect "+
 			"--server %s --project %s --label <name>, then ask the server's operator to run reddington-server approve <code>%s\n",

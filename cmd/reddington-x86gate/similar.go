@@ -12,6 +12,7 @@ import (
 	"reddington/internal/adapters/x86/gate"
 	"reddington/internal/adapters/x86/pe"
 	"reddington/internal/adapters/x86/similar"
+	"reddington/internal/settings"
 )
 
 // runSimilar ranks, for every program function of the table that the function list does not hold, the matched
@@ -20,12 +21,13 @@ import (
 func runSimilar(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("reddington-x86gate similar", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	target := flags.String("target", "", "the original program (read only)")
-	table := flags.String("table", "", "the project's table of trusted functions, tables/functions.csv")
-	list := flags.String("functions", "", "the function list of matched functions, .reddington/functions.toml")
-	out := flags.String("out", "", "the CSV to write: one line per function and neighbour")
-	keep := flags.Int("keep", 3, "how many matched functions to list per function")
-	if err := flags.Parse(args); err != nil {
+	set := settings.New(flags, settings.ProcessEnv)
+	target := set.String(settings.Target)
+	table := set.String(settings.X86Table)
+	list := set.String(settings.X86FunctionList)
+	out := set.String(settings.X86Out)
+	keep := set.Int(settings.X86Keep)
+	if err := set.Parse(args); err != nil {
 		return usageError(stderr, "similar: "+err.Error())
 	}
 	if *target == "" || *table == "" || *list == "" || *out == "" || *keep < 1 {

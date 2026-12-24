@@ -66,7 +66,7 @@ func WithClock(fn func() time.Time) Option {
 // New builds a Server, resolves the state directory and signing key, and
 // registers every project declared in cfg.
 func New(cfg Config, opts ...Option) (*Server, error) {
-	if err := validateListenAddress(cfg.ListenAddress); err != nil {
+	if err := validateListenAddress(cfg.ListenAddress, cfg.ReservedPorts); err != nil {
 		return nil, err
 	}
 	stateDir := cfg.StateDir

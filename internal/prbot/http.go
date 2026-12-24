@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -17,15 +16,21 @@ import (
 
 // HTTPCreator POSTs to the GitHub/Gitea REST endpoint
 // /repos/{owner}/{repo}/pulls. Its token is supplied at runtime by the caller
-// (from platform.Keyring via TokenFromKeyring); it is never read from a file
-// or the environment, embedded in source, logged, or sent in the JSON body.
+// (from a platform.Keyring via TokenFromKeyring, which may be backed by the OS
+// store, a file or an environment variable the operator named); it is never
+// embedded in source, logged, or sent in the JSON body.
 type HTTPCreator struct {
 	baseURL string
 	token   string
 
 	// Client is injectable for tests; nil uses http.DefaultClient.
 	Client *http.Client
+	// UserAgent is sent with every request; empty sends DefaultUserAgent.
+	UserAgent string
 }
+
+// DefaultUserAgent is the User-Agent a creator sends when none is configured.
+const DefaultUserAgent = "reddington-prbot"
 
 // NewHTTPCreator fails closed on a missing or unsafe token and a base URL that
 // would send the token in clear text to a remote host. Loopback HTTP is
@@ -67,7 +72,7 @@ func (c *HTTPCreator) Create(ctx context.Context, opts CreateOptions) (CreateRes
 	req.Header.Set("Authorization", "Bearer "+c.token)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
-	req.Header.Set("User-Agent", "reddington-prbot")
+	req.Header.Set("User-Agent", c.userAgent())
 
 	client := c.Client
 	if client == nil {
@@ -96,6 +101,15 @@ func (c *HTTPCreator) Create(ctx context.Context, opts CreateOptions) (CreateRes
 		return CreateResult{}, errors.New("prbot: create pull request response missing url or number")
 	}
 	return CreateResult{URL: parsed.HTMLURL, Number: parsed.Number}, nil
+}
+
+// userAgent is the configured User-Agent, one line, or the default.
+func (c *HTTPCreator) userAgent() string {
+	agent := strings.TrimSpace(c.UserAgent)
+	if agent == "" || strings.ContainsAny(agent, "\r\n") {
+		return DefaultUserAgent
+	}
+	return agent
 }
 
 type prPayload struct {
@@ -153,19 +167,11 @@ func normalizeBaseURL(raw string) (string, error) {
 	switch u.Scheme {
 	case "https":
 	case "http":
-		if !isLoopback(u.Hostname()) {
+		if !platform.IsLoopbackHost(u.Hostname()) {
 			return "", errors.New("prbot: API base URL must use https")
 		}
 	default:
 		return "", fmt.Errorf("prbot: unsupported API base URL scheme %q", u.Scheme)
 	}
 	return strings.TrimRight(raw, "/"), nil
-}
-
-func isLoopback(host string) bool {
-	if strings.EqualFold(host, "localhost") {
-		return true
-	}
-	ip := net.ParseIP(host)
-	return ip != nil && ip.IsLoopback()
 }

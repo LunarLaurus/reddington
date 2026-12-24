@@ -12,15 +12,16 @@ import (
 	"strings"
 
 	"reddington/internal/adapters/x86/gate"
+	"reddington/internal/settings"
 )
 
 func runStitch(args []string, stdout, stderr io.Writer, runner gate.Runner) int {
 	fs := flag.NewFlagSet("reddington-x86gate stitch", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	c := addCommon(fs)
-	out := fs.String("out", "", "path of the stitched image to write")
-	reportFile := fs.String("report", "", "also write the report to this file")
-	fromZero := fs.Bool("from-zero", false, "start from an image whose function ranges are zero-filled")
+	out := c.set.String(settings.X86Out)
+	reportFile := c.set.String(settings.X86Report)
+	fromZero := c.set.Bool(settings.X86FromZero)
 	if err := parse(fs, args, c, namedFlag{"--out", out}); err != nil {
 		return usageError(stderr, err.Error())
 	}

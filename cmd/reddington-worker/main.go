@@ -18,6 +18,7 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"time"
 
 	"reddington/internal/attribution"
 	"reddington/internal/config"
@@ -26,6 +27,7 @@ import (
 	"reddington/internal/platform"
 	"reddington/internal/prbot"
 	"reddington/internal/protocol"
+	"reddington/internal/settings"
 	"reddington/internal/trusted"
 	"reddington/internal/verify"
 	"reddington/internal/worker"
@@ -45,58 +47,85 @@ type options struct {
 	SymbolsFile   string
 	OpenList      bool
 
-	Process          bool
-	ContributorName  string
-	ContributorEmail string
-	ContributorLogin string
-	Repo             string
-	Base             string
-	Head             string
-	Title            string
-	ToolchainDir     string
-	RealPR           bool
-	PRAPIURL         string
-	PRKeyringService string
-	PRKeyringUser    string
+	Process           bool
+	ContributorName   string
+	ContributorEmail  string
+	ContributorLogin  string
+	Repo              string
+	Base              string
+	Head              string
+	Title             string
+	ToolchainDir      string
+	RealPR            bool
+	PRAPIURL          string
+	PRKeyringService  string
+	PRKeyringUser     string
+	PRTokenEnv        string
+	PRTokenFile       string
+	PRUseKeyring      bool
+	PRUserAgent       string
+	HTTPTimeout       time.Duration
+	AllowHTTP         bool
+	UseKeyring        bool
+	SubmissionKeyFile string
 
 	ContributorKeyFile string
 }
 
+// parseOptions reads the command line and then the process environment.
 func parseOptions(args []string, stderr io.Writer) (options, error) {
+	return parseOptionsEnv(args, stderr, settings.ProcessEnv)
+}
+
+// parseOptionsEnv is parseOptions over a given environment: flag, then environment, then default.
+func parseOptionsEnv(args []string, stderr io.Writer, env settings.Lookup) (options, error) {
 	var opts options
 	fs := flag.NewFlagSet("reddington-worker", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	fs.StringVar(&opts.ConfigPath, "config", "", "path to the project's .reddington/config.toml")
-	fs.StringVar(&opts.TreeDir, "tree", "", "local checkout to generate candidates from")
-	fs.StringVar(&opts.ServerURL, "server", "", "coordinator URL (defaults to the config's server URL)")
-	fs.StringVar(&opts.ProjectID, "project-id", "", "override the config's declared project id")
-	fs.StringVar(&opts.ContributorID, "contributor", "", "public contributor id recorded in the ledger")
-	fs.StringVar(&opts.Generator, "generator", "", "generator to claim (default: permute for a ROM project, flags for a func-bytes project); a func-bytes project may use only flags or author")
-	fs.StringVar(&opts.Function, "function", "", "function to work on (func-bytes projects)")
-	fs.StringVar(&opts.Target, "target", "", "path of the executable to match (func-bytes projects)")
-	fs.BoolVar(&opts.OpenList, "open", false, "the --functions file is the pinned list of open functions (config work.open)")
-	fs.StringVar(&opts.SymbolsFile, "symbols", "", "pinned symbol map, outside the tree (when the config names work.symbols)")
-	fs.StringVar(&opts.FunctionsFile, "functions", "", "pinned function list, outside the tree (func-bytes projects)")
-	fs.StringVar(&opts.SubmissionKey, "submission-key", "", "runtime base64 Ed25519 seed (tests/local only; prefer OS keychain)")
-	fs.BoolVar(&opts.Process, "process", false, "after submitting, run the trusted gate and publish an attributed PR")
-	fs.StringVar(&opts.ContributorName, "contributor-name", "", "public contributor name for PR attribution")
-	fs.StringVar(&opts.ContributorEmail, "contributor-email", "", "public contributor email for PR attribution")
-	fs.StringVar(&opts.ContributorLogin, "contributor-login", "", "optional public contributor login")
-	fs.StringVar(&opts.Repo, "repo", "", "PR repository as owner/repo")
-	fs.StringVar(&opts.Base, "base", "", "PR base branch")
-	fs.StringVar(&opts.Head, "head", "", "PR head branch")
-	fs.StringVar(&opts.Title, "title", "Reddington: verified match", "PR title")
-	fs.StringVar(&opts.ToolchainDir, "toolchain-dir", "", "pinned toolchain directory for the authoritative gate")
-	fs.BoolVar(&opts.RealPR, "real-pr", false, "explicit opt-in: open a real PR using a token from the OS keyring")
-	fs.StringVar(&opts.PRAPIURL, "pr-api-url", "", "PR host API base URL (required with --real-pr)")
-	fs.StringVar(&opts.PRKeyringService, "pr-keyring-service", "reddington", "OS keyring service for the PR token")
-	fs.StringVar(&opts.PRKeyringUser, "pr-keyring-user", "pr-token", "OS keyring user for the PR token")
-	fs.StringVar(&opts.ContributorKeyFile, "contributor-key-file", "", "file holding the contributor key and id (default $"+keyFileEnv+", else the OS keyring); used when the project requires contributor keys")
-	if err := fs.Parse(args); err != nil {
+	set := settings.New(fs, env)
+	set.StringVar(&opts.ConfigPath, settings.ProjectConfig)
+	set.StringVar(&opts.TreeDir, settings.Tree)
+	set.StringVar(&opts.ServerURL, settings.ServerURL)
+	set.StringVar(&opts.ProjectID, settings.ProjectID)
+	set.StringVar(&opts.ContributorID, settings.WorkerContributor)
+	set.StringVar(&opts.Generator, settings.WorkerGenerator)
+	set.StringVar(&opts.Function, settings.WorkerFunction)
+	set.StringVar(&opts.Target, settings.Target)
+	set.BoolVar(&opts.OpenList, settings.WorkerOpen)
+	set.StringVar(&opts.SymbolsFile, settings.SymbolsFile)
+	set.StringVar(&opts.FunctionsFile, settings.FunctionsFile)
+	set.StringVar(&opts.SubmissionKey, settings.WorkerSubmissionKey)
+	set.BoolVar(&opts.Process, settings.WorkerProcess)
+	set.StringVar(&opts.ContributorName, settings.WorkerContributorName)
+	set.StringVar(&opts.ContributorEmail, settings.WorkerContributorEmail)
+	set.StringVar(&opts.ContributorLogin, settings.WorkerContributorLogin)
+	set.StringVar(&opts.Repo, settings.PRRepo)
+	set.StringVar(&opts.Base, settings.PRBase)
+	set.StringVar(&opts.Head, settings.PRHead)
+	set.StringVar(&opts.Title, settings.PRTitle)
+	set.StringVar(&opts.ToolchainDir, settings.ToolchainDir)
+	set.BoolVar(&opts.RealPR, settings.PRRealPR)
+	set.StringVar(&opts.PRAPIURL, settings.PRAPIURL)
+	set.StringVar(&opts.PRKeyringService, settings.PRKeyringService)
+	set.StringVar(&opts.PRKeyringUser, settings.PRKeyringUser)
+	set.StringVar(&opts.PRTokenEnv, settings.PRTokenEnv)
+	set.StringVar(&opts.PRTokenFile, settings.PRTokenFile)
+	set.BoolVar(&opts.PRUseKeyring, settings.PRUseKeyring)
+	set.StringVar(&opts.PRUserAgent, settings.PRUserAgent)
+	set.DurationVar(&opts.HTTPTimeout, settings.HTTPTimeout)
+	set.BoolVar(&opts.AllowHTTP, settings.AllowHTTP)
+	set.BoolVar(&opts.UseKeyring, settings.UseKeyring)
+	set.StringVar(&opts.SubmissionKeyFile, settings.SubmissionKeyFile)
+	set.StringVar(&opts.ContributorKeyFile, settings.ContributorKeyFile)
+	if err := set.Parse(args); err != nil {
 		return options{}, err
 	}
 	if fs.NArg() != 0 {
 		return options{}, fmt.Errorf("unexpected positional arguments")
+	}
+	if set.Source(settings.WorkerSubmissionKey.Key) != "flag" {
+		// A key from the environment is not an explicit one: the run resolves it as before (variable, then keyring).
+		opts.SubmissionKey = ""
 	}
 	return opts, nil
 }
@@ -112,7 +141,7 @@ type app struct {
 }
 
 func main() {
-	a := &app{Env: os.Getenv, Keyring: platform.OSKeyring{}}
+	a := &app{Env: os.Getenv} // the OS keyring is used only when --use-keyring asks for it
 	ctx := context.Background()
 	if err := a.Run(ctx, os.Args[1:], os.Stdout, os.Stderr); err != nil {
 		var exit exitError
@@ -124,12 +153,17 @@ func main() {
 	}
 }
 
+// lookup is the environment a run reads: the injected one, or the process environment.
+func (a *app) lookup() settings.Lookup {
+	if a.Env != nil {
+		return a.Env
+	}
+	return settings.ProcessEnv
+}
+
 func (a *app) Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if len(args) > 0 && (args[0] == "connect" || args[0] == "preflight") {
-		lookup := a.Env
-		if lookup == nil {
-			lookup = os.Getenv
-		}
+		lookup := a.lookup()
 		code := 0
 		if args[0] == "connect" {
 			code = runConnect(ctx, args[1:], stdout, stderr, a.Keyring, lookup)
@@ -141,20 +175,19 @@ func (a *app) Run(ctx context.Context, args []string, stdout, stderr io.Writer) 
 		}
 		return nil
 	}
-	opts, err := parseOptions(args, stderr)
+	lookup := a.lookup()
+	opts, err := parseOptionsEnv(args, stderr, lookup)
 	if err != nil {
 		return err
 	}
-	lookup := a.Env
-	if lookup == nil {
-		lookup = os.Getenv
-	}
+	keyring := withOptIn(a.Keyring, opts.UseKeyring)
 	var keys worker.KeySource = worker.ExplicitKey{Seed: opts.SubmissionKey}
 	if strings.TrimSpace(opts.SubmissionKey) == "" {
-		keys = worker.DefaultKeySource(lookup, a.Keyring)
+		keys = worker.ConfiguredKeySource(lookup, opts.SubmissionKeyFile, keyring)
 	}
 
 	res, err := worker.Run(ctx, worker.Options{
+		AllowHTTP:     opts.AllowHTTP,
 		ConfigPath:    opts.ConfigPath,
 		TreeDir:       opts.TreeDir,
 		ServerURL:     opts.ServerURL,
@@ -169,7 +202,7 @@ func (a *app) Run(ctx context.Context, args []string, stdout, stderr io.Writer) 
 		CompilerDir:   opts.ToolchainDir,
 		Client:        a.Client,
 		Keys:          keys,
-		Contributors:  contributors(opts, lookup, a.Keyring),
+		Contributors:  contributors(opts, lookup, keyring),
 	})
 	if err != nil {
 		return err
@@ -199,7 +232,7 @@ func (a *app) Run(ctx context.Context, args []string, stdout, stderr io.Writer) 
 	if serverURL == "" {
 		serverURL = res.Config.Server.URL
 	}
-	sink, err := verifierSink(serverURL, lookup, a.Client)
+	sink, err := verifierSink(serverURL, lookup, a.httpClient(opts))
 	if err != nil {
 		return err
 	}
@@ -234,20 +267,57 @@ func (a *app) Run(ctx context.Context, args []string, stdout, stderr io.Writer) 
 	return nil
 }
 
-// prCreator keeps the dry run as the default. A real PR is only possible with
-// the explicit --real-pr flag and a token fetched from the OS keyring.
+// httpClient is the injected client, or one that gives up after the configured time.
+func (a *app) httpClient(opts options) *http.Client {
+	if a.Client != nil {
+		return a.Client
+	}
+	return &http.Client{Timeout: opts.HTTPTimeout}
+}
+
+// tokenStore picks where the PR token lives: the named file, else the named environment variable, else (only when asked
+// for) the OS keyring. The token itself is never a setting: only its location is.
+func (a *app) tokenStore(opts options) (platform.Keyring, error) {
+	switch {
+	case opts.PRTokenFile != "":
+		return probed(platform.FileKeyring{Path: opts.PRTokenFile})
+	case opts.PRTokenEnv != "":
+		return probed(platform.EnvKeyring{Name: opts.PRTokenEnv, Lookup: a.lookup()})
+	case opts.PRUseKeyring:
+		if a.Keyring != nil {
+			return a.Keyring, nil
+		}
+		return platform.OSKeyring{}, nil
+	}
+	return nil, errors.New("no PR token source: give --pr-token-file or --pr-token-env, or --pr-use-keyring")
+}
+
+// probed returns a file or environment store once it is known to hold a token. The failure of those two names the file or
+// the variable and never a value, so it can be shown, unlike the failure of the OS keyring.
+func probed(store platform.Keyring) (platform.Keyring, error) {
+	if _, err := store.Get("", ""); err != nil {
+		return nil, err
+	}
+	return store, nil
+}
+
+// prCreator keeps the dry run as the default. A real PR is only possible with the explicit --real-pr flag, an API URL and
+// a token from the store the operator named.
 func (a *app) prCreator(opts options, projectID string) (prbot.PRCreator, error) {
 	if !opts.RealPR {
 		return prbot.DryRunCreator{}, nil
 	}
-	keyring := a.Keyring
-	if keyring == nil {
-		keyring = platform.OSKeyring{}
-	}
-	creator, err := trusted.RealPRCreatorFromKeyring(
-		keyring, opts.PRKeyringService, opts.PRKeyringUser, opts.PRAPIURL)
+	store, err := a.tokenStore(opts)
 	if err != nil {
-		return nil, fmt.Errorf("real PR creation requires --real-pr, --pr-api-url and a keyring token: %w", err)
+		return nil, fmt.Errorf("real PR creation requires --real-pr, --pr-api-url and a token source: %w", err)
+	}
+	creator, err := trusted.RealPRCreatorWith(store, opts.PRKeyringService, opts.PRKeyringUser, opts.PRAPIURL,
+		func(c *prbot.HTTPCreator) {
+			c.Client = a.httpClient(opts)
+			c.UserAgent = opts.PRUserAgent
+		})
+	if err != nil {
+		return nil, fmt.Errorf("real PR creation requires --real-pr, --pr-api-url and a token source: %w", err)
 	}
 	return creator, nil
 }
@@ -290,13 +360,13 @@ func buildSubmission(res worker.Result, opts options, row protocol.ResultRow, ca
 // the verifier's seed is in the environment (REDDINGTON_VERIFIER_SEED, base64): a contributor who is not the project's trusted
 // verifier has none, and the coordinator would refuse a confirmation they signed with any other key.
 func verifierSink(serverURL string, lookup func(string) string, client *http.Client) (trusted.Sink, error) {
-	seed := lookup("REDDINGTON_VERIFIER_SEED")
+	seed := settings.FromEnv(lookup, settings.WorkerVerifierSeed)
 	if seed == "" {
 		return nil, nil
 	}
 	key, err := worker.ParseSeed(seed)
 	if err != nil {
-		return nil, errors.New("REDDINGTON_VERIFIER_SEED is not a base64 Ed25519 seed")
+		return nil, errors.New(settings.WorkerVerifierSeed.Env + " is not a base64 Ed25519 seed")
 	}
 	return &trusted.ServerVerifiedSink{ServerURL: serverURL, Key: key, Client: client}, nil
 }

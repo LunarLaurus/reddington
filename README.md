@@ -99,7 +99,8 @@ reddington-worker --config path/to/config.toml \
 
 The worker takes its submission key from the OS keychain at runtime. With
 `--process` it also runs the authoritative build gate and publishes a dry-run
-attributed PR; `--real-pr` is an explicit opt-in that needs a keyring token.
+attributed PR; `--real-pr` is an explicit opt-in that needs a token source: a mode 600 file (`--pr-token-file`), an environment variable
+named by `--pr-token-env`, or the OS keyring with `--pr-use-keyring` (see docs/settings.md).
 
 See [How it works](docs/how-it-works.md) for the full plain-language walkthrough,
 including what stays on your machine and what happens before a PR is opened.

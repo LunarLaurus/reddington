@@ -1,0 +1,167 @@
+package settings
+
+// Settings every mode of reddington-x86gate shares, beyond the shared target, compiler directory and symbol map.
+var (
+	// X86Functions is the function list the gate reads.
+	X86Functions = define(Spec{Key: "x86gate.functions", Command: "reddington-x86gate", Flag: "functions",
+		Default: ".reddington/functions.toml", FlagOnly: "it selects what the gate compares, and a verify command inherits the environment",
+		Help: "path of the function list"})
+	// X86Target is the target the gate compares against.
+	X86Target = define(Spec{Key: "x86gate.target", Command: "reddington-x86gate", Flag: "target", FlagOnly: "it selects what the gate compares",
+		Help: "path of the target PE executable"})
+	// X86SymbolsFile is the symbol map the gate resolves calls and globals with.
+	X86SymbolsFile = define(Spec{Key: "x86gate.symbols", Command: "reddington-x86gate", Flag: "symbols", FlagOnly: "it selects what the gate compares",
+		Help: "symbol map used to resolve calls and globals: TOML of names and addresses, or a 16-bit program's .SYM file"})
+	// X86CompilerDir is the compiler the gate compiles with.
+	X86CompilerDir = define(Spec{Key: "x86gate.compiler_dir", Command: "reddington-x86gate", Flag: "compiler-dir", FlagOnly: "it selects what the gate compiles with",
+		Help: "root of the unpacked compiler"})
+	// X86CompilerProgram is the program that runs the compiler.
+	X86CompilerProgram = define(Spec{Key: "x86gate.compiler_program", Command: "reddington-x86gate", Flag: "compiler-program", DefaultDoc: "REDDINGTON_COMPILER_<PROFILE>, then the profile's programs under the compiler directory",
+		FlagOnly: "it selects what the gate compiles with",
+		Help:     "the program that runs the compiler, original or an Anachron-R -r build"})
+	// X86Runner is native or wine.
+	X86Runner = define(Spec{Key: "x86gate.runner", Command: "reddington-x86gate", Flag: "runner",
+		Default: "native", FlagOnly: "it selects how the gate compiles",
+		Help: "native or wine"})
+	// X86ObjFormat is the object format.
+	X86ObjFormat = define(Spec{Key: "x86gate.obj_format", Command: "reddington-x86gate", Flag: "obj-format",
+		FlagOnly: "it selects what the gate compares",
+		Help:     "omf (Borland, the default) or coff (MSVC); a --compiler profile implies it"})
+	// X86Compiler is the compiler profile.
+	X86Compiler = define(Spec{Key: "x86gate.compiler", Command: "reddington-x86gate", Flag: "compiler",
+		FlagOnly: "it selects what the gate compares",
+		Help:     "compiler profile, for example msvc-7.1; checked once against the target's Rich header. Empty runs the default profile of --obj-format"})
+	// X86MaxMasked is how many fixup-covered bytes a SAME may contain.
+	X86MaxMasked = define(Spec{Key: "x86gate.max_masked", Command: "reddington-x86gate", Flag: "max-masked", Kind: KindInt, Default: "0",
+		FlagOnly: "a gate strictness: the environment must not loosen a verdict", Help: "how many fixup-covered bytes a SAME may contain"})
+	// X86FunctionsSHA pins the function list.
+	X86FunctionsSHA = define(Spec{Key: "x86gate.functions_sha256", Command: "reddington-x86gate", Flag: "functions-sha256",
+		FlagOnly: "a pin: it belongs to the command that verifies", Help: "pinned SHA-256 of the function list; a different file is refused"})
+	// X86SymbolsSHA pins the symbol map.
+	X86SymbolsSHA = define(Spec{Key: "x86gate.symbols_sha256", Command: "reddington-x86gate", Flag: "symbols-sha256",
+		FlagOnly: "a pin: it belongs to the command that verifies", Help: "pinned SHA-256 of the symbol map; a different file is refused"})
+	// X86StrictPaths requires pinned files to be outside the tree.
+	X86StrictPaths = define(Spec{Key: "x86gate.strict_paths", Command: "reddington-x86gate", Flag: "strict-paths", Kind: KindBool,
+		FlagOnly: "a gate strictness: the environment must not loosen it",
+		Help:     "require the function list and symbol map to be outside the working directory"})
+	// X86FlagsFromHeader takes the switch set from the source header.
+	X86FlagsFromHeader = define(Spec{Key: "x86gate.flags_from_header", Command: "reddington-x86gate", Flag: "flags-from-header", Kind: KindBool, FlagOnly: "it selects what the gate compares",
+		Help: "take the switch set from the source header (flags=) instead of the function list"})
+	// X86SymbolsFromNames resolves fn_ and g_ names.
+	X86SymbolsFromNames = define(Spec{Key: "x86gate.symbols_from_names", Command: "reddington-x86gate", Flag: "symbols-from-names", Kind: KindBool, FlagOnly: "it selects what the gate compares",
+		Help: "resolve fixup targets named fn_XXXXXXXX or g_XXXXXXXX to that address"})
+	// X86IncludeDirs are project include directories.
+	X86IncludeDirs = define(Spec{Key: "x86gate.include_dir", Command: "reddington-x86gate", Flag: "include-dir", Kind: KindList, FlagOnly: "it selects what the gate compiles against",
+		Help: "a project include directory, relative to the working tree and inside it; repeat for several"})
+	// X86ImportLibs are import libraries.
+	X86ImportLibs = define(Spec{Key: "x86gate.import_lib", Command: "reddington-x86gate", Flag: "import-lib", Kind: KindList, FlagOnly: "it selects what the gate resolves against",
+		Help: "an import library (such as LIBW.LIB) that names a 16-bit program's calls into other modules; repeat for several"})
+	// X86Function names one function of the list.
+	X86Function = define(Spec{Key: "x86gate.function", Command: "reddington-x86gate", Flag: "function", FlagOnly: "a per-run argument",
+		Help: "name of the entry in the function list"})
+	// X86FlagsFile is the switch override file.
+	X86FlagsFile = define(Spec{Key: "x86gate.flags_file", Command: "reddington-x86gate", Flag: "flags-file",
+		Default: ".reddington/flags", FlagOnly: "it selects the switch set the gate compares",
+		Help: "switch override file, used when it exists"})
+	// X86Jobs is how many functions are checked at once.
+	X86Jobs = define(Spec{Key: "x86gate.jobs", Command: "reddington-x86gate", Flag: "jobs", Env: "REDDINGTON_X86GATE_JOBS", Kind: KindInt,
+		Default: "2", Help: "functions checked at once (1 to 4; more is cut to 4)"})
+	// X86MaxRounds is how many candidates of each function the rounds try.
+	X86MaxRounds = define(Spec{Key: "x86gate.max_rounds", Command: "reddington-x86gate", Flag: "max-rounds", Env: "REDDINGTON_X86GATE_MAX_ROUNDS",
+		Kind: KindInt, Default: "32", Help: "the most candidates of each function to try"})
+	// X86SwitchSets are the switch sets the rounds and seeds try.
+	X86SwitchSets = define(Spec{Key: "x86gate.flags", Command: "reddington-x86gate", Flag: "flags", Kind: KindList,
+		FlagOnly: "a switch set holds characters (a colon in /Zc:x) that a variable list would split",
+		Help:     "a switch set to try; repeat for several (default: the three the list uses most)"})
+	// X86Ghidra is the function start list.
+	X86Ghidra = define(Spec{Key: "x86gate.ghidra", Command: "reddington-x86gate", Flag: "ghidra", Env: "REDDINGTON_X86GATE_GHIDRA",
+		DefaultDoc: "ghidra_functions.txt for map, none for scaffold", Help: "the function start list exported from Ghidra"})
+	// X86Table is the project's table of trusted functions.
+	X86Table = define(Spec{Key: "x86gate.table", Command: "reddington-x86gate", Flag: "table", Env: "REDDINGTON_X86GATE_TABLE",
+		Help: "the project's table of trusted functions, tables/functions.csv"})
+	// X86FunctionList is the optional list of matched functions of the table commands.
+	X86FunctionList = define(Spec{Key: "x86gate.function_list", Command: "reddington-x86gate", Flag: "functions", Env: "REDDINGTON_X86GATE_FUNCTION_LIST",
+		Help: "the function list of matched functions, .reddington/functions.toml"})
+	// X86Root is the working tree source paths are relative to.
+	X86Root = define(Spec{Key: "x86gate.root", Command: "reddington-x86gate", Flag: "root", Env: "REDDINGTON_X86GATE_ROOT", Default: ".",
+		Help: "the working tree the list's source paths are relative to"})
+	// X86Keep is how many neighbours similar lists.
+	X86Keep = define(Spec{Key: "x86gate.keep", Command: "reddington-x86gate", Flag: "keep", Env: "REDDINGTON_X86GATE_KEEP", Kind: KindInt, Default: "3",
+		Help: "how many matched functions to list per function"})
+	// X86Out is the output path or folder of a subcommand.
+	X86Out = define(Spec{Key: "x86gate.out", Command: "reddington-x86gate", Flag: "out", FlagOnly: "a per-run output path",
+		Help: "where the subcommand writes its output (a file or a new folder, see docs/X86-GATE.md)"})
+	// X86Check writes nothing and reports whether files are current.
+	X86Check = define(Spec{Key: "x86gate.check", Command: "reddington-x86gate", Flag: "check", Kind: KindBool, FlagOnly: "a per-run mode",
+		Help: "write nothing; exit 1 when the files are not current"})
+	// X86Report is an extra report file.
+	X86Report = define(Spec{Key: "x86gate.report", Command: "reddington-x86gate", Flag: "report", FlagOnly: "a per-run output path",
+		Help: "also write the report to this file"})
+	// X86FromZero starts a stitch from a zero-filled image.
+	X86FromZero = define(Spec{Key: "x86gate.from_zero", Command: "reddington-x86gate", Flag: "from-zero", Kind: KindBool, FlagOnly: "a per-run mode",
+		Help: "start from an image whose function ranges are zero-filled"})
+	// X86JSON writes a machine-readable report.
+	X86JSON = define(Spec{Key: "x86gate.json", Command: "reddington-x86gate", Flag: "json", Kind: KindBool, FlagOnly: "a per-run mode",
+		Help: "write a machine-readable report instead of one line per function"})
+	// X86CSV writes the gate table.
+	X86CSV = define(Spec{Key: "x86gate.csv", Command: "reddington-x86gate", Flag: "csv", FlagOnly: "a per-run output path",
+		Help: "also write the gate table, for a repository's progress page"})
+	// X86InlineCSV writes the inline functions table.
+	X86InlineCSV = define(Spec{Key: "x86gate.inline_csv", Command: "reddington-x86gate", Flag: "inline-csv", FlagOnly: "a per-run output path",
+		Help: "also write the inline functions the compiler wrote that SAME functions proved equal to the target"})
+	// X86Round picks the candidate round the seeds write.
+	X86Round = define(Spec{Key: "x86gate.round", Command: "reddington-x86gate", Flag: "round", Kind: KindInt, Default: "0", FlagOnly: "a per-run argument",
+		Help: "which candidate of each function to write, from 0"})
+	// X86WithMatched also proposes for matched functions.
+	X86WithMatched = define(Spec{Key: "x86gate.with_matched", Command: "reddington-x86gate", Flag: "with-matched", Kind: KindBool,
+		FlagOnly: "a per-run mode", Help: "propose for matched functions too (to measure the generator)"})
+	// X86Dir is the game's folder.
+	X86Dir = define(Spec{Key: "x86gate.dir", Command: "reddington-x86gate", Flag: "dir", FlagOnly: "a per-run argument",
+		Help: "the game's folder, as installed (read only)"})
+	// X86Segment is the code segment libmap searches.
+	X86Segment = define(Spec{Key: "x86gate.segment", Command: "reddington-x86gate", Flag: "segment", Kind: KindInt, Default: "0",
+		FlagOnly: "a per-run argument", Help: "the number of the code segment to search"})
+	// X86Lib is an OMF library libmap reads.
+	X86Lib = define(Spec{Key: "x86gate.lib", Command: "reddington-x86gate", Flag: "lib", Kind: KindList, FlagOnly: "a per-run argument",
+		Help: "an OMF library; give it once per library"})
+	// X86RTL is the run-time library symbol table of map.
+	X86RTL = define(Spec{Key: "x86gate.rtl", Command: "reddington-x86gate", Flag: "rtl", FlagOnly: "a per-run argument",
+		Help: "optional tables/rtl_symbols.csv: address,name of the run-time library's functions"})
+	// X86Candidates is the candidates table of map.
+	X86Candidates = define(Spec{Key: "x86gate.candidates", Command: "reddington-x86gate", Flag: "candidates", FlagOnly: "a per-run output path",
+		Default: "tables/candidates.csv", Help: "the table of candidates"})
+	// X86Refresh refreshes a scaffolded project.
+	X86Refresh = define(Spec{Key: "x86gate.refresh", Command: "reddington-x86gate", Flag: "refresh", FlagOnly: "a per-run argument",
+		Help: "a scaffolded project: write the template's own files again from its record"})
+	// X86ExeName is the program's file name.
+	X86ExeName = define(Spec{Key: "x86gate.exe_name", Command: "reddington-x86gate", Flag: "exe-name", FlagOnly: "a per-run argument",
+		Help: "the program's file name as the game ships it (default: the --target file's name)"})
+)
+
+// Settings of reddington-x86gate scaffold: the facts about the project and who hosts it.
+var (
+	// ScaffoldID is the repository name.
+	ScaffoldID = define(Spec{Key: "scaffold.id", Command: "reddington-x86gate", Flag: "id", FlagOnly: "a per-run argument",
+		Help: "repository name, for example simant-decomp"})
+	// ScaffoldTitle is the game's name.
+	ScaffoldTitle = define(Spec{Key: "scaffold.title", Command: "reddington-x86gate", Flag: "title", FlagOnly: "a per-run argument",
+		Help: "the game's name"})
+	// ScaffoldPublisher is the game's publisher.
+	ScaffoldPublisher = define(Spec{Key: "scaffold.publisher", Command: "reddington-x86gate", Flag: "publisher", Env: "REDDINGTON_SCAFFOLD_PUBLISHER",
+		Help: "the game's publisher"})
+	// ScaffoldBuild is the build of the program.
+	ScaffoldBuild = define(Spec{Key: "scaffold.build", Command: "reddington-x86gate", Flag: "build", Env: "REDDINGTON_SCAFFOLD_BUILD",
+		Default: "Win95 build", Help: "which build of the program"})
+	// ScaffoldRights is who holds the rights.
+	ScaffoldRights = define(Spec{Key: "scaffold.rights", Command: "reddington-x86gate", Flag: "rights", Env: "REDDINGTON_SCAFFOLD_RIGHTS",
+		Help: "who holds the rights, for the disclaimer (default: the publisher)"})
+	// ScaffoldOwner is the account that hosts the repository.
+	ScaffoldOwner = define(Spec{Key: "scaffold.owner", Command: "reddington-x86gate", Flag: "owner", Env: "REDDINGTON_SCAFFOLD_OWNER",
+		Help: "the account that hosts the repository, for links"})
+	// ScaffoldPrefix is the source file prefix.
+	ScaffoldPrefix = define(Spec{Key: "scaffold.prefix", Command: "reddington-x86gate", Flag: "prefix", Env: "REDDINGTON_SCAFFOLD_PREFIX",
+		Help: "source file prefix: src/<prefix>_<address>.cpp"})
+	// ScaffoldFlags are the starting compiler switches.
+	ScaffoldFlags = define(Spec{Key: "scaffold.flags", Command: "reddington-x86gate", Flag: "flags", Env: "REDDINGTON_SCAFFOLD_FLAGS",
+		DefaultDoc: "the family's starting switches", Help: "compiler switches"})
+)

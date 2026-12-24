@@ -109,6 +109,10 @@ type Config struct {
 	Build     Build     `toml:"build" json:"build"`
 	Work      Work      `toml:"work" json:"work"`
 	Agent     *Agent    `toml:"agent,omitempty" json:"agent,omitempty"`
+
+	// allowHTTP is the option the config was read with (see Options). It is not part of the document: it is never
+	// encoded, so it cannot change the hash.
+	allowHTTP bool
 }
 
 // Implemented by the config leg in parse.go / validate.go / hash.go.

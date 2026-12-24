@@ -102,13 +102,27 @@ func (c chainKey) Load(projectID string) (ed25519.PrivateKey, error) {
 			return key, nil
 		}
 	}
-	return nil, errors.New("worker: no submission key source available")
+	return nil, errors.New("worker: no submission key: give --submission-key, REDDINGTON_SUBMISSION_KEY or " +
+		"--submission-key-file, or opt in to the OS keyring with --use-keyring")
 }
 
-// DefaultKeySource prefers an explicit runtime seed (flag or environment) and
-// falls back to the OS keyring. Nothing here writes secrets anywhere.
+// DefaultKeySource prefers an explicit runtime seed (flag or environment) and falls back to the keyring only when one is
+// given: a nil keyring means the operator did not opt in. Nothing here writes secrets anywhere.
 func DefaultKeySource(lookup func(string) string, keyring platform.Keyring) KeySource {
-	return Chain(EnvKey{Lookup: lookup}, KeyringKey{Keyring: keyring})
+	return ConfiguredKeySource(lookup, "", keyring)
+}
+
+// ConfiguredKeySource tries the environment, then the named mode 600 file, then the keyring. A nil keyring means the
+// operator did not opt in to the OS keyring, and it is never consulted.
+func ConfiguredKeySource(lookup func(string) string, keyFile string, keyring platform.Keyring) KeySource {
+	sources := []KeySource{EnvKey{Lookup: lookup}}
+	if keyFile != "" {
+		sources = append(sources, KeyringKey{Keyring: platform.FileKeyring{Path: keyFile}})
+	}
+	if keyring != nil {
+		sources = append(sources, KeyringKey{Keyring: keyring})
+	}
+	return Chain(sources...)
 }
 
 // ParseSeed decodes a padded or unpadded base64 Ed25519 seed. The supplied

@@ -14,7 +14,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -24,6 +23,7 @@ import (
 	"reddington/internal/config"
 	"reddington/internal/contributor"
 	"reddington/internal/engine"
+	"reddington/internal/platform"
 	"reddington/internal/protocol"
 	"reddington/internal/server"
 	"reddington/internal/shard"
@@ -50,6 +50,9 @@ type SubmissionGate interface {
 // Options configures one worker run. Keys is resolved at submission time;
 // the key itself is never stored in Options' config or written to disk here.
 type Options struct {
+	// AllowHTTP accepts a plain http server URL on a private network (see config.HTTPHostAllowed).
+	AllowHTTP bool
+
 	ConfigPath    string
 	TreeDir       string
 	ServerURL     string
@@ -110,7 +113,7 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 	if err := validateOptions(opts); err != nil {
 		return Result{}, err
 	}
-	cfg, err := config.Load(opts.ConfigPath)
+	cfg, err := config.LoadWith(opts.ConfigPath, config.Options{AllowHTTP: opts.AllowHTTP})
 	if err != nil {
 		return Result{}, err
 	}
@@ -142,7 +145,7 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 	if serverURL == "" {
 		serverURL = cfg.Server.URL
 	}
-	serverURL, err = normalizeServerURL(serverURL)
+	serverURL, err = normalizeServerURL(serverURL, opts.AllowHTTP)
 	if err != nil {
 		return Result{}, err
 	}
@@ -472,7 +475,7 @@ func containsString(list []string, want string) bool {
 	return false
 }
 
-func normalizeServerURL(raw string) (string, error) {
+func normalizeServerURL(raw string, allowHTTP bool) (string, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return "", errors.New("worker: server URL required")
@@ -484,21 +487,13 @@ func normalizeServerURL(raw string) (string, error) {
 	switch u.Scheme {
 	case "https":
 	case "http":
-		if !isLoopback(u.Hostname()) {
+		if host := u.Hostname(); !platform.IsLoopbackHost(host) && (!allowHTTP || !config.HTTPHostAllowed(host)) {
 			return "", errors.New("worker: server URL must use https")
 		}
 	default:
 		return "", fmt.Errorf("worker: unsupported server URL scheme %q", u.Scheme)
 	}
 	return strings.TrimRight(raw, "/"), nil
-}
-
-func isLoopback(host string) bool {
-	if strings.EqualFold(host, "localhost") {
-		return true
-	}
-	ip := net.ParseIP(host)
-	return ip != nil && ip.IsLoopback()
 }
 
 func getJSON(ctx context.Context, client *http.Client, endpoint string, out any) error {

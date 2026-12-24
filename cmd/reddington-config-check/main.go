@@ -3,11 +3,13 @@
 package main
 
 import (
+	"flag"
 	"fmt"
 	"io"
 	"os"
 
 	"reddington/internal/config"
+	"reddington/internal/settings"
 )
 
 func main() {
@@ -15,11 +17,15 @@ func main() {
 }
 
 func run(args []string, stdout, stderr io.Writer) int {
-	if len(args) != 1 {
-		_, _ = fmt.Fprintln(stderr, "usage: reddington-config-check <path-to-config.toml>")
+	fs := flag.NewFlagSet("reddington-config-check", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	set := settings.New(fs, settings.ProcessEnv)
+	allowHTTP := set.Bool(settings.AllowHTTP)
+	if err := set.Parse(args); err != nil || fs.NArg() != 1 {
+		_, _ = fmt.Fprintln(stderr, "usage: reddington-config-check [--allow-http] <path-to-config.toml>")
 		return 2
 	}
-	c, err := config.Load(args[0])
+	c, err := config.LoadWith(fs.Arg(0), config.Options{AllowHTTP: *allowHTTP})
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "config check: %v\n", err)
 		return 1

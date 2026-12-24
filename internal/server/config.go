@@ -7,6 +7,8 @@ import (
 	"net"
 	"os"
 	"strconv"
+	"strings"
+	"time"
 
 	"reddington/internal/platform"
 )
@@ -47,6 +49,68 @@ type Config struct {
 	StateDir        string          `json:"state_dir"`
 	LeaseTTLSeconds int             `json:"lease_ttl_seconds"`
 	Projects        []ProjectConfig `json:"projects"`
+
+	// The fields below are optional: zero or empty takes the default, so a config file written before they existed is
+	// unchanged and a file with none of them stays byte-identical when it is saved.
+
+	// ReservedPorts lists the port ranges the listener refuses, "8000-8999,9100"; "none" refuses nothing. Empty takes
+	// DefaultReservedPorts.
+	ReservedPorts string `json:"reserved_ports,omitempty"`
+	// ConnectTTLSeconds is how long a connection code waits for the operator (default 600).
+	ConnectTTLSeconds int `json:"connect_ttl_seconds,omitempty"`
+	// MaxPendingPerIP is how many unapproved connection requests one source may hold (default 5).
+	MaxPendingPerIP int `json:"max_pending_per_ip,omitempty"`
+	// MaxPendingTotal bounds the table of unapproved connection requests (default 1000).
+	MaxPendingTotal int `json:"max_pending_total,omitempty"`
+	// SignatureWindowSeconds is how far a signed request's time may differ from the server's clock (default 300).
+	SignatureWindowSeconds int `json:"signature_window_seconds,omitempty"`
+	// ReadHeaderTimeout bounds how long a client may take to send request headers on the admin listener. It is a run-time
+	// setting only and is never written to the file. Zero takes DefaultReadHeaderTimeout.
+	ReadHeaderTimeout time.Duration `json:"-"`
+	// AllowHTTP lets the server serve a project whose config names a plain http server.url on a private network.
+	AllowHTTP bool `json:"allow_http,omitempty"`
+}
+
+// DefaultReservedPorts is the range the 8000s keep free for other services on the reference host.
+const DefaultReservedPorts = "8000-8999"
+
+// DefaultReadHeaderTimeout is how long a client may take to send request headers.
+const DefaultReadHeaderTimeout = 5 * time.Second
+
+// connectTTL is how long a connection code waits for the operator.
+func (c Config) connectTTL() time.Duration {
+	if c.ConnectTTLSeconds > 0 {
+		return time.Duration(c.ConnectTTLSeconds) * time.Second
+	}
+	return connectTTL
+}
+
+// maxPending returns the per-source and total limits of waiting connection requests.
+func (c Config) maxPending() (perIP, total int) {
+	perIP, total = maxPendingPerIP, maxPendingTotal
+	if c.MaxPendingPerIP > 0 {
+		perIP = c.MaxPendingPerIP
+	}
+	if c.MaxPendingTotal > 0 {
+		total = c.MaxPendingTotal
+	}
+	return perIP, total
+}
+
+// signatureWindow is how far a signed request's time may differ from the server clock.
+func (c Config) signatureWindow() time.Duration {
+	if c.SignatureWindowSeconds > 0 {
+		return time.Duration(c.SignatureWindowSeconds) * time.Second
+	}
+	return signatureWindow
+}
+
+// readHeaderTimeout is the admin listener's header timeout.
+func (c Config) readHeaderTimeout() time.Duration {
+	if c.ReadHeaderTimeout > 0 {
+		return c.ReadHeaderTimeout
+	}
+	return DefaultReadHeaderTimeout
 }
 
 // DefaultConfig returns a fail-closed starting point bound to loopback.
@@ -110,9 +174,9 @@ func LoadOrCreateConfig(path string) (*Config, error) {
 	return &defaultCfg, nil
 }
 
-// validateListenAddress rejects malformed addresses and the reserved 8000
-// range. An empty address falls back to the loopback default.
-func validateListenAddress(addr string) error {
+// validateListenAddress rejects malformed addresses and the reserved port ranges. An empty address falls back to the
+// loopback default; an empty reserved list takes DefaultReservedPorts.
+func validateListenAddress(addr, reserved string) error {
 	if addr == "" {
 		addr = DefaultListenAddr
 	}
@@ -124,8 +188,39 @@ func validateListenAddress(addr string) error {
 	if err != nil || port < 1 || port > 65535 {
 		return fmt.Errorf("invalid listen port %q in %q", portStr, addr)
 	}
-	if port >= 8000 && port <= 8999 {
-		return fmt.Errorf("listen port %d is in the reserved 8000 range", port)
+	ranges, err := ParsePortRanges(reserved)
+	if err != nil {
+		return err
+	}
+	for _, r := range ranges {
+		if port >= r[0] && port <= r[1] {
+			return fmt.Errorf("listen port %d is in the reserved range %d-%d", port, r[0], r[1])
+		}
 	}
 	return nil
+}
+
+// ParsePortRanges reads "8000-8999,9100" into inclusive ranges. Empty means DefaultReservedPorts and "none" means no range.
+func ParsePortRanges(spec string) ([][2]int, error) {
+	spec = strings.TrimSpace(spec)
+	if spec == "" {
+		spec = DefaultReservedPorts
+	}
+	if strings.EqualFold(spec, "none") {
+		return nil, nil
+	}
+	var ranges [][2]int
+	for _, part := range strings.Split(spec, ",") {
+		lo, hi, isRange := strings.Cut(strings.TrimSpace(part), "-")
+		first, err := strconv.Atoi(strings.TrimSpace(lo))
+		last := first
+		if err == nil && isRange {
+			last, err = strconv.Atoi(strings.TrimSpace(hi))
+		}
+		if err != nil || first < 1 || last > 65535 || first > last {
+			return nil, fmt.Errorf("invalid reserved port range %q (want N or N-M, 1 to 65535)", part)
+		}
+		ranges = append(ranges, [2]int{first, last})
+	}
+	return ranges, nil
 }

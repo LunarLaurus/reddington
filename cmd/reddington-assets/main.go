@@ -20,6 +20,7 @@ import (
 	"strings"
 
 	"reddington/internal/assets"
+	"reddington/internal/settings"
 )
 
 const usageText = "usage: reddington-assets install -manifest FILE -dest DIR [-only NAME]"
@@ -54,10 +55,16 @@ func (a *app) runContext(ctx context.Context, args []string, stdout, stderr io.W
 	}
 	fs := flag.NewFlagSet("reddington-assets install", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	manifestPath := fs.String("manifest", "", "path of the JSON asset manifest")
-	dest := fs.String("dest", "", "directory the assets are stored in")
-	only := fs.String("only", "", "install only the asset with this name")
-	if err := fs.Parse(args[1:]); err != nil || *manifestPath == "" || *dest == "" || fs.NArg() != 0 {
+	set := settings.New(fs, settings.ProcessEnv)
+	manifestPath := set.String(settings.AssetsManifest)
+	dest := set.String(settings.AssetsDest)
+	only := set.String(settings.AssetsOnly)
+	retries := set.Int(settings.AssetsRetries)
+	maxUnpacked := set.Int(settings.AssetsMaxUnpacked)
+	if err := set.Parse(args[1:]); err != nil || *manifestPath == "" || *dest == "" || fs.NArg() != 0 {
+		if err != nil {
+			_, _ = fmt.Fprintf(stderr, "reddington-assets: %v\n", err)
+		}
 		_, _ = fmt.Fprintln(stderr, usageText)
 		return 2
 	}
@@ -97,7 +104,8 @@ func (a *app) runContext(ctx context.Context, args []string, stdout, stderr io.W
 		manifest = kept
 	}
 	installer := assets.Installer{
-		Fetcher: assets.HTTPFetcher{Client: a.Client}, Retries: 2, Root: *dest, Getenv: a.Getenv,
+		Fetcher: assets.HTTPFetcher{Client: a.Client}, Retries: *retries, Root: *dest, Getenv: a.Getenv,
+		Limits: assets.UnpackLimits{MaxBytes: int64(*maxUnpacked)},
 	}
 	for _, m := range manifest {
 		got, err := installer.Install(ctx, "", "", m)

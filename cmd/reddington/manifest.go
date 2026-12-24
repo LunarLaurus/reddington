@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"reddington/internal/platform"
 	"reddington/internal/protocol"
 )
 
@@ -103,10 +104,12 @@ func verifyManifest(env SignedManifest, projectID, configHash, pinnedPublicKey s
 // a protocol.SignedEnvelope whose signed payload carries server_public_key.
 type HTTPManifestFetcher struct {
 	Client *http.Client
+	// AllowHTTP accepts a plain http server URL on a private network.
+	AllowHTTP bool
 }
 
 func (f HTTPManifestFetcher) FetchManifest(ctx context.Context, serverURL, projectID, configHash string) (SignedManifest, error) {
-	base, err := normalizeServerURL(serverURL)
+	base, err := normalizeServerURLWith(serverURL, f.AllowHTTP)
 	if err != nil {
 		return SignedManifest{}, err
 	}
@@ -201,7 +204,7 @@ func rawRepoConfigURL(repo string) (string, error) {
 	if u.User != nil {
 		u.User = nil
 	}
-	if u.Scheme != "https" && !isLoopback(u.Hostname()) {
+	if u.Scheme != "https" && !platform.IsLoopbackHost(u.Hostname()) {
 		return "", fmt.Errorf("repository URL must use https")
 	}
 	segments := strings.Split(strings.Trim(u.Path, "/"), "/")

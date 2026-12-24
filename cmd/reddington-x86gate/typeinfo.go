@@ -9,6 +9,7 @@ import (
 
 	"reddington/internal/adapters/x86/pe"
 	"reddington/internal/adapters/x86/typeinfo"
+	"reddington/internal/settings"
 )
 
 // runTypeinfo decodes the Borland type descriptor at each address given and, one level down, every field of it that is
@@ -18,8 +19,9 @@ import (
 func runTypeinfo(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("reddington-x86gate typeinfo", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	target := fs.String("target", "", "the original program (read only)")
-	if err := fs.Parse(args); err != nil {
+	set := settings.New(fs, settings.ProcessEnv)
+	target := set.String(settings.Target)
+	if err := set.Parse(args); err != nil {
 		return usageError(stderr, "typeinfo: "+err.Error())
 	}
 	if *target == "" || fs.NArg() == 0 {

@@ -14,6 +14,7 @@ import (
 	"reddington/internal/adapters/x86/pe"
 	"reddington/internal/adapters/x86/seedgen"
 	"reddington/internal/adapters/x86/seeds"
+	"reddington/internal/settings"
 )
 
 // runSeeds writes, for every program function the list does not hold whose instructions are a field getter, a setter,
@@ -23,14 +24,14 @@ import (
 func runSeeds(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("reddington-x86gate seeds", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	target := fs.String("target", "", "the original program (read only)")
-	table := fs.String("table", "", "the project's table of trusted functions, tables/functions.csv")
-	list := fs.String("functions", "", "the function list of matched functions, .reddington/functions.toml")
-	out := fs.String("out", "", "the folder the round's candidates and seeds.csv are written to (must not exist)")
-	round := fs.Int("round", 0, "which candidate of each function to write, from 0")
-	var flagSets stringList
-	fs.Var(&flagSets, "flags", "a switch set to try; repeat for several (default: the three the list uses most)")
-	if err := fs.Parse(args); err != nil {
+	set := settings.New(fs, settings.ProcessEnv)
+	target := set.String(settings.Target)
+	table := set.String(settings.X86Table)
+	list := set.String(settings.X86FunctionList)
+	out := set.String(settings.X86Out)
+	round := set.Int(settings.X86Round)
+	flagSets := set.List(settings.X86SwitchSets)
+	if err := set.Parse(args); err != nil {
 		return usageError(stderr, "seeds: "+err.Error())
 	}
 	if *target == "" || *table == "" || *list == "" || *out == "" || *round < 0 {
@@ -63,7 +64,7 @@ func runSeeds(args []string, stdout, stderr io.Writer) int {
 	for _, f := range fns {
 		matched[f.Address] = true
 	}
-	sets := []string(flagSets)
+	sets := *flagSets
 	if len(sets) == 0 {
 		sets = seedgen.CommonFlags(fns, 3)
 	}

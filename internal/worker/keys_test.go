@@ -105,3 +105,17 @@ func TestChainFallsBackToKeyring(t *testing.T) {
 		t.Fatal("chain accepted a project with no key source")
 	}
 }
+
+// With no key anywhere, the error names every way to supply one, the keyring opt-in included: a setup that used to fall
+// back to the OS keyring on its own learns what changed.
+func TestNoSubmissionKeyNamesEverySource(t *testing.T) {
+	_, err := ConfiguredKeySource(func(string) string { return "" }, "", nil).Load("p")
+	if err == nil {
+		t.Fatal("a key source with no key loaded one")
+	}
+	for _, want := range []string{"--submission-key", "REDDINGTON_SUBMISSION_KEY", "--submission-key-file", "--use-keyring"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q does not name %s", err, want)
+		}
+	}
+}

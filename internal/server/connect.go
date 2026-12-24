@@ -202,7 +202,8 @@ func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request) {
 			perIP++
 		}
 	}
-	if perIP >= maxPendingPerIP || len(conns.byToken) >= maxPendingTotal {
+	limitPerIP, limitTotal := s.cfg.maxPending()
+	if perIP >= limitPerIP || len(conns.byToken) >= limitTotal {
 		writeError(w, http.StatusTooManyRequests, "too_many_pending")
 		return
 	}
@@ -214,11 +215,11 @@ func (s *Server) handleConnect(w http.ResponseWriter, r *http.Request) {
 	}
 	p := &pendingConn{
 		code: code, project: req.Project, label: req.Label, key: ed25519.PublicKey(raw),
-		tokenHash: sha256.Sum256([]byte(token)), ip: ip, expires: now.Add(connectTTL), state: stateWaiting,
+		tokenHash: sha256.Sum256([]byte(token)), ip: ip, expires: now.Add(s.cfg.connectTTL()), state: stateWaiting,
 	}
 	conns.byCode[code] = p
 	conns.byToken[p.tokenHash] = p
-	writeJSON(w, http.StatusOK, ConnectResponse{Code: code, PollToken: token, ExpiresIn: int(connectTTL / time.Second)})
+	writeJSON(w, http.StatusOK, ConnectResponse{Code: code, PollToken: token, ExpiresIn: int(s.cfg.connectTTL() / time.Second)})
 }
 
 func (s *Server) handleConnectPoll(w http.ResponseWriter, r *http.Request) {

@@ -6,34 +6,27 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
 	"log"
 	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
-	"time"
 
 	"reddington/internal/kit"
 	"reddington/internal/server"
+	"reddington/internal/settings"
 )
 
 func main() {
 	if len(os.Args) > 1 && adminCommands[os.Args[1]] {
 		os.Exit(runAdmin(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 	}
-	defaultPath, err := server.DefaultConfigPath()
-	if err != nil {
-		log.Fatalf("default config path: %v", err)
-	}
-	configPath := flag.String("config", defaultPath, "path to the server JSON config file")
-	flag.Parse()
-
-	cfg, err := server.LoadOrCreateConfig(*configPath)
+	opts, err := resolveRun(os.Args[1:], settings.ProcessEnv, server.LoadOrCreateConfig)
 	if err != nil {
 		log.Fatalf("load config: %v", err)
 	}
+	cfg := opts.Config
 	srv, err := newServer(*cfg)
 	if err != nil {
 		log.Fatalf("initialise server: %v", err)
@@ -48,10 +41,10 @@ func main() {
 	httpServer := &http.Server{
 		Addr:              cfg.ListenAddress,
 		Handler:           srv.Handler(),
-		ReadHeaderTimeout: 5 * time.Second,
+		ReadHeaderTimeout: cfg.ReadHeaderTimeout,
 	}
 	go func() {
-		log.Printf("reddington-server listening on %s (config %s)", cfg.ListenAddress, *configPath)
+		log.Printf("reddington-server listening on %s (config %s)", cfg.ListenAddress, opts.ConfigPath)
 		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Fatalf("listen: %v", err)
 		}
@@ -60,7 +53,7 @@ func main() {
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
 	<-stop
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), opts.ShutdownTimeout)
 	defer cancel()
 	stopAdmin()
 	if err := httpServer.Shutdown(ctx); err != nil {
@@ -73,6 +66,7 @@ func main() {
 // anything else stops the start. A project with no config_path has no kit (its /agents.md answers 404).
 func newServer(cfg server.Config) (*server.Server, error) {
 	source := kit.NewSource(nil)
+	source.AllowHTTP = cfg.AllowHTTP
 	srv, err := server.New(cfg, server.WithKit(source), server.WithFunctions(source))
 	if err != nil {
 		return nil, err

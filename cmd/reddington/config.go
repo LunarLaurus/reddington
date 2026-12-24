@@ -8,20 +8,21 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"net"
 	"net/url"
 	"os"
 	"path"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"reddington/internal/assets"
 	"reddington/internal/config"
 	"reddington/internal/platform"
 	"reddington/internal/rom"
+	rds "reddington/internal/settings"
 )
 
-const defaultRepo = "https://github.com/jaytheham/body-harvest-decompilation"
+const defaultRepo = rds.DefaultDecompRepo
 
 type options struct {
 	Repo        string
@@ -33,31 +34,48 @@ type options struct {
 	Once        bool
 	TrustFP     string
 	ROM         string
+	// StatusHeaderTimeout bounds how long a status page client may take to send its request headers.
+	StatusHeaderTimeout time.Duration
+	// AllowHTTP accepts a plain http server URL on a private network.
+	AllowHTTP bool
 }
 
+// parseOptions reads the command line, then the environment, for the settings a run takes. The repository and the server
+// carry no default here: the resolver ranks the local settings file and the project config below the environment.
 func parseOptions(args []string, stderr io.Writer) (options, error) {
+	return parseOptionsEnv(args, stderr, rds.ProcessEnv)
+}
+
+// parseOptionsEnv is parseOptions with the environment given, so a test can supply one.
+func parseOptionsEnv(args []string, stderr io.Writer, env rds.Lookup) (options, error) {
 	var opts options
 	fs := flag.NewFlagSet("reddington", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	fs.StringVar(&opts.Repo, "repo", "", "decomp repository URL")
-	fs.StringVar(&opts.Server, "server", "", "coordinator server URL")
-	fs.StringVar(&opts.ConfigPath, "config", "", "path to a local settings file")
-	fs.BoolVar(&opts.Tidy, "tidy", false, "preview or apply asset tidy-up")
-	fs.BoolVar(&opts.ConfirmTidy, "confirm-tidy", false, "apply the tidy-up previewed by --tidy")
-	fs.IntVar(&opts.StatusPort, "status-port", 7070, "local status page port (loopback only)")
-	fs.BoolVar(&opts.Once, "once", false, "set up assets and exit without the status page")
-	fs.StringVar(&opts.TrustFP, "trust-server-fingerprint", "", "explicitly approve a server fingerprint")
+	set := rds.New(fs, env)
+	set.StringVar(&opts.Repo, rds.ClientRepo.WithDefault(""))
+	set.StringVar(&opts.Server, rds.ServerURL)
+	set.StringVar(&opts.ConfigPath, rds.ClientConfig)
+	set.BoolVar(&opts.Tidy, rds.ClientTidy)
+	set.BoolVar(&opts.ConfirmTidy, rds.ClientConfirmTidy)
+	set.IntVar(&opts.StatusPort, rds.ClientStatusPort)
+	set.BoolVar(&opts.Once, rds.ClientOnce)
+	set.StringVar(&opts.TrustFP, rds.ClientTrustFingerprint)
 	var target string
-	fs.StringVar(&target, "target", "",
-		"path to your own copy of the target, a ROM or an executable (verified by the project's sha256 set, never copied)")
-	fs.StringVar(&opts.ROM, "rom", "", "the same as --target, kept for existing setups")
-	if err := fs.Parse(args); err != nil {
+	set.StringVar(&target, rds.Target)
+	set.StringVar(&opts.ROM, rds.ClientROM)
+	set.DurationVar(&opts.StatusHeaderTimeout, rds.ClientStatusHeaderTimeout)
+	set.BoolVar(&opts.AllowHTTP, rds.AllowHTTP)
+	if err := set.Parse(args); err != nil {
 		return options{}, err
 	}
-	if target != "" && opts.ROM != "" && target != opts.ROM {
+	if target != "" && opts.ROM != "" && target != opts.ROM && set.Source(rds.Target.Key) == "flag" {
 		return options{}, fmt.Errorf("--target and --rom name different files; give one")
 	}
-	opts.ROM = firstNonEmpty(target, opts.ROM)
+	if set.Source(rds.Target.Key) == "flag" {
+		opts.ROM = firstNonEmpty(target, opts.ROM)
+	} else {
+		opts.ROM = firstNonEmpty(opts.ROM, target) // the flag --rom outranks the variable
+	}
 	if fs.NArg() != 0 {
 		return options{}, fmt.Errorf("unexpected positional arguments")
 	}
@@ -162,8 +180,11 @@ type repoConfigHints struct {
 	ROMHashes       []string
 }
 
-func parseRepoConfigHints(data []byte) repoConfigHints {
-	if c, err := config.Parse(data); err == nil && config.Validate(c) == nil {
+func parseRepoConfigHints(data []byte) repoConfigHints { return parseRepoConfigHintsWith(data, false) }
+
+// parseRepoConfigHintsWith is parseRepoConfigHints for a config whose server.url may be an http URL on a private network.
+func parseRepoConfigHintsWith(data []byte, allowHTTP bool) repoConfigHints {
+	if c, err := config.ParseWith(data, config.Options{AllowHTTP: allowHTTP}); err == nil && config.Validate(c) == nil {
 		hash, hashErr := config.ConfigHash(c)
 		id, idErr := config.ProjectID(c)
 		if hashErr == nil && idErr == nil {
@@ -236,11 +257,11 @@ type resolver struct {
 func (r *resolver) Resolve(ctx context.Context) (settings, error) {
 	env := r.Env
 	if env == nil {
-		env = os.Getenv
+		env = rds.ProcessEnv
 	}
 	local := r.Local
-	repo := firstNonEmpty(r.Opts.Repo, env("REDDINGTON_REPO"), local.Repo, defaultRepo)
-	server := firstNonEmpty(r.Opts.Server, env("REDDINGTON_SERVER"), local.Server)
+	repo := firstNonEmpty(r.Opts.Repo, rds.FromEnv(env, rds.ClientRepo), local.Repo, defaultRepo)
+	server := firstNonEmpty(r.Opts.Server, rds.FromEnv(env, rds.ServerURL), local.Server)
 
 	var hints repoConfigHints
 	if local.AssetManifest == "" && r.FetchRepoConfig != nil {
@@ -248,12 +269,12 @@ func (r *resolver) Resolve(ctx context.Context) (settings, error) {
 		if err != nil {
 			return settings{}, fmt.Errorf("fetch repo config: %w", err)
 		}
-		hints = parseRepoConfigHints(data)
+		hints = parseRepoConfigHintsWith(data, r.Opts.AllowHTTP)
 		if server == "" {
 			server = hints.ServerURL
 		}
 	}
-	server, err := normalizeServerURL(server)
+	server, err := normalizeServerURLWith(server, r.Opts.AllowHTTP)
 	if err != nil {
 		return settings{}, err
 	}
@@ -275,7 +296,7 @@ func (r *resolver) Resolve(ctx context.Context) (settings, error) {
 	}
 	fingerprint := ""
 	if server != "" {
-		fingerprint, err = fingerprintOf(server)
+		fingerprint, err = fingerprintOfWith(server, r.Opts.AllowHTTP)
 		if err != nil {
 			return settings{}, err
 		}
@@ -346,7 +367,18 @@ func deriveProjectID(repo string) string {
 	return out
 }
 
-func normalizeServerURL(raw string) (string, error) {
+// plainHTTPAllowed says whether a URL that is not https may be used: a loopback host always, and with allowHTTP an http URL
+// to a private-network host (see config.HTTPHostAllowed).
+func plainHTTPAllowed(u *url.URL, allowHTTP bool) bool {
+	host := u.Hostname()
+	return platform.IsLoopbackHost(host) || allowHTTP && u.Scheme == "http" && config.HTTPHostAllowed(host)
+}
+
+func normalizeServerURL(raw string) (string, error) { return normalizeServerURLWith(raw, false) }
+
+// normalizeServerURLWith is normalizeServerURL where, when allowHTTP is set, a plain http URL to a private-network host
+// (see config.HTTPHostAllowed) is accepted as well as a loopback one.
+func normalizeServerURLWith(raw string, allowHTTP bool) (string, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return "", nil
@@ -358,7 +390,7 @@ func normalizeServerURL(raw string) (string, error) {
 	if u.User != nil {
 		u.User = nil
 	}
-	if u.Scheme != "https" && !isLoopback(u.Hostname()) {
+	if u.Scheme != "https" && !plainHTTPAllowed(u, allowHTTP) {
 		return "", fmt.Errorf("server URL must use https")
 	}
 	u.RawQuery = ""
@@ -367,16 +399,11 @@ func normalizeServerURL(raw string) (string, error) {
 	return u.String(), nil
 }
 
-func isLoopback(host string) bool {
-	if strings.EqualFold(host, "localhost") {
-		return true
-	}
-	ip := net.ParseIP(host)
-	return ip != nil && ip.IsLoopback()
-}
+func fingerprintOf(server string) (string, error) { return fingerprintOfWith(server, false) }
 
-func fingerprintOf(server string) (string, error) {
-	clean, err := normalizeServerURL(server)
+// fingerprintOfWith is fingerprintOf for a server URL that may be an allowed http one.
+func fingerprintOfWith(server string, allowHTTP bool) (string, error) {
+	clean, err := normalizeServerURLWith(server, allowHTTP)
 	if err != nil {
 		return "", err
 	}

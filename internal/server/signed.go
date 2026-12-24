@@ -39,7 +39,7 @@ func (s *Server) checkSignedRequestLocked(reg Registration, id string, signedAt 
 		return err
 	}
 	delta := time.Unix(signedAt, 0).Sub(s.now())
-	if delta < -signatureWindow || delta > signatureWindow {
+	if window := s.cfg.signatureWindow(); delta < -window || delta > window {
 		return &authError{http.StatusUnauthorized, "stale_signature"}
 	}
 	if len(sig) == 0 || !ed25519.Verify(key, payload, sig) {

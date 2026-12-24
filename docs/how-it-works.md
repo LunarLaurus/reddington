@@ -270,7 +270,7 @@ the [README](../README.md#what-it-supports).
   status page; `reddington-worker` leases a shard, generates candidates and
   submits signed rows. With `--process` the worker also runs the authoritative
   gate and opens a dry-run attributed PR. Real PR creation needs an explicit
-  `--real-pr` and a keyring token; no token is bundled or logged.
+  `--real-pr` and a token source (file, named variable or keyring); no token is bundled or logged.
 - There is no Python sidecar. Vector ingestion is implemented in Go; Qdrant,
   Memgraph and Ollama are server-side integration points, not a required client
   dependency.

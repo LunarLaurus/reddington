@@ -72,7 +72,7 @@ func validateConfig(c *Config) error {
 	if err := validateROMOrTarget(c); err != nil {
 		return err
 	}
-	if err := validateServer(c.Server); err != nil {
+	if err := validateServer(c.Server, c.allowHTTP); err != nil {
 		return err
 	}
 	if err := validateToolchain(c.Toolchain); err != nil {
@@ -199,8 +199,8 @@ func validateROM(r ROM) error {
 	return nil
 }
 
-func validateServer(s Server) error {
-	if err := requireHTTPS("server.url", s.URL); err != nil {
+func validateServer(s Server, allowHTTP bool) error {
+	if err := requireServerURL("server.url", s.URL, allowHTTP); err != nil {
 		return err
 	}
 	if s.PublicKey == "" {

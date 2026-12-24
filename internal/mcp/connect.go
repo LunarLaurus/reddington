@@ -11,15 +11,17 @@ import (
 	"reddington/internal/platform"
 )
 
-// ContributorStore keeps one contributor identity per server and project in the OS keyring. It is the keyring-only face of
+// ContributorStore keeps one contributor identity per server and project in a key file or, when opted in, the OS keyring. It is the face of
 // contributor.Store, which the worker shares.
 type ContributorStore struct {
-	Keyring   platform.Keyring
+	Keyring platform.Keyring
+	// KeyFile keeps the identity in this mode 0600 file instead of a keyring.
+	KeyFile   string
 	ServerURL string
 }
 
 func (s ContributorStore) inner() contributor.Store {
-	return contributor.Store{Keyring: s.Keyring, ServerURL: s.ServerURL}
+	return contributor.Store{Keyring: s.Keyring, KeyFile: s.KeyFile, ServerURL: s.ServerURL}
 }
 
 // Load returns the id and key of an approved identity for the project; ok is false when there is none.

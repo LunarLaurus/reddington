@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"reddington/internal/server"
+	"reddington/internal/settings"
 )
 
 // adminCommands are the subcommands that talk to a running server's admin listener.
@@ -34,7 +35,12 @@ func runAdmin(args []string, in io.Reader, out, errw io.Writer) int {
 		_, _ = fmt.Fprintln(errw, "default config path:", err)
 		return 1
 	}
-	configPath := fs.String("config", defaultPath, "path to the server JSON config file")
+	var configPath, stateDirFlag string
+	var timeout time.Duration
+	set := settings.New(fs, settings.ProcessEnv)
+	set.StringVar(&configPath, settings.ServerConfig.WithDefault(defaultPath))
+	set.StringVar(&stateDirFlag, settings.ServerStateDir)
+	set.DurationVar(&timeout, settings.ServerAdminTimeout)
 	// Flags may come before or after the positional argument (approve CODE --config FILE).
 	if err := fs.Parse(args[1:]); err != nil {
 		return 2
@@ -47,17 +53,24 @@ func runAdmin(args []string, in io.Reader, out, errw io.Writer) int {
 		}
 		positional = append([]string{head}, fs.Args()...)
 	}
-	cfg, err := server.LoadConfig(*configPath)
+	if err := set.Resolve(); err != nil {
+		_, _ = fmt.Fprintln(errw, err)
+		return 2
+	}
+	cfg, err := server.LoadConfig(configPath)
 	if err != nil {
 		_, _ = fmt.Fprintln(errw, "load config:", err)
 		return 1
+	}
+	if stateDirFlag != "" {
+		cfg.StateDir = stateDirFlag
 	}
 	stateDir, err := server.ResolveStateDir(*cfg)
 	if err != nil {
 		_, _ = fmt.Fprintln(errw, err)
 		return 1
 	}
-	client, err := newAdminClient(stateDir)
+	client, err := newAdminClient(stateDir, timeout)
 	if err != nil {
 		_, _ = fmt.Fprintln(errw, err)
 		return 1
@@ -101,12 +114,12 @@ type adminClient struct {
 	http  *http.Client
 }
 
-func newAdminClient(stateDir string) (*adminClient, error) {
+func newAdminClient(stateDir string, timeout time.Duration) (*adminClient, error) {
 	addr, token, err := server.ReadAdminDescriptor(stateDir)
 	if err != nil {
 		return nil, err
 	}
-	return &adminClient{base: "http://" + addr, token: token, http: &http.Client{Timeout: 10 * time.Second}}, nil
+	return &adminClient{base: "http://" + addr, token: token, http: &http.Client{Timeout: timeout}}, nil
 }
 
 // call sends one admin request and returns the status and body.

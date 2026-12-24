@@ -17,7 +17,7 @@ import (
 
 	"reddington/internal/config"
 	"reddington/internal/mcp"
-	"reddington/internal/platform"
+	"reddington/internal/settings"
 	"reddington/internal/treescope"
 	"reddington/internal/worker"
 )
@@ -40,7 +40,47 @@ type backendOptions struct {
 	CompilerDir   string
 	FunctionsFile string
 	SymbolsFile   string
+	// AllowHTTP accepts a plain http server.url on a private network in the project config.
+	AllowHTTP bool
+	// UseKeyring opts in to the OS keyring for the keys; otherwise a key file or the environment is used.
+	UseKeyring bool
+	// ContributorKeyFile and SubmissionKeyFile are the mode 0600 files that hold the keys.
+	ContributorKeyFile, SubmissionKeyFile string
 }
+
+// boundOptions is a backendOptions bound to a settings set; parse fills it.
+type boundOptions struct {
+	options backendOptions
+	set     *settings.Set
+}
+
+// bindBackendOptions declares the bridge's settings on fs.
+func bindBackendOptions(fs *flag.FlagSet, env settings.Lookup) *boundOptions {
+	b := &boundOptions{set: settings.New(fs, env)}
+	o := &b.options
+	b.set.StringVar(&o.ServerURL, settings.ServerURL)
+	b.set.StringVar(&o.PublicKey, settings.MCPKey)
+	b.set.StringVar(&o.Identity, settings.MCPIdentity)
+	b.set.StringVar(&o.PriorPath, settings.MCPPriors)
+	b.set.StringVar(&o.OutboxPath, settings.MCPOutbox)
+	b.set.IntVar(&o.RateLimit, settings.MCPRateLimit)
+	b.set.IntVar(&o.RateWindow, settings.MCPRateWindow)
+	b.set.BoolVar(&o.Submit, settings.MCPSubmit)
+	b.set.StringVar(&o.ConfigPath, settings.ProjectConfig)
+	b.set.StringVar(&o.TreeDir, settings.Tree)
+	b.set.StringVar(&o.Target, settings.Target)
+	b.set.StringVar(&o.CompilerDir, settings.CompilerDir)
+	b.set.StringVar(&o.SymbolsFile, settings.SymbolsFile)
+	b.set.StringVar(&o.FunctionsFile, settings.FunctionsFile)
+	b.set.BoolVar(&o.AllowHTTP, settings.AllowHTTP)
+	b.set.BoolVar(&o.UseKeyring, settings.UseKeyring)
+	b.set.StringVar(&o.ContributorKeyFile, settings.ContributorKeyFile)
+	b.set.StringVar(&o.SubmissionKeyFile, settings.SubmissionKeyFile)
+	return b
+}
+
+// parse reads the arguments, then the environment.
+func (b *boundOptions) parse(args []string) error { return b.set.Parse(args) }
 
 func (o backendOptions) backend() (*mcp.HTTPBackend, error) {
 	if o.Identity == "" {
@@ -57,6 +97,8 @@ func (o backendOptions) backend() (*mcp.HTTPBackend, error) {
 	if err != nil || len(key) != 32 {
 		return nil, errors.New("public key must be base64 of a 32-byte Ed25519 key")
 	}
+	keyring := withOptIn(nil, o.UseKeyring)
+	store := mcpStore(o.ContributorKeyFile, keyring, o.ServerURL)
 	var keys mcp.KeySource
 	var scoring *mcp.Scoring
 	if o.Submit {
@@ -67,10 +109,10 @@ func (o backendOptions) backend() (*mcp.HTTPBackend, error) {
 		if scoring, err = o.scoring(); err != nil {
 			return nil, err
 		}
-		keys = worker.DefaultKeySource(os.Getenv, platform.OSKeyring{})
+		keys = worker.ConfiguredKeySource(settings.ProcessEnv, o.SubmissionKeyFile, keyring)
 	}
 	return &mcp.HTTPBackend{
-		Contributors: &mcp.ContributorStore{Keyring: platform.OSKeyring{}, ServerURL: o.ServerURL},
+		Contributors: &store,
 		ServerURL:    o.ServerURL,
 		ServerKey:    key,
 		Identity:     o.Identity,
@@ -85,7 +127,7 @@ func (o backendOptions) backend() (*mcp.HTTPBackend, error) {
 // scoring builds what the submit tool scores with: the checkout and the worker's own scorer, which runs the project's pinned
 // verify command, so the bridge judges a candidate exactly as the worker and the trusted verifier do.
 func (o backendOptions) scoring() (*mcp.Scoring, error) {
-	cfg, err := config.Load(o.ConfigPath)
+	cfg, err := config.LoadWith(o.ConfigPath, config.Options{AllowHTTP: o.AllowHTTP})
 	if err != nil {
 		return nil, fmt.Errorf("--config: %w", err)
 	}
@@ -124,28 +166,18 @@ func Run(in io.Reader, out io.Writer, server *mcp.Server) error {
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "connect" {
 		ctx, stop := connectContext()
-		code := runConnect(ctx, os.Args[2:], os.Stdout, os.Stderr, platform.OSKeyring{})
+		code := runConnect(ctx, os.Args[2:], os.Stdout, os.Stderr, nil)
 		stop()
 		os.Exit(code)
 	}
-	var opts backendOptions
-	flag.StringVar(&opts.ServerURL, "server", "", "Reddington server base URL")
-	flag.StringVar(&opts.PublicKey, "key", "", "base64 pinned server public key")
-	flag.StringVar(&opts.Identity, "identity", "", "contributor identity (never a token)")
-	flag.StringVar(&opts.PriorPath, "priors", "", "optional JSONL prior store")
-	flag.StringVar(&opts.OutboxPath, "outbox", "", "optional JSONL candidate outbox")
-	flag.IntVar(&opts.RateLimit, "rate-limit", 30, "candidate actions per window")
-	flag.IntVar(&opts.RateWindow, "rate-window", 3600, "rate window in seconds")
-	flag.BoolVar(&opts.Submit, "submit", false, "let the submit tool score your source and sign the result row with your contributor key (environment or OS keychain)")
-	flag.StringVar(&opts.ConfigPath, "config", "", "with --submit: the project's .reddington/config.toml")
-	flag.StringVar(&opts.TreeDir, "tree", "", "with --submit: your checkout of the project")
-	flag.StringVar(&opts.Target, "target", "", "with --submit: your copy of the target executable")
-	flag.StringVar(&opts.CompilerDir, "compiler-dir", "", "with --submit: the unpacked compiler directory")
-	flag.StringVar(&opts.SymbolsFile, "symbols", "", "the pinned symbol map, outside the checkout (when the config names work.symbols)")
-	flag.StringVar(&opts.FunctionsFile, "functions", "", "with --submit: the pinned function list, outside the checkout")
-	flag.Parse()
+	fs := flag.NewFlagSet("reddington-mcp", flag.ExitOnError)
+	opts := bindBackendOptions(fs, settings.ProcessEnv)
+	if err := opts.parse(os.Args[1:]); err != nil {
+		fmt.Fprintln(os.Stderr, "reddington-mcp:", err)
+		os.Exit(2)
+	}
 
-	backend, err := opts.backend()
+	backend, err := opts.options.backend()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "reddington-mcp:", err)
 		os.Exit(2)

@@ -13,7 +13,6 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"time"
 
 	"reddington/internal/platform"
 )
@@ -217,7 +216,7 @@ func (s *Server) ServeAdmin() (stop func(), err error) {
 		_ = ln.Close()
 		return nil, err
 	}
-	hs := &http.Server{Handler: s.AdminHandler(token), ReadHeaderTimeout: 5 * time.Second}
+	hs := &http.Server{Handler: s.AdminHandler(token), ReadHeaderTimeout: s.cfg.readHeaderTimeout()}
 	go func() { _ = hs.Serve(ln) }()
 	path := filepath.Join(s.stateDir, "admin.json")
 	return func() {

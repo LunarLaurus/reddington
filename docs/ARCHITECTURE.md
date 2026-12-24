@@ -56,7 +56,7 @@ local outbox; they never verify, sign or open PRs.
 - `reddington` does contributor setup and the status page. `reddington-worker`
   leases, generates with `permute`, submits signed rows and, with `--process`,
   runs the authoritative gate and publishes an attributed dry-run PR. Real PR
-  creation is an explicit `--real-pr` opt-in using a keyring token at runtime.
+  creation is an explicit `--real-pr` opt-in using a token read at runtime from a file, a named variable or, when asked, the OS keyring.
 - There is no Python sidecar; vector ingest is Go code on the server side.
 
 See [How it works](how-it-works.md) for the plain-language version.

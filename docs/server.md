@@ -1,14 +1,15 @@
 # Reddington server control plane
 
 The server is the trusted coordinator. It runs on the operator's own machine,
-binds to loopback by default, and is reached through an outbound-only
-Cloudflare Tunnel. It registers projects, publishes signed manifests, leases
+binds to loopback by default, and is reached however you choose to expose it: a
+direct bind, a reverse proxy or an outbound-only tunnel (docs/DEPLOYMENT.md). It registers projects, publishes signed manifests, leases
 deterministic shards, accepts idempotent result rows, keeps a JSONL ledger and
 serves a signed public metrics feed.
 
-Default bind address: `127.0.0.1:7071`. Ports in the 8000–8999 range are never
-used (they belong to other agents). The server refuses to start if the
-configured port falls in that range.
+Default bind address: `127.0.0.1:7071`. The server refuses to start if the
+configured port falls in a reserved range, `8000-8999` by default; the ranges are
+the `reserved_ports` setting (`none` allows every port). Every setting here is
+also a flag and an environment variable: see docs/settings.md.
 
 Packages owned by this leg: `internal/server/**`, `cmd/reddington-server/**`.
 Wire data types come from `internal/protocol/contract.go`; signing and canonical
@@ -47,8 +48,13 @@ the file does not exist. `SIGINT`/`SIGTERM` trigger a graceful shutdown.
 
 Rules:
 
-- `listen_address` must be `host:port` with a port outside 8000–8999. Loopback
-  is the default and the recommended bind behind a tunnel.
+- `listen_address` must be `host:port` with a port outside the reserved ranges
+  (`reserved_ports`, default `8000-8999`). Loopback is the default and the
+  recommended bind behind a tunnel or a reverse proxy.
+- Optional keys, each with a flag and a variable (docs/settings.md): `reserved_ports`,
+  `connect_ttl_seconds`, `max_pending_per_ip`, `max_pending_total`, `signature_window_seconds`
+  and `allow_http`. A zero or empty value takes the built-in default, and a default is never
+  written back to the file.
 - `state_dir` holds `ledger.jsonl` and the default signing key. An empty value
   resolves through `platform.StateDir("reddington")`.
 - `projects[].config_hash` is a SHA-256 hex digest; `base_commit` is a hex git

@@ -16,6 +16,7 @@ import (
 	"reddington/internal/assets"
 	"reddington/internal/platform"
 	"reddington/internal/rom"
+	rds "reddington/internal/settings"
 )
 
 type app struct {
@@ -101,7 +102,7 @@ func (a *app) Run(ctx context.Context, args []string, stdout, stderr io.Writer) 
 	}
 
 	r := &resolver{
-		Opts: opts, Env: os.Getenv, Local: local,
+		Opts: opts, Env: rds.ProcessEnv, Local: local,
 		FetchRepoConfig: a.fetchRepoConfig, App: name,
 	}
 	s, err := r.Resolve(ctx)
@@ -132,7 +133,7 @@ func (a *app) Run(ctx context.Context, args []string, stdout, stderr io.Writer) 
 	} else {
 		fetcher := a.ManifestFetcher
 		if fetcher == nil {
-			fetcher = HTTPManifestFetcher{}
+			fetcher = HTTPManifestFetcher{AllowHTTP: opts.AllowHTTP}
 		}
 		env, err := fetcher.FetchManifest(ctx, s.Server, s.ProjectID, s.ConfigHash)
 		if err != nil {
@@ -210,7 +211,7 @@ func (a *app) Run(ctx context.Context, args []string, stdout, stderr io.Writer) 
 	if err != nil {
 		return fmt.Errorf("status page: %w", err)
 	}
-	server := newStatusServer(handler)
+	server := newStatusServerTimeout(handler, opts.StatusHeaderTimeout)
 	go func() { _ = server.Serve(listener) }()
 	_, _ = fmt.Fprintf(stdout, "status page: http://127.0.0.1:%d/\n", opts.StatusPort)
 	<-ctx.Done()
@@ -221,7 +222,15 @@ func (a *app) Run(ctx context.Context, args []string, stdout, stderr io.Writer) 
 // headers to the local status page.
 const statusReadHeaderTimeout = 10 * time.Second
 
-// newStatusServer builds the HTTP server for the local status page.
+// newStatusServer builds the HTTP server for the local status page with the default header timeout.
 func newStatusServer(handler http.Handler) *http.Server {
-	return &http.Server{Handler: handler, ReadHeaderTimeout: statusReadHeaderTimeout}
+	return newStatusServerTimeout(handler, statusReadHeaderTimeout)
+}
+
+// newStatusServerTimeout builds the status page server; a timeout of zero or less takes the default.
+func newStatusServerTimeout(handler http.Handler, readHeaderTimeout time.Duration) *http.Server {
+	if readHeaderTimeout <= 0 {
+		readHeaderTimeout = statusReadHeaderTimeout
+	}
+	return &http.Server{Handler: handler, ReadHeaderTimeout: readHeaderTimeout}
 }

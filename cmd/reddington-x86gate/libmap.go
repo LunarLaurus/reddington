@@ -9,6 +9,7 @@ import (
 	"reddington/internal/adapters/x86/libmatch"
 	"reddington/internal/adapters/x86/ne"
 	"reddington/internal/adapters/x86/omf"
+	"reddington/internal/settings"
 )
 
 // verdictNames are the words libmap prints for each verdict.
@@ -23,11 +24,11 @@ var verdictNames = map[libmatch.Verdict]string{
 func runLibmap(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("reddington-x86gate libmap", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	target := flags.String("target", "", "the 16-bit program (NE)")
-	segment := flags.Int("segment", 0, "the number of the code segment to search")
-	libs := &stringList{}
-	flags.Var(libs, "lib", "an OMF library; give it once per library")
-	if err := flags.Parse(args); err != nil {
+	set := settings.New(flags, settings.ProcessEnv)
+	target := set.String(settings.Target)
+	segment := set.Int(settings.X86Segment)
+	libs := set.List(settings.X86Lib)
+	if err := set.Parse(args); err != nil {
 		return usageError(stderr, "libmap: "+err.Error())
 	}
 	if *target == "" || *segment < 1 || len(*libs) == 0 {

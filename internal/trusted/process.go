@@ -236,14 +236,29 @@ func (o *onceVerifier) Verify(in verify.Input) (verify.Verdict, error) {
 }
 
 // RealPRCreatorFromKeyring is the explicit opt-in for real PR creation. The
-// token is fetched from an OS keyring at call time, is never read from a file
-// or the environment here, and is never stored in the processor.
+// token is fetched from the Keyring at call time and is never stored in the
+// processor. This package reads no file or environment variable itself: an
+// environment or file store is a platform.Keyring the caller supplies.
 func RealPRCreatorFromKeyring(keyring platform.Keyring, service, user, baseURL string) (prbot.PRCreator, error) {
+	return RealPRCreatorWith(keyring, service, user, baseURL, nil)
+}
+
+// RealPRCreatorWith is RealPRCreatorFromKeyring for any Keyring (an environment variable or a file as well as the OS
+// store), with tune applied to the creator before it is returned: the HTTP client, the User-Agent. The token is still
+// fetched here, from the keyring, and goes nowhere else.
+func RealPRCreatorWith(keyring platform.Keyring, service, user, baseURL string, tune func(*prbot.HTTPCreator)) (prbot.PRCreator, error) {
 	token, err := prbot.TokenFromKeyring(keyring, service, user)
 	if err != nil {
 		return nil, err // keyring errors may echo secrets; never wrap their text
 	}
-	return prbot.NewHTTPCreator(baseURL, token)
+	creator, err := prbot.NewHTTPCreator(baseURL, token)
+	if err != nil {
+		return nil, err
+	}
+	if tune != nil {
+		tune(creator)
+	}
+	return creator, nil
 }
 
 // fillFuncBytes sets the placeholder data of a func-bytes verification: the typed data from the caller, the pins and the

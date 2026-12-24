@@ -25,6 +25,8 @@ type Source struct {
 	Now      func() time.Time
 	ClaimTTL time.Duration
 	LeaseTTL time.Duration
+	// AllowHTTP accepts a project config whose server.url is a plain http URL on a private network.
+	AllowHTTP bool
 
 	mu       sync.RWMutex
 	ledger   Ledger
@@ -63,7 +65,7 @@ func (s *Source) SetLedger(ledger Ledger) {
 // the hash the project was registered with. When the config names a function list, the list is read from the same folder
 // and its SHA-256 must match the config's pin. Anything wrong is an error and the project is not served.
 func (s *Source) Add(projectID, configPath, wantHash string) error {
-	cfg, err := config.Load(configPath)
+	cfg, err := config.LoadWith(configPath, config.Options{AllowHTTP: s.AllowHTTP})
 	if err != nil {
 		return fmt.Errorf("kit: load %s: %w", configPath, err)
 	}

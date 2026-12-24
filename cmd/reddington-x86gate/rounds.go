@@ -16,10 +16,8 @@ import (
 	"reddington/internal/adapters/x86/gate"
 	"reddington/internal/adapters/x86/pe"
 	"reddington/internal/adapters/x86/seedgen"
+	"reddington/internal/settings"
 )
-
-// defaultMaxRounds bounds how many candidates of each function rounds tries.
-const defaultMaxRounds = 32
 
 // roundEntry is one seed function and its candidates, in the order the readers give them.
 type roundEntry struct {
@@ -39,12 +37,11 @@ func runRounds(args []string, stdout, stderr io.Writer, runner gate.Runner) int 
 	fs := flag.NewFlagSet("reddington-x86gate rounds", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	c := addCommon(fs)
-	table := fs.String("table", "", "the project's table of trusted functions, tables/functions.csv")
-	out := fs.String("out", "", "the folder for the rounds, the accepted sources and accepted.csv (must not exist)")
-	maxRounds := fs.Int("max-rounds", defaultMaxRounds, "the most candidates of each function to try")
-	jobs := fs.Int("jobs", defaultJobs, "functions checked at once (1 to 4; more is cut to 4)")
-	var flagSets stringList
-	fs.Var(&flagSets, "flags", "a switch set to try; repeat for several (default: the three the list uses most)")
+	table := c.set.String(settings.X86Table)
+	out := c.set.String(settings.X86Out)
+	maxRounds := c.set.Int(settings.X86MaxRounds)
+	jobs := c.set.Int(settings.X86Jobs)
+	flagSets := c.set.List(settings.X86SwitchSets)
 	if err := parse(fs, args, c, namedFlag{"--table", table}, namedFlag{"--out", out}); err != nil {
 		return usageError(stderr, "rounds: "+err.Error())
 	}
@@ -64,7 +61,7 @@ func runRounds(args []string, stdout, stderr io.Writer, runner gate.Runner) int 
 	if err != nil {
 		return usageError(stderr, "rounds: "+err.Error())
 	}
-	entries, err := seedEntries(cfg.Target, *table, fns, flagSets)
+	entries, err := seedEntries(cfg.Target, *table, fns, *flagSets)
 	if err != nil {
 		return usageError(stderr, "rounds: "+err.Error())
 	}

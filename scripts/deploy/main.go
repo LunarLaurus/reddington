@@ -3,22 +3,40 @@ package main
 import (
 	"flag"
 	"fmt"
+	"io"
 	"os"
+
+	"reddington/internal/settings"
 )
 
 func main() {
-	configPath := flag.String("write-config", "", "path to write the tunnel config")
-	hostname := flag.String("hostname", "coordinator.example.org", "tunnel hostname")
-	service := flag.String("service", "reddington-server:7071", "upstream service")
-	flag.Parse()
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+}
 
+// run writes the tunnel config and returns the exit status: 0 done, 1 the write failed, 2 bad arguments.
+func run(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("deploy", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	set := settings.New(fs, settings.ProcessEnv)
+	configPath := set.String(settings.DeployWriteConfig)
+	hostname := set.String(settings.DeployHostname)
+	service := set.String(settings.DeployService)
+	if err := set.Parse(args); err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 2
+	}
+	if *hostname == "" {
+		_, _ = fmt.Fprintln(stderr, "deploy: --hostname (or REDDINGTON_TUNNEL_HOSTNAME) is required: the public hostname of your coordinator")
+		return 2
+	}
 	if *configPath == "" {
-		fmt.Fprintln(os.Stderr, "usage: deploy --write-config PATH [--hostname H] [--service S]")
-		os.Exit(2)
+		_, _ = fmt.Fprintln(stderr, "usage: deploy --write-config PATH --hostname H [--service S]")
+		return 2
 	}
 	if err := WriteTunnelConfig(*configPath, *hostname, *service); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+		_, _ = fmt.Fprintln(stderr, err)
+		return 1
 	}
-	fmt.Printf("wrote %s\n", *configPath)
+	_, _ = fmt.Fprintf(stdout, "wrote %s\n", *configPath)
+	return 0
 }

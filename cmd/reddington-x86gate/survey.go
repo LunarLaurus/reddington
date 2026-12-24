@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"reddington/internal/adapters/x86/survey"
+	"reddington/internal/settings"
 )
 
 // runSurvey lists the programs of a game's folder and writes the module file, .reddington/modules.toml: the facts each
@@ -21,11 +22,12 @@ import (
 func runSurvey(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("reddington-x86gate survey", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	dir := flags.String("dir", "", "the game's folder, as installed (read only)")
-	target := flags.String("target", "", "the game's program, a path below --dir")
-	out := flags.String("out", ".reddington/modules.toml", "the module file")
-	check := flags.Bool("check", false, "write nothing; exit 1 when the module file is not current")
-	if err := flags.Parse(args); err != nil {
+	set := settings.New(flags, settings.ProcessEnv)
+	dir := set.String(settings.X86Dir)
+	target := set.String(settings.Target)
+	out := set.String(settings.X86Out.WithDefault(".reddington/modules.toml"))
+	check := set.Bool(settings.X86Check)
+	if err := set.Parse(args); err != nil {
 		return usageError(stderr, "survey: "+err.Error())
 	}
 	if *dir == "" || *target == "" {

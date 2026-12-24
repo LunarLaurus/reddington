@@ -14,10 +14,8 @@ import (
 	"time"
 
 	"reddington/internal/adapters/x86/gate"
+	"reddington/internal/settings"
 )
-
-// defaultJobs is how many functions regress checks at once unless --jobs says otherwise.
-const defaultJobs = 2
 
 // outcome classes of one function in a regress or stitch run.
 const (
@@ -110,12 +108,10 @@ func runRegress(args []string, stdout, stderr io.Writer, runner gate.Runner) int
 	fs := flag.NewFlagSet("reddington-x86gate regress", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	c := addCommon(fs)
-	jobs := fs.Int("jobs", defaultJobs, "functions checked at once (1 to 4; more is cut to 4)")
-	asJSON := fs.Bool("json", false, "write a machine-readable report instead of one line per function")
-	table := fs.String("csv", "", "also write the gate table, for a repository's progress page: address, size, verdict, "+
-		"resolved and masked of each function, no detail")
-	inlineTable := fs.String("inline-csv", "", "also write the inline functions the compiler wrote that SAME functions "+
-		"proved equal to the target: address, size, masked, the compiler's name and the function that proved it")
+	jobs := c.set.Int(settings.X86Jobs)
+	asJSON := c.set.Bool(settings.X86JSON)
+	table := c.set.String(settings.X86CSV)
+	inlineTable := c.set.String(settings.X86InlineCSV)
 	if err := parse(fs, args, c); err != nil {
 		return usageError(stderr, err.Error())
 	}

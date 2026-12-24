@@ -6,7 +6,9 @@ package contributor
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -242,4 +244,30 @@ func resolve(p string) string {
 		tail = filepath.Join(filepath.Base(cur), tail)
 		cur = parent
 	}
+}
+
+// DefaultKeyFile is where an identity lives when no key file is named and the OS keyring is not asked for: a file in the
+// state directory named after the server, so two servers never share one. It holds the identity of one project per server;
+// name a key file with --contributor-key-file to keep several.
+func DefaultKeyFile(serverURL string) (string, error) {
+	dir, err := platform.StateDir(platform.AppName)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256([]byte(normalServer(serverURL)))
+	return filepath.Join(dir, "contributor-"+hex.EncodeToString(sum[:6])+".key"), nil
+}
+
+// NewStore picks the store: the named key file; else the OS keyring when one is given (an explicit opt-in); else the default
+// key file, a mode 0600 file that can be written without a keyring.
+func NewStore(keyFile string, keyring platform.Keyring, serverURL string) Store {
+	if keyFile == "" && keyring == nil {
+		if path, err := DefaultKeyFile(serverURL); err == nil {
+			keyFile = path
+		}
+	}
+	if keyFile != "" {
+		return Store{KeyFile: keyFile, ServerURL: serverURL}
+	}
+	return Store{Keyring: keyring, ServerURL: serverURL}
 }
