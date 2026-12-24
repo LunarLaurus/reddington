@@ -47,6 +47,8 @@ type Project struct {
 	Repo string
 	// SrcDir, FunctionsFile, OpenFile and StatusFile are paths in the repository.
 	SrcDir, FunctionsFile, OpenFile, StatusFile string
+	// SymbolsFile is the project's symbol map in the repository; empty means DefaultSymbolsFile.
+	SymbolsFile string
 	// Write are the tools that regenerate the project's generated files from the sources, run in order.
 	Write []Command
 	// Status is the progress check that is run until STATUS.md agrees with the headers. It prints what to write.
@@ -150,6 +152,8 @@ func (o Options) validate(d Deps) error {
 		return errors.New("landing: the project's repository must be owner/repo")
 	case !cleanRelative(p.SrcDir) || !cleanRelative(p.FunctionsFile) || !cleanRelative(p.OpenFile) || !cleanRelative(p.StatusFile):
 		return errors.New("landing: the source directory and the generated files must be clean relative paths in the repository")
+	case p.SymbolsFile != "" && !cleanRelative(p.SymbolsFile):
+		return errors.New("landing: the symbol map must be a clean relative path in the repository")
 	case len(p.Write) == 0 || len(p.Status) == 0 || len(p.Checks) == 0:
 		return errors.New("landing: the project's write, status and check commands are required")
 	case strings.TrimSpace(p.CheckName) == "":
@@ -214,6 +218,9 @@ func (l *lander) run(ctx context.Context) error {
 		return err
 	}
 	l.base, l.report.BaseSHA = base, base
+	if err := l.checkSymbols(); err != nil {
+		return err
+	}
 	known, err := l.readBase()
 	if err != nil {
 		return err

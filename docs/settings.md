@@ -144,6 +144,7 @@ changed on the way, but anyone on the network can read them. project.repo always
 | landing.src_dir | --src-dir | REDDINGTON_LANDING_SRC_DIR | src | string | the directory of the project's sources, relative to the repository |
 | landing.status_command | --status-command | REDDINGTON_LANDING_STATUS_COMMAND | python3 -I tools/progress.py --status STATUS.md | string | the project's progress check; the instruction it prints for STATUS.md is applied until it passes |
 | landing.status_file | --status-file | REDDINGTON_LANDING_STATUS_FILE | STATUS.md | string | the status file the progress tool checks |
+| landing.symbols_file | --symbols-file | REDDINGTON_LANDING_SYMBOLS_FILE | .reddington/symbols.toml | string | the project's symbol map on the base branch, which the batch's accepted-symbols.toml is compared with; a project without the file holds no symbol |
 | landing.target | --target | REDDINGTON_LANDING_TARGET | empty | string | the program the project matches, a 32-bit PE file, read to prove that a tail is linker fill; without it no tail is called padding |
 | landing.timeout | --timeout | REDDINGTON_LANDING_TIMEOUT | 45m | duration | how long to wait for one commit's check before the pull request is left open |
 | landing.token_env | --token-env | REDDINGTON_LANDING_TOKEN_ENV | empty | string | the NAME of the environment variable that holds the bot's forge token (the token itself is never a setting) |

@@ -46,6 +46,10 @@ var (
 	LandingOpenFile = define(Spec{Key: "landing.open_file", Command: "reddington-landing", Flag: "open-file",
 		Env: "REDDINGTON_LANDING_OPEN_FILE", Default: ".reddington/open.toml",
 		Help: "the project's open list, whose gaps say what follows each landed function"})
+	// LandingSymbolsFile is the project's symbol map.
+	LandingSymbolsFile = define(Spec{Key: "landing.symbols_file", Command: "reddington-landing", Flag: "symbols-file",
+		Env: "REDDINGTON_LANDING_SYMBOLS_FILE", Default: ".reddington/symbols.toml",
+		Help: "the project's symbol map on the base branch, which the batch's accepted-symbols.toml is compared with; a project without the file holds no symbol"})
 	// LandingStatusFile is STATUS.md.
 	LandingStatusFile = define(Spec{Key: "landing.status_file", Command: "reddington-landing", Flag: "status-file",
 		Env: "REDDINGTON_LANDING_STATUS_FILE", Default: "STATUS.md", Help: "the status file the progress tool checks"})

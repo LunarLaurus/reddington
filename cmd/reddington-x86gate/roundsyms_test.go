@@ -22,6 +22,20 @@ func TestASourceIsKeptOnlyWhenEveryFunctionItHoldsIsSame(t *testing.T) {
 	}
 }
 
+func TestOnlyTheNamesTheMapLacksAreLeftForAcceptedSymbols(t *testing.T) {
+	known := map[string]uint32{"___CxxFrameHandler": 0x52810c}
+	got := newSymbols(known, map[string]uint32{"___CxxFrameHandler": 0x52810c, "@Ant@$bctr$qv": 0x4102bb})
+	if len(got) != 1 || got["@Ant@$bctr$qv"] != 0x4102bb {
+		t.Errorf("newSymbols = %v; want only the name the map lacks", got)
+	}
+	if got := newSymbols(known, map[string]uint32{"___CxxFrameHandler": 0x401000}); len(got) != 1 {
+		t.Errorf("a name at another address was left out: %v", got)
+	}
+	if got := newSymbols(nil, nil); len(got) != 0 {
+		t.Errorf("newSymbols(nil, nil) = %v", got)
+	}
+}
+
 func TestACandidatesSymbolsJoinTheMapUnlessTheyDisagreeWithIt(t *testing.T) {
 	base := map[string]uint32{"@__InitExceptBlock": 0x47dacc}
 	got, ok := withSymbols(base, map[string]uint32{"@Ant@$bctr$qv": 0x4102bb, "@__InitExceptBlock": 0x47dacc})

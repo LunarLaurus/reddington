@@ -17,6 +17,7 @@ func bind(set *settings.Set, v *values) {
 	set.StringVar(&v.functionsFile, settings.LandingFunctionsFile)
 	set.StringVar(&v.openFile, settings.LandingOpenFile)
 	set.StringVar(&v.statusFile, settings.LandingStatusFile)
+	set.StringVar(&v.symbolsFile, settings.LandingSymbolsFile)
 	set.ListVar(&v.writeCommands, settings.LandingWriteCommand)
 	set.StringVar(&v.statusCommand, settings.LandingStatusCommand)
 	set.ListVar(&v.checkCommands, settings.LandingCheckCommand)

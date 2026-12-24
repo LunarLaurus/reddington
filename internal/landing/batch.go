@@ -69,6 +69,9 @@ type Batch struct {
 	ReleaseTag string
 	// Units are the sources, ordered by their lowest address.
 	Units []Unit
+	// Symbols are the names the sources need, from accepted-symbols.toml, with the addresses the target gives them. Landing
+	// compares them with the project's symbol map after the sync and does not edit the map.
+	Symbols map[string]uint32
 }
 
 var (
@@ -80,15 +83,16 @@ var (
 // ReadBatch reads the output folder of `reddington-x86gate rounds`: accepted.csv, the sources under accepted/, and
 // accepted-symbols.toml when there is one. The folder is data, not a promise: every file name must be a bare name, every
 // source a regular file under the gate's size limit with none of the forbidden forms, and every row must agree with the
-// header of its source. A batch whose sources need symbols beyond the project's map is refused, because landing does not
-// edit the symbol map. The release tag is required because the table does not carry it.
+// header of its source. The symbols file is parsed and kept in Batch.Symbols; Land refuses the batch when the project's map
+// lacks one of them, because landing does not edit the symbol map. The release tag is required because the table does not carry it.
 func ReadBatch(dir, releaseTag string) (Batch, error) {
 	if !attribution.ValidReleaseTag(releaseTag) {
 		return Batch{}, errors.New("landing: the release tag that proved the batch is required (letters, digits, dots, hyphens)")
 	}
-	if symbols, err := os.ReadFile(filepath.Join(dir, "accepted-symbols.toml")); err == nil { //nolint:gosec // G304: the batch folder the operator names
-		if strings.Contains(string(symbols), "[[symbol]]") {
-			return Batch{}, errors.New("landing: accepted-symbols.toml names symbols the project's map lacks; landing does not edit the map, so land those with it first")
+	var symbols map[string]uint32
+	if raw, err := os.ReadFile(filepath.Join(dir, "accepted-symbols.toml")); err == nil { //nolint:gosec // G304: the batch folder the operator names
+		if symbols, err = gate.ParseSymbols(raw); err != nil {
+			return Batch{}, fmt.Errorf("landing: accepted-symbols.toml: %w", err)
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return Batch{}, fmt.Errorf("landing: %w", err)
@@ -123,7 +127,7 @@ func ReadBatch(dir, releaseTag string) (Batch, error) {
 		units = append(units, unit)
 	}
 	sort.Slice(units, func(i, j int) bool { return units[i].Lowest() < units[j].Lowest() })
-	return Batch{ReleaseTag: releaseTag, Units: units}, nil
+	return Batch{ReleaseTag: releaseTag, Units: units, Symbols: symbols}, nil
 }
 
 type rawRow struct {

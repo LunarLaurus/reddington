@@ -21,8 +21,12 @@ The folder is read as data, not trusted:
   assembly, `.byte`, based pointers and the rest), and begin with a `// 0xADDRESS MATCH flags=... size=N` header whose address,
   size and flags agree with its row.
 - A source that holds several functions (a row marked `(with it)`) is one unit. It is capped, landed and bisected whole.
-- An `accepted-symbols.toml` that names symbols refuses the batch: landing does not edit the project's symbol map, so those
-  symbols must land with the map first.
+- An `accepted-symbols.toml` is read as a symbol map (`[[symbol]]` with `name` and `address`). It does not refuse the batch by
+  itself. After the sync, landing compares each entry with the project's symbol map on the base branch (`--symbols-file`,
+  default `.reddington/symbols.toml`). An entry the map holds at the same address needs nothing. The batch is refused, with
+  each name listed, only for a name the map lacks or holds at another address: landing does not edit the map, so those
+  symbols must land with the map first. A project with no map file holds no symbol. `rounds` leaves out of
+  `accepted-symbols.toml` the names its own `--symbols` map already holds.
 - The release tag is required. `accepted.csv` does not carry it.
 
 ## What one run does

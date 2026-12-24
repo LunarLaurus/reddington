@@ -103,10 +103,9 @@ func TestReadBatchRefusesWhatItCannotTrust(t *testing.T) {
 			map[string]string{"a.cpp": srcA + "void f() { __asm { nop } }\n"}, "", "v1"},
 		"a repeated address": {"0x00401000,6,get,a,-3,a.cpp\n0x00401000,6,get,a,-3,b.cpp\n",
 			map[string]string{"a.cpp": srcA, "b.cpp": srcA}, "", "v1"},
-		"a bad address":  {"401000,6,get,a,-3,a.cpp\n", map[string]string{"a.cpp": srcA}, "", "v1"},
-		"a zero size":    {"0x00401000,0,get,a,-3,a.cpp\n", map[string]string{"a.cpp": srcA}, "", "v1"},
-		"no rows":        {"", nil, "", "v1"},
-		"symbols to add": {"0x00401000,6,get,a,-3,a.cpp\n", map[string]string{"a.cpp": srcA}, "[[symbol]]\nname = \"x\"\naddress = \"0x00401000\"\n", "v1"},
+		"a bad address": {"401000,6,get,a,-3,a.cpp\n", map[string]string{"a.cpp": srcA}, "", "v1"},
+		"a zero size":   {"0x00401000,0,get,a,-3,a.cpp\n", map[string]string{"a.cpp": srcA}, "", "v1"},
+		"no rows":       {"", nil, "", "v1"},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {

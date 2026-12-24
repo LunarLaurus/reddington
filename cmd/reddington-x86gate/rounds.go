@@ -175,7 +175,7 @@ func runRounds(args []string, stdout, stderr io.Writer, runner gate.Runner) int 
 					csvField(cand.Flags), file)
 				taken[h.Address] = true
 			}
-			for name, addr := range cand.Symbols {
+			for name, addr := range newSymbols(cfg.Symbols, cand.Symbols) {
 				keptSymbols[name] = addr
 			}
 			accepted[e.row.Address] = true
@@ -238,6 +238,18 @@ func withSymbols(base, add map[string]uint32) (map[string]uint32, bool) {
 		out[name] = addr
 	}
 	return out, true
+}
+
+// newSymbols returns the names of add that the project's map does not hold at the same address. A name the map holds is
+// left out of accepted-symbols.toml, which lists only what landing would have to add.
+func newSymbols(known, add map[string]uint32) map[string]uint32 {
+	out := map[string]uint32{}
+	for name, addr := range add {
+		if have, ok := known[name]; !ok || have != addr {
+			out[name] = addr
+		}
+	}
+	return out
 }
 
 // symbolsTOML writes names and addresses in the symbol map's form, sorted by name: the names the accepted sources need

@@ -64,6 +64,7 @@ type values struct {
 	real, retryRefused                            bool
 	project, repo, remote, base, workdir          string
 	srcDir, functionsFile, openFile, statusFile   string
+	symbolsFile                                   string
 	writeCommands, checkCommands                  []string
 	statusCommand, checkName, branchPrefix        string
 	limit                                         int
@@ -214,7 +215,7 @@ func (v values) options() (landing.Options, error) {
 	}
 	return landing.Options{
 		Project: landing.Project{ID: v.project, Repo: v.repo, SrcDir: v.srcDir, FunctionsFile: v.functionsFile, OpenFile: v.openFile,
-			StatusFile: v.statusFile, Write: write, Status: status, Checks: checks, CheckName: v.checkName},
+			StatusFile: v.statusFile, SymbolsFile: v.symbolsFile, Write: write, Status: status, Checks: checks, CheckName: v.checkName},
 		Credit:       attribution.Identity{Name: v.creditName, Email: v.creditEmail, Login: v.creditLogin},
 		BranchPrefix: v.branchPrefix, Limit: v.limit, Real: v.real, RetryRefused: v.retryRefused, Poll: v.poll, Timeout: v.timeout,
 	}, nil
