@@ -12,7 +12,7 @@ candidates for a registered Reddington project.
 
 1. The base client is preferred. Only use this skill when the operator has
    explicitly opted into Tier 1 and supplied a running `reddington-mcp`.
-2. Start with `tools/list` and use only those seven tools. Never ask for a
+2. Start with `tools/list` and use only the tools it returns (thirteen). Never ask for a
    shell, a broader tool set, authority to verify, or a PR token.
 3. Read before writing: `list_projects` → `read_manifest` → `get_metrics` →
    `recall_prior` → `claim_job` → `submit_candidate` → `check_status`.

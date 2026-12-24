@@ -2,11 +2,12 @@
 
 Reddington lets you donate spare CPU and memory to a decompilation project.
 You run one small Go program on your own machine. It never needs an AI model,
-never uploads your ROM, and never asks for a password.
+never uploads your ROM, and does not ask for a password.
 
 ## What you need
 
-- A computer running Windows, Linux or macOS.
+- A computer running Windows or Linux. macOS is planned and unverified: the client cross-builds for it, but the
+  planned window and the planned native compilers have not been checked there.
 - About 50 MB of free disk space for the client and its downloaded tools.
 - Your own legally obtained copy of the game ROM for the project you are
   joining. Reddington checks the file's hash locally; it never copies or
@@ -16,7 +17,13 @@ never uploads your ROM, and never asks for a password.
 
 ## Step 1 - Get the client
 
-Two builds are published for every release. Pick one:
+No release pipeline builds these zips today. Gitea CI publishes the two Docker images and a release with notes only, so a
+zip is not available to download yet. Until it is, build the client from source with `make package` (Go is required), which
+produces the two zips below on your own machine. Planned, not built: CI would cross-compile Windows and Linux zips on each
+tag and attach them to the public GitHub release (see "Planned: one client binary" in `docs/client.md`). The planned zips
+are for Windows and Linux.
+
+The two builds are:
 
 | Build | Size | Network needed | When to use |
 |---|---|---|---|
@@ -110,6 +117,8 @@ can claim shards and contribute:
 
 The client opens a status page at http://127.0.0.1:7070. It shows the
 project, the server, the downloaded assets and a **Preview tidy-up** button.
+The page is planned for removal: the client is to run from the CLI or a small native window instead, and to take over the
+work loop, which is not built (see "Planned: one client binary" in `docs/client.md`).
 
 ## Step 7 - Tidy up (optional)
 
@@ -140,8 +149,12 @@ Inside it:
 ## What Reddington never does
 
 - Never bundles, copies or uploads your ROM. Only its hash is recorded.
-- Never asks for or stores a password, token or credential in a config file,
-  log, ledger or result row. Credentials live in your OS keychain.
+- Never writes a password, token or key into a config file, log, ledger or result row. A contributor key is kept in a
+  private key file (mode 0600), or in the OS keychain only when you pass `--use-keyring`. A pull request token is read at
+  run time from a file, a named environment variable or, with `--pr-use-keyring`, the OS keychain, and only when you opt in
+  with `--real-pr`.
+  (Planned, not built: the client will require a credential for the project's forge, such as a GitHub login or token, to
+  raise pull requests from your own fork. It stays on your machine and is never sent to the Reddington server.)
 - Never runs an AI model. The client is pure Go.
 - Never mixes data between projects. Every cache, ledger and metric is tagged
   with the project id and config hash.

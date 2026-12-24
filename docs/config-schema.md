@@ -96,12 +96,13 @@ and records only the fingerprint locally. It never copies or uploads ROM bytes.
 
 ```
 permute
+flags           author          seeds
 solve:regs      solve:types     solve:addr      solve:rodata
-solve:literals  solve:loops     solve:model
+solve:literals  solve:loops     solve:model     solve:args
 ```
 
-A project with `build.match_gate = "func-bytes"` (an x86 project, matched one function at a time) may declare only `flags`
-and `author`. The tree-wide kinds (`permute` and the `solve:*` kinds) rewrite arbitrary files of the checkout, but the gate
+A project with `build.match_gate = "func-bytes"` (an x86 project, matched one function at a time) may declare only `flags`,
+`author` and `seeds`. The tree-wide kinds (`permute` and the `solve:*` kinds) rewrite arbitrary files of the checkout, but the gate
 compares only the function's own source, so every such candidate would score a match without changing that source; the
 config is refused with an error that says so.
 
@@ -134,6 +135,25 @@ are reviewed in PR and only regenerated with the explicit test flag:
 ```
 go test ./internal/config/... -update
 ```
+
+## Planned: three groups and an optional server URL (not built)
+
+Everything in this section is planned, not built. It records the maintainer's decisions of 2026-12-24. Today `[server] url` is
+required, and `ConfigHash` is the SHA-256 of the canonical bytes of the whole struct, as described above.
+
+**Committed config.** The config is committed to the project repository. The server URL is an optional field. If the config
+gives no public hostname, the user must set one.
+
+**Three groups.**
+- Identity, hashed, and it forms the project id: the target hashes, the compiler id, the toolset hash, the build and verify
+  commands, and the gate.
+- Generation, carried on each result row and not part of the id: `base_commit` and the list hashes.
+- Never hashed: the server URL and key, the runner, the compiler path and the MCP settings. Empty optional fields are left
+  out.
+
+**Migration.** Changing the hash is a migration. The registrations, `config_hash` on ledger rows, the template goldens and
+the workers already running all change with it. How to carry it (a hash version, or a period in which both hashes are
+accepted) is not decided.
 
 ## Public boundary
 

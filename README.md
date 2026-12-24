@@ -76,6 +76,9 @@ a **Confirm tidy-up** button applies it. It never touches your settings, pins,
 logs or identity. Locally you get the same flow with `reddington --tidy` and
 `reddington --tidy --confirm-tidy`.
 
+The status page is planned for removal; the client is to run from the CLI or a small native window instead (see
+[Planned](#planned-not-built)).
+
 Files live in one OS-appropriate user-data folder:
 
 ```
@@ -97,7 +100,8 @@ reddington-worker --config path/to/config.toml \
                    --tree path/to/checkout --contributor <id>   # lease, generate, submit
 ```
 
-The worker takes its submission key from the OS keychain at runtime. With
+The worker takes its submission key at runtime from the environment or a key file, or from the OS keychain when you pass
+`--use-keyring`. With
 `--process` it also runs the authoritative build gate and publishes a dry-run
 attributed PR; `--real-pr` is an explicit opt-in that needs a token source: a mode 600 file (`--pr-token-file`), an environment variable
 named by `--pr-token-env`, or the OS keyring with `--pr-use-keyring` (see docs/settings.md).
@@ -115,7 +119,7 @@ is not supported, even where some code for it exists.
 |---|---|---|---|---|
 | N64 ROM (MIPS) | IDO 5.3, the open recompilation | ELF | the whole ROM, rebuilt in a clean tree (`rom-sha1` gate) | Working. |
 | Win32 PE executable (x86) | Borland C++ 4.5x (`bcc32`) | OMF | one function at its address (`func-bytes` gate) | Working. Native on Windows, or through Wine on Linux. |
-| Win32 PE executable (x86) | Microsoft Visual C++ (`cl.exe`) | COFF | one function | **Not supported.** A command-line description and a COFF reader exist and pass tests on synthetic objects only. No MSVC compiler has been pinned, fetched or run against a real title. |
+| Win32 PE executable (x86) | Microsoft Visual C++ (`cl.exe`) | COFF | one function | Early. The command line, compiler profiles (Visual C++ 5.0 SP3 and several 6.0 builds), a COFF reader and the byte comparison exist, and the host config templates for three projects pin a compiler tree and profile (`docs/templates/swat2`, `simant`, `true-love`). The trees are staged by hand, no asset manifest downloads them, and some COFF checks are still OMF only (see [x86 projects](docs/X86.md#compiler-families)). |
 
 Generators: `permute` and the `solve:*` kinds for ROM projects; `flags` (compiler
 switch sets) and `author` (one source an agent wrote) for function projects. See
@@ -130,6 +134,30 @@ and needs no host Python, Docker or compiler.
 
 Not yet: a live deployment behind the tunnel exercised by a released client. A
 credential-free binary smoke test exists; no real ROM, executable or token is bundled.
+
+## Planned (not built)
+
+Nothing in this section works yet. It records the maintainer's decisions of 2026-12-24; the linked pages give the detail.
+
+- **A client and a server.** The client is one Go binary that sets everything up and then runs the work loop itself, so the
+  shell loop `docker/worker-x86/open-loop.sh` retires. It runs from the CLI or a small native Go window, and the local web
+  page on 7070 is removed. By default it installs under the OS user cache directory, with a portable mode that keeps
+  everything in one folder beside the binary. See [Client](docs/client.md#planned-one-client-binary-not-built).
+- **A forge credential.** The client needs one to run (a GitHub login or token, or a git user and password or token for
+  other forges). It raises pull requests from the volunteer's own fork and never sends the credential to the server.
+  Contributor keys are approved automatically and rate-limited.
+- **The server manages the project.** Leases persist, the client sends a heartbeat about every 60 s, the server gates every
+  pull request, lands it and keeps the progress files, and the operator gets a web UI. See
+  [Server](docs/server.md#planned-server-management-not-built).
+- **Config.** The server URL becomes optional, and the project id comes from three groups of fields. See
+  [Config schema](docs/config-schema.md#planned-three-groups-and-an-optional-server-url-not-built).
+- **Native compilers.** Anachron-R `-r` programs run on every OS with no Wine, and the server cross-checks them against the
+  original compiler under Wine. See [x86 projects](docs/X86.md#planned-native-compilers-and-the-wine-cross-check-not-built).
+- **Releases and MCP.** CI builds Windows and Linux client zips for the GitHub release, and the MCP is shared by the server
+  where it accepts public connections. See [Tier 1 MCP](docs/mcp.md#planned-a-shared-mcp-not-built).
+
+Open: the GUI toolkit, whether the translator is ported to Go or fetched as a binary, and whether the native compilers give
+the same verdicts as the Wine originals.
 
 ## Used on
 

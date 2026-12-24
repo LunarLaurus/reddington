@@ -134,6 +134,10 @@ Its one action is **Preview tidy-up**, which lists downloaded assets that could 
 reclaimed and how many bytes would be freed. **Confirm tidy-up** applies it.
 Tidy-up removes only the assets subtree - state, logs and identity survive.
 
+The page is planned for removal. The client is to run from the CLI or a small native window with the minimum fields and the
+status, and it is to take over the work loop that only a shell script in the worker image performs today. None of that is
+built; see [Client](client.md#planned-one-client-binary-not-built).
+
 ### 7. Work is handed out as small recipes
 
 The server keeps a registry of registered `(project, config_hash)` pairs. A worker
@@ -168,7 +172,7 @@ Before a PR is opened, the authoritative gate:
 The PR-creation path is the only path that opens a PR. It calls that gate first;
 if the gate fails, the creator is never called at all. The PR body carries
 `Co-authored-by` attribution and the project/config provenance. A GitHub token,
-if used, comes from the OS keychain at runtime and is never written to config,
+if used, is read at runtime from a file, a named variable or, when asked, the OS keychain, and is never written to config,
 logs, ledgers, result rows or the local state file.
 
 ## What it looks like
@@ -274,6 +278,28 @@ the [README](../README.md#what-it-supports).
 - There is no Python sidecar. Vector ingestion is implemented in Go; Qdrant,
   Memgraph and Ollama are server-side integration points, not a required client
   dependency.
+
+## What is planned, and not built
+
+The maintainer decided on 2026-12-24 how the client and the server should change. All of it is planned, none of it is built.
+
+- **One client binary** that sets everything up and then runs the loop (ask for work, run the worker code, send a heartbeat
+  about every 60 s). The shell loop `open-loop.sh` retires.
+- **A forge credential, required.** The client raises each pull request from the volunteer's own fork. The credential stays on
+  the volunteer's machine and is never sent to the server, which gates the pull request and merges it. Credit goes to the pull
+  request author's login, and the contributor key still signs the results. Keys are approved automatically and rate-limited.
+- **A server that manages the project:** persistent leases, a gate on every pull request, landing, progress files, and an
+  operator-only web UI. The heartbeat carries ids and progress only.
+- **Config:** the server URL is optional, and three groups of fields (identity, generation, never hashed) decide what is in the
+  project id.
+- **Compilers:** native Anachron-R `-r` programs on every OS, with the original compiler under Wine as the server's cross-check.
+- **Shared MCP:** hosted by the server when it accepts public connections, and the local bridge otherwise.
+
+Open: the GUI toolkit, whether the translator is ported to Go or fetched as a binary, and whether `-r` gives the same verdicts as
+the Wine originals. Detail: [Client](client.md#planned-one-client-binary-not-built), [Server](server.md#planned-server-management-not-built),
+[Config schema](config-schema.md#planned-three-groups-and-an-optional-server-url-not-built),
+[x86 projects](X86.md#planned-native-compilers-and-the-wine-cross-check-not-built) and
+[Tier 1 MCP](mcp.md#planned-a-shared-mcp-not-built).
 
 ## Where to go next
 

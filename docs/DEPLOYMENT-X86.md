@@ -4,6 +4,9 @@ The x86 worker is a container that holds the Reddington worker, the x86 gate and
 or a secret. You put the compiler and your own copy of the target executable into a Docker volume, and you pass the
 submission key in the environment. See `docs/X86.md` for the design.
 
+This page describes the container route, which is how x86 work runs today. The planned desktop client (one binary, no
+container) is described in [the client](client.md#planned-one-client-binary-not-built); it is not built.
+
 Files involved:
 
 | File | Purpose |
@@ -157,11 +160,13 @@ covers all of them; a shared file would need a placeholder for each, and the has
 
 They differ from the Borland template in three ways. There is no asset manifest: the Visual C++ trees are not downloaded by the
 image, the host stages them by hand into `/data/compiler` (`scripts/worker-x86/stage-compiler.sh /path/to/tree compiler`), and the
-config pins the tree by `compiler_dir_sha256`, the `verify.HashDir` of what the worker gets. There is no symbol map: the gate takes
-symbols from the function names (`--symbols-from-names`), so the config has no `symbols` pin. And the gate is given the compiler
-profile (`--compiler`), which also fixes the object format.
+config pins the tree by `compiler_dir_sha256`, the `verify.HashDir` of what the worker gets. The gate takes symbols from the
+function names (`--symbols-from-names`). The `swat2` template also pins a symbol map, `.reddington/symbols.toml` (it holds one
+name for now, `___CxxFrameHandler`), so it carries a `<SYMBOLS_SHA256>` placeholder; the `simant` and `true-love` templates have
+no symbol map and no `symbols` pin. And the gate is given the compiler profile (`--compiler`), which also fixes the object format.
 
-Four placeholders remain: `<SERVER_URL>`, `<BASE_COMMIT>`, `<FUNCTIONS_SHA256>` and `<OPEN_SHA256>`. The open list is written by
+Four placeholders remain in `simant` and `true-love`: `<SERVER_URL>`, `<BASE_COMMIT>`, `<FUNCTIONS_SHA256>` and `<OPEN_SHA256>`;
+`swat2` has a fifth, `<SYMBOLS_SHA256>`. The open list is written by
 `reddington-x86gate open --table tables/functions.csv --matched .reddington/functions.toml` (section "The open list" of
 `docs/X86.md`). A filled file is checked with `reddington-config-check`, which prints the project id and the hash to register.
 The compiler hashes depend on the exact tree: the Visual C++ 5.0 SP3 tree (`bin`, `include`, `lib`) is
@@ -206,6 +211,10 @@ lease and submits nothing: the worker generates first and its line says why, for
 lease claimed (no reader takes it: a second call)`. `reddington-x86gate` is on the image's `PATH`
 (`/usr/local/bin`, built by the Dockerfile from `cmd/reddington-x86gate`). The loop has a stub-based test:
 `sh docker/worker-x86/test-open-loop.sh`. The entrypoint's own loop (`loop.sh`) stops on a cycle that ends with status 64, a wrong setting or a pinned file that is missing or changed, instead of sleeping and repeating it; `sh docker/worker-x86/test-loop.sh`.
+
+Planned, not built: the walk that `open-loop.sh` does moves into the client, in Go, driven by the server, and `open-loop.sh`
+retires when that lands. Until then it stays as it is. See [the client](client.md#planned-one-client-binary-not-built) and
+[the server](server.md#planned-server-management-not-built).
 
 Resource caps, with defaults:
 

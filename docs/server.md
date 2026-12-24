@@ -253,8 +253,8 @@ refused with 403. A result or giveup must come from the contributor the lease wa
 **Who can use the flag.** `require_contributor_keys` works for both clients. The `reddington-mcp` bridge connects with
 `reddington-mcp connect` and signs `claim`, `submit` and `giveup`. `reddington-worker` connects with
 `reddington-worker connect --server URL --project ID --label NAME`, which keeps the key and the server-assigned id in a key
-file (`--contributor-key-file` or `REDDINGTON_CONTRIBUTOR_KEY_FILE`, mode 0600, never inside the checkout) or, without one, in
-the OS keyring; the operator approves it once with `reddington-server approve`. A run then signs its lease request and its
+file (`--contributor-key-file` or `REDDINGTON_CONTRIBUTOR_KEY_FILE`, mode 0600, never inside the checkout; a default file when
+none is named) or, with `--use-keyring`, in the OS keyring; the operator approves it once with `reddington-server approve`. A run then signs its lease request and its
 result with that key and records the server's id, not the `--contributor` name. A worker with no approved identity stops before
 its first `/lease` request and says how to get one; a revoked identity gets 403, and `connect` for a revoked key is refused
 at once. A project without the flag is worked with the submission key as before.
@@ -263,6 +263,79 @@ at once. A project without the flag is worked with the submission key as before.
 coordinator sits behind a tunnel in another container, the peer is not loopback, so the tunnel's header is not trusted and all
 clients share the tunnel's address and one cap. When the tunnel runs on the same host and connects over loopback, its
 `CF-Connecting-IP` header names the real source.
+
+## Planned: server management (not built)
+
+Everything in this section is planned, not built. It records the maintainer's decisions of 2026-12-24 on how the server
+manages a project. The endpoints and behaviour above are what the code does today.
+
+**Web UI.** The server gets a web UI that shows the leases, who is working on what, and the progress. It is for the operator
+only.
+
+**Heartbeat.** A client sends one about every 60 s. It renews the leases the client holds and replaces `/renew`, within the
+size-based cap below. Five missed beats (about 5 minutes) free a lease; one missed beat does not. The payload carries ids and
+progress only: a random per-install client id, the contributor key id, the project id, the lease ids, the function addresses,
+the progress (candidates tried and best score), the client version and the OS and architecture. The server stores no label,
+host name, IP address or path. The reply carries the current `base_commit`, so a client can finish its function, fetch the
+new commit and carry on.
+
+**Leases.**
+- Leases persist across a restart, and a new generation loads without one (hot reload).
+- One time curve covers both: t = 337.5 s x 2^(summed gap / 128), where the gap is summed over every function a lease or claim
+  covers. A worker lease is capped at 1 h (reached at about 437 bytes). A claim has a floor of 1 h and a cap of 24 h (reached
+  at 1024 bytes). The caps limit the total hold, renewals included.
+- A result from an older generation is accepted when the function is still open, its gap is the same and its headers are
+  unchanged. Otherwise the client may update to the current base and run it again.
+
+**Gating a pull request.** Fleet work and outside pull requests take one route:
+- The verifier compiles the source of the pull request or claim in the capped, no-network container.
+- The server posts a required status check, `reddington/gate`, on every pull request.
+- Any author is gated and rate-limited by standing: 5 functions a day to start, 5 more for each KB verified, up to 100.
+  Standing and limits count per forge login by default, across that person's keys and machines, and a project may set its
+  own limits in its config. The operator can block an author.
+- The pull request is refused as junk when the source does not compile, uses forbidden forms (inline assembly, byte arrays,
+  fixed addresses, casts only to force bytes), has no valid header, touches files other than its sources, `include/` and the two regenerated files named below, or
+  has a score that does not improve.
+- A change to `include/` re-gates every matched function that uses it, and a lost MATCH refuses the pull request. `tools/`,
+  `.github/`, `.reddington/` and `tables/` are never editable by a contributor, with one exception: a pull request may
+  change `.reddington/functions.toml` and `STATUS.md`, the two regenerated files (see Landing), and the server confirms them
+  at gate time. Any other change under `.reddington/` is refused.
+- The score is the gate's DISTANCE tuple, ranked in this order: order, size, slots, regs_local, regs_eval, bytes. A function
+  that is not SAME lands when its score is strictly better than main's. With no source on main, it lands when at least 10% of
+  its own compiled bytes are right and its size is within the gap. On an equal score it lands only if the gate proves more:
+  fewer masked bytes, then more resolved references. A change that only differs in taste gets a label and waits for the
+  maintainer. Header states are OPEN and MATCH only, and a MATCH header that is not SAME blocks the pull request.
+- A failing pull request gets a comment with the first differences and a label, and is gated again on every push.
+
+**Landing.**
+- The server merges with a merge commit.
+- Fleet batches are one pull request per project per run, at most 25 functions, from a branch in the repository. A
+  volunteer's pull request comes from a fork, one per client run, at most 25 gated matches.
+- One rule for every pull request: it carries the regenerated `.reddington/functions.toml` and `STATUS.md`. By default the
+  client makes them in Go. For major contributors (high standing) the server may supply them instead; that is tentative. The
+  server confirms them at gate time, which saves a run after the merge. When another merge leaves a pull request's files
+  stale they are refreshed, by the client or prompted by the heartbeat reply. The required `check` of each decomp repo stays
+  strict.
+- A red bot pull request is bisected and retried, and the function that breaks it is recorded as refused in the ledger.
+- Trailing bytes: a SAME function lands as MATCH at its own size and its tail is never counted by that landing. A tail that
+  the server proves is linker fill up to the next start is recorded as padding, in its own class. Any other tail gets its own
+  start and open entry. (Today `open_short` counts such a MATCH as OPEN and `openlist.Build` drops the tail.)
+
+**Standing.** Verified bytes and verified functions are recorded apart. Improvements that do not match count a little,
+weighted below matches. Lease tiers come later.
+
+**Access and data.**
+- The server polls GitHub for pull requests and CI results, because GitHub cannot reach the coordinator.
+- Public credit is by GitHub login: outside contributors under their own, fleet work under the project's public handle.
+- Checks that need the program run on the server only; there are no GitHub assets repositories.
+- The server re-runs a pinned headless Ghidra when a target or the export script changes, and commits differing tables as
+  data.
+
+**Contributor keys.** A public key is approved automatically, rate-limited per forge login as above, and the operator can block it. Today the
+operator approves each key with `reddington-server approve`.
+
+**Compiler reference.** The server prefers the Anachron-R `-r` programs and cross-checks with the original compiler under
+Wine. See [x86 projects](X86.md#planned-native-compilers-and-the-wine-cross-check-not-built).
 
 ## Cloudflare Tunnel notes
 

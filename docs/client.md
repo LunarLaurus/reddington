@@ -66,6 +66,8 @@ While running, open `http://127.0.0.1:7070/`. It lists the project, server,
 installed assets and their sizes, and links to a **tidy-up preview**. The
 listener is bound only to `127.0.0.1`; it is not exposed to the LAN.
 
+The page is planned for removal; see [Planned: one client binary](#planned-one-client-binary-not-built).
+
 ## Trust prompt
 
 A repository config can nominate any server, so the client pins a server
@@ -123,3 +125,60 @@ sets `assets_manifest` (a local JSON manifest) and `assets_root` (the directory
 holding the asset files). The same manifest shape and verifier are used; the
 bytes come from `FileFetcher` instead of HTTP. This path makes no network
 calls at all.
+
+## Planned: one client binary (not built)
+
+Everything in this section is planned, not built. It records the maintainer's decisions of 2026-12-24. Nothing here
+describes what the code does today.
+
+**What exists today.** `reddington` sets up assets and checks the target, then serves the status page. `reddington-worker`
+does one function per run (`connect`, `preflight` and `keygen` are its other commands). The loop that walks the open list,
+asks `/bands` and `/packet` and starts the worker once per function exists only as shell, `docker/worker-x86/open-loop.sh`
+inside the worker-x86 image. CI publishes two Docker images and a release with notes only; no job in this repository builds a
+client zip.
+
+**One binary.** `reddington` does the setup, then runs the loop itself in Go: it asks the server for work, runs the worker
+code in the same process and sends heartbeats (see [the server](server.md#planned-server-management-not-built)).
+`open-loop.sh` retires.
+
+**Interface.** The client runs from the CLI, or from a small native Go window with the minimum fields and the status. The
+CLI prints the status, for headless use. The local web page on port 7070 is removed, together with `--status-port`. The GUI
+toolkit is not chosen; cgo is the open trade-off, because the release builds are cgo-free today.
+
+**Install directory.** The default is the OS user cache directory. In the window the path field is pre-filled and can be
+edited. A `--portable` flag, or a checkbox that greys out the field, puts everything in a folder beside the binary, so that
+deleting that one folder removes everything. (Today the assets live under the user config directory, as described above.)
+
+**Forge credential, required.** To run, the client needs a credential for the project's forge: a GitHub OAuth login or token,
+or a git user and password or token for Gitea, GitLab and others. The client raises each pull request from the volunteer's
+own fork. The credential stays on the volunteer's machine and is never sent to the Reddington server. Credit goes to the pull
+request author's login; the contributor key still signs the results. (Today a pull request token is opt-in, only for
+`reddington-worker --process --real-pr`, and the trusted node opens the PR.)
+
+**Contributor keys.** Each key is an ed25519 pair made on the volunteer's machine. A public key is approved automatically and
+rate-limited: 5 a day at first, then 5 more for each verified KB, up to 100, counted per forge login across that person's keys and machines. A project may set its own limits in its config. The operator can block a key. (Today the operator
+approves each key by hand with `reddington-server approve`.)
+
+**Pull requests.** One pull request per client run, holding at most 25 gated matches. Every pull request carries the
+regenerated `functions.toml` and `STATUS.md`. By default the client makes them itself, in Go. For major contributors the
+server may supply them instead; that is tentative. The server confirms them at gate time, and a pull request whose files
+go stale after another merge is refreshed. The required `check` of each decomp repo stays strict.
+
+**Compilers.** The client runs native Anachron-R `-r` programs on every OS, with no Wine or WSL. It builds the `-r` program
+itself from the user's compiler copy. See [x86 projects](X86.md#planned-native-compilers-and-the-wine-cross-check-not-built).
+
+**Releases.** Gitea CI cross-compiles Windows and Linux zips on each tag, and the one-way export attaches them to the public
+GitHub release.
+
+**macOS.** Planned and unverified. The Go client cross-builds for it, but the GUI on macOS is unverified and the Anachron-R
+`-r` programs need a macOS target.
+
+**MCP.** The MCP is shared: the server hosts it when it accepts public connections, and otherwise the client builds and runs
+the local bridge. See [Tier 1 MCP](mcp.md#planned-a-shared-mcp-not-built).
+
+**Config.** The server URL becomes an optional config field and the project id is computed from three groups of fields. See
+[the config schema](config-schema.md#planned-three-groups-and-an-optional-server-url-not-built). If the config names no
+public hostname, the user must set one.
+
+**Open decisions.** The GUI toolkit. Whether the translator is ported to Go or fetched as a binary. Whether the `-r`
+programs give the same verdicts as the Wine originals on the matched functions.

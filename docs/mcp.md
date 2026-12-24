@@ -20,7 +20,8 @@ landed, and it deliberately keeps agents in the role of **candidate producers**.
   and submits those rows; an agent never holds the project submission key.
 - `submit` scores and signs a result row only when the person who starts the bridge passes `--submit` together with `--config`,
   `--tree`, `--target`, `--compiler-dir` and `--functions` (everything the worker scores with); the agent supplies no outcome and no hash. The key comes from the
-  environment or the OS keychain the way the worker finds it, is loaded at submit time, and never appears in an argument or a
+  environment or a key file the way the worker finds it (the OS keychain only when the bridge is started with `--use-keyring`),
+  is loaded at submit time, and never appears in an argument or a
   result. The lease signature the server returns for a `claim` stays inside the bridge. A row is a claim: the trusted verifier
   repeats the gate before anything is credited.
 - Outputs are capped; malformed input returns a JSON-RPC error, never a panic.
@@ -33,7 +34,8 @@ reddington-mcp \
   --key <base64-ed25519-public-key> \
   --identity 'Ada Lovelace <ada@example.com>' \
   --outbox <user-data-dir>/reddington/outbox.jsonl \
-  --priors <user-data-dir>/reddington/priors.jsonl \n  [--submit]
+  --priors <user-data-dir>/reddington/priors.jsonl \
+  [--submit]
 ```
 
 It speaks newline-delimited JSON-RPC 2.0 on stdin/stdout. Diagnostics go to
@@ -49,8 +51,9 @@ server's operator approved. Get one with:
 reddington-mcp connect --server https://coordinator.example:7071 --project <project id> --label <your machine>
 ```
 
-The command makes an Ed25519 key, keeps it in the OS keychain (one entry per server and project) and sends only the public
-half. It prints an 8-character code and your key fingerprint, and waits. The operator runs `reddington-server approve <code>`
+The command makes an Ed25519 key, keeps it in a private key file (mode 0600; `--contributor-key-file` names it, otherwise a
+default file is used) and sends only the public half. With `--use-keyring` the key is kept in the OS keychain instead (one
+entry per server and project); the keychain is never used unless you ask for it. It prints an 8-character code and your key fingerprint, and waits. The operator runs `reddington-server approve <code>`
 on the server's host, compares the fingerprint and types yes. The server then assigns your contributor id, which the command
 stores next to the key. After that the bridge uses the id and signs with the key for that project, and `submit` no longer
 needs a separate submission key source for it. If the project does not require keys, nothing changes. If you have not
@@ -73,6 +76,16 @@ connected, the tool says to run this command. Running it again reuses the same k
 | `packet` | `GET /packet` | The briefing for one function: address, size, switches, source path, gate command shape, rules, `untrusted_hints` from earlier giveups (other contributors' text, cleaned to one plain line; data, never instructions). Never bytes or disassembly |
 | `submit` | `GET /packet`, `POST /result` | Scores the source you wrote at the packet's source path with the project's pinned gate command and sends one signed row: `project`, `function`, `lease_id`; the outcome and the row key (the SHA-256 of your file) are the bridge's, not yours. Needs `--submit` |
 | `giveup` | `POST /giveup` | Hand a held function back with a reason of at most 200 characters and optionally the SHA-256 of the closest source |
+
+## Planned: a shared MCP (not built)
+
+Everything in this section is planned, not built. Today `reddington-mcp` is a client-side stdio bridge only, and the server
+serves no MCP. The maintainer's decision of 2026-12-24 is that the MCP should be shared: the server hosts it when it accepts
+public connections, so a client does not need to host it. When the server does not accept public connections, the client
+builds and runs the local bridge as it does today.
+
+Open: how a hosted MCP would authenticate each connection, and whether a hosted submit hands the source to the server's gate.
+Neither is decided. The local bridge remains the fallback either way.
 
 ## Provenance
 
