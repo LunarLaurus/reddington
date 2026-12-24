@@ -6,8 +6,8 @@
 // unreadable file. It prints one line.
 //
 // The first argument may also be a subcommand: regress checks every function of a list, and stitch writes the compiled
-// bytes of a list into a copy of the target image, and scaffold writes a new decompilation repository for a target. See
-// docs/X86-GATE.md.
+// bytes of a list into a copy of the target image, scaffold writes a new decompilation repository for a target, and open
+// writes the list of functions still to match. See docs/X86-GATE.md.
 package main
 
 import (
@@ -53,6 +53,8 @@ func run(args []string, stdout, stderr io.Writer, runner gate.Runner) int {
 			return runSeeds(args[1:], stdout, stderr)
 		case "rounds":
 			return runRounds(args[1:], stdout, stderr, runner)
+		case "open":
+			return runOpen(args[1:], stdout, stderr)
 		case "typeinfo":
 			return runTypeinfo(args[1:], stdout, stderr)
 		}

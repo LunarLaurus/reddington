@@ -193,6 +193,7 @@ changed on the way, but anyone on the network can read them. project.repo always
 | x86gate.compiler_program | --compiler-program | flag only: it selects what the gate compiles with | REDDINGTON_COMPILER_<PROFILE>, then the profile's programs under the compiler directory | string | the program that runs the compiler, original or an Anachron-R -r build |
 | x86gate.csv | --csv | flag only: a per-run output path | empty | string | also write the gate table, for a repository's progress page |
 | x86gate.dir | --dir | flag only: a per-run argument | empty | string | the game's folder, as installed (read only) |
+| x86gate.end | --end | flag only: a per-run argument | empty | string | open: the address just past the code, 0x...; it bounds the last gap (default: code_end of the record) |
 | x86gate.exe_name | --exe-name | flag only: a per-run argument | empty | string | the program's file name as the game ships it (default: the --target file's name) |
 | x86gate.flags | --flags | flag only: a switch set holds characters (a colon in /Zc:x) that a variable list would split | empty | list | a switch set to try; repeat for several (default: the three the list uses most) |
 | x86gate.flags_file | --flags-file | flag only: it selects the switch set the gate compares | .reddington/flags | string | switch override file, used when it exists |
@@ -203,17 +204,22 @@ changed on the way, but anyone on the network can read them. project.repo always
 | x86gate.functions | --functions | flag only: it selects what the gate compares, and a verify command inherits the environment | .reddington/functions.toml | string | path of the function list |
 | x86gate.functions_sha256 | --functions-sha256 | flag only: a pin: it belongs to the command that verifies | empty | string | pinned SHA-256 of the function list; a different file is refused |
 | x86gate.ghidra | --ghidra | REDDINGTON_X86GATE_GHIDRA | ghidra_functions.txt for map, none for scaffold | string | the function start list exported from Ghidra |
+| x86gate.header | --header | flag only: a per-run argument | empty | string | open: a file with the comment that opens the list (default: a line naming this command) |
 | x86gate.import_lib | --import-lib | flag only: it selects what the gate resolves against | empty | list | an import library (such as LIBW.LIB) that names a 16-bit program's calls into other modules; repeat for several |
 | x86gate.include_dir | --include-dir | flag only: it selects what the gate compiles against | empty | list | a project include directory, relative to the working tree and inside it; repeat for several |
 | x86gate.inline_csv | --inline-csv | flag only: a per-run output path | empty | string | also write the inline functions the compiler wrote that SAME functions proved equal to the target |
 | x86gate.jobs | --jobs | REDDINGTON_X86GATE_JOBS | 2 | integer | functions checked at once (1 to 4; more is cut to 4) |
 | x86gate.json | --json | flag only: a per-run mode | empty | boolean | write a machine-readable report instead of one line per function |
 | x86gate.keep | --keep | REDDINGTON_X86GATE_KEEP | 3 | integer | how many matched functions to list per function |
+| x86gate.last | --last | flag only: a per-run argument | empty | string | open: a file of addresses (0x... first on a line, or a CSV with an address column) to list after all others |
+| x86gate.last_note | --last-note | flag only: a per-run argument | empty | string | open: a file with the comment to put above the first of the --last entries; {count} and {bytes} are filled in |
 | x86gate.lib | --lib | flag only: a per-run argument | empty | list | an OMF library; give it once per library |
+| x86gate.matched | --matched | flag only: a per-run argument | empty | list | open: a function list of matched functions to leave out, such as .reddington/functions.toml; repeat for several |
 | x86gate.max_masked | --max-masked | flag only: a gate strictness: the environment must not loosen a verdict | 0 | integer | how many fixup-covered bytes a SAME may contain |
 | x86gate.max_rounds | --max-rounds | REDDINGTON_X86GATE_MAX_ROUNDS | 32 | integer | the most candidates of each function to try |
 | x86gate.obj_format | --obj-format | flag only: it selects what the gate compares | empty | string | omf (Borland, the default) or coff (MSVC); a --compiler profile implies it |
 | x86gate.out | --out | flag only: a per-run output path | empty | string | where the subcommand writes its output (a file or a new folder, see docs/X86-GATE.md) |
+| x86gate.record | --record | flag only: a per-run argument | .reddington/scaffold.toml | string | open: the scaffold record to read prefix and code_end from, when the flags are not given |
 | x86gate.refresh | --refresh | flag only: a per-run argument | empty | string | a scaffolded project: write the template's own files again from its record |
 | x86gate.report | --report | flag only: a per-run output path | empty | string | also write the report to this file |
 | x86gate.root | --root | REDDINGTON_X86GATE_ROOT | . | string | the working tree the list's source paths are relative to |
@@ -221,6 +227,7 @@ changed on the way, but anyone on the network can read them. project.repo always
 | x86gate.rtl | --rtl | flag only: a per-run argument | empty | string | optional tables/rtl_symbols.csv: address,name of the run-time library's functions |
 | x86gate.runner | --runner | flag only: it selects how the gate compiles | native | string | native or wine |
 | x86gate.segment | --segment | flag only: a per-run argument | 0 | integer | the number of the code segment to search |
+| x86gate.src | --src | flag only: a per-run argument | empty | string | open: a source folder whose MATCH header lines (// 0x00401234 MATCH) name matched functions to leave out |
 | x86gate.strict_paths | --strict-paths | flag only: a gate strictness: the environment must not loosen it | empty | boolean | require the function list and symbol map to be outside the working directory |
 | x86gate.symbols | --symbols | flag only: it selects what the gate compares | empty | string | symbol map used to resolve calls and globals: TOML of names and addresses, or a 16-bit program's .SYM file |
 | x86gate.symbols_from_names | --symbols-from-names | flag only: it selects what the gate compares | empty | boolean | resolve fixup targets named fn_XXXXXXXX or g_XXXXXXXX to that address |

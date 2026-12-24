@@ -130,6 +130,27 @@ var (
 	// X86Candidates is the candidates table of map.
 	X86Candidates = define(Spec{Key: "x86gate.candidates", Command: "reddington-x86gate", Flag: "candidates", FlagOnly: "a per-run output path",
 		Default: "tables/candidates.csv", Help: "the table of candidates"})
+	// X86Matched are the lists of matched functions the open list leaves out.
+	X86Matched = define(Spec{Key: "x86gate.matched", Command: "reddington-x86gate", Flag: "matched", Kind: KindList,
+		FlagOnly: "a per-run argument", Help: "open: a function list of matched functions to leave out, such as .reddington/functions.toml; repeat for several"})
+	// X86Src is the folder whose MATCH header lines name matched functions.
+	X86Src = define(Spec{Key: "x86gate.src", Command: "reddington-x86gate", Flag: "src", FlagOnly: "a per-run argument",
+		Help: "open: a source folder whose MATCH header lines (// 0x00401234 MATCH) name matched functions to leave out"})
+	// X86OpenEnd is the end of the code.
+	X86OpenEnd = define(Spec{Key: "x86gate.end", Command: "reddington-x86gate", Flag: "end", FlagOnly: "a per-run argument",
+		Help: "open: the address just past the code, 0x...; it bounds the last gap (default: code_end of the record)"})
+	// X86OpenLast lists the functions that go last.
+	X86OpenLast = define(Spec{Key: "x86gate.last", Command: "reddington-x86gate", Flag: "last", FlagOnly: "a per-run argument",
+		Help: "open: a file of addresses (0x... first on a line, or a CSV with an address column) to list after all others"})
+	// X86OpenLastNote is the comment above the entries that go last.
+	X86OpenLastNote = define(Spec{Key: "x86gate.last_note", Command: "reddington-x86gate", Flag: "last-note", FlagOnly: "a per-run argument",
+		Help: "open: a file with the comment to put above the first of the --last entries; {count} and {bytes} are filled in"})
+	// X86OpenHeader is the comment that opens the open list.
+	X86OpenHeader = define(Spec{Key: "x86gate.header", Command: "reddington-x86gate", Flag: "header", FlagOnly: "a per-run argument",
+		Help: "open: a file with the comment that opens the list (default: a line naming this command)"})
+	// X86Record is the scaffold record the open list reads its prefix and code end from.
+	X86Record = define(Spec{Key: "x86gate.record", Command: "reddington-x86gate", Flag: "record", Default: ".reddington/scaffold.toml",
+		FlagOnly: "a per-run argument", Help: "open: the scaffold record to read prefix and code_end from, when the flags are not given"})
 	// X86Refresh refreshes a scaffolded project.
 	X86Refresh = define(Spec{Key: "x86gate.refresh", Command: "reddington-x86gate", Flag: "refresh", FlagOnly: "a per-run argument",
 		Help: "a scaffolded project: write the template's own files again from its record"})

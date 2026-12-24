@@ -1,0 +1,6 @@
+[[function]]
+name = "ab_004010e0"
+source = "src/ab_004010e0.cpp"
+address = "0x004010e0"
+size = 12
+flags = "/O2"
