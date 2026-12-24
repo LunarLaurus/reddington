@@ -154,6 +154,12 @@ var (
 	// X86Record is the scaffold record the open list reads its prefix and code end from.
 	X86Record = define(Spec{Key: "x86gate.record", Command: "reddington-x86gate", Flag: "record", Default: ".reddington/scaffold.toml",
 		FlagOnly: "a per-run argument", Help: "open: the scaffold record to read prefix and code_end from, when the flags are not given"})
+	// X86FindParents marks the compiler-written funclets of the open list with their parent function.
+	X86FindParents = define(Spec{Key: "x86gate.find_parents", Command: "reddington-x86gate", Flag: "find-parents", Kind: KindBool,
+		FlagOnly: "a per-run mode", Help: "open: read --target and mark each exception unwind funclet as matched with its parent function (lease = with-parent); nothing is left out of the list"})
+	// X86KeepMarks keeps the with-parent marks of the open list on disk.
+	X86KeepMarks = define(Spec{Key: "x86gate.keep_marks", Command: "reddington-x86gate", Flag: "keep-marks", Kind: KindBool,
+		FlagOnly: "a per-run mode", Help: "open: take the lease = with-parent marks from the file on disk instead of reading the program, so a check needs no program"})
 	// X86Refresh refreshes a scaffolded project.
 	X86Refresh = define(Spec{Key: "x86gate.refresh", Command: "reddington-x86gate", Flag: "refresh", FlagOnly: "a per-run argument",
 		Help: "a scaffolded project: write the template's own files again from its record"})

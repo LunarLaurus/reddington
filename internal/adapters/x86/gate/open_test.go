@@ -162,3 +162,24 @@ func TestEndsInRet(t *testing.T) {
 		}
 	}
 }
+
+// An open entry may say it is matched with a parent function. Either field alone, or any other lease, is refused.
+func TestAnOpenEntryMayNameItsParent(t *testing.T) {
+	entry := func(extra string) []byte {
+		return []byte("[[function]]\nname = \"a\"\nsource = \"src/a.cpp\"\naddress = \"0x00401000\"\ngap = 16\n" + extra)
+	}
+	list, err := ParseFunctions(entry("lease = \"with-parent\"\nparent = \"sw_00500000\"\n"))
+	if err != nil || len(list) != 1 || list[0].Lease != "with-parent" || list[0].Parent != "sw_00500000" {
+		t.Fatalf("list %+v, err %v", list, err)
+	}
+	for name, extra := range map[string]string{
+		"a lease with no parent":     "lease = \"with-parent\"\n",
+		"a parent with no lease":     "parent = \"sw_00500000\"\n",
+		"another lease":              "lease = \"never\"\nparent = \"sw_00500000\"\n",
+		"a parent that is the entry": "lease = \"with-parent\"\nparent = \"a\"\n",
+	} {
+		if _, err := ParseFunctions(entry(extra)); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}

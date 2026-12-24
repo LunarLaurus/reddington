@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"flag"
 	"fmt"
@@ -13,9 +14,13 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
+	"reddington/internal/adapters/x86/census"
+	"reddington/internal/adapters/x86/ehparent"
+	"reddington/internal/adapters/x86/gate"
 	"reddington/internal/adapters/x86/mapsym"
 	"reddington/internal/adapters/x86/ne"
 	"reddington/internal/adapters/x86/openlist"
+	"reddington/internal/adapters/x86/pe"
 	"reddington/internal/settings"
 )
 
@@ -41,8 +46,17 @@ func runOpen(args []string, stdout, stderr io.Writer) int {
 	sourceDir := set.String(settings.X86OpenSourceDir)
 	out := set.String(settings.X86Out.WithDefault(filepath.Join(".reddington", "open.toml")))
 	check := set.Bool(settings.X86Check)
+	findParents := set.Bool(settings.X86FindParents)
+	keepMarks := set.Bool(settings.X86KeepMarks)
+	candidates := set.String(settings.X86Candidates)
 	if err := set.Parse(args); err != nil {
 		return usageError(stderr, "open: "+err.Error())
+	}
+	if *findParents && *keepMarks {
+		return usageError(stderr, "open: --find-parents reads the marks from the program and --keep-marks from the file: give one")
+	}
+	if *findParents && (*table == "" || *target == "") {
+		return usageError(stderr, "open --find-parents reads the program's bytes and its function table: give --target and --table")
 	}
 	if (*table != "") && (*ghidra != "") || (*table == "" && *ghidra == "" && *symbols == "") {
 		return usageError(stderr, "open needs one start source: --table (tables/functions.csv), --ghidra (a plain start list), "+
@@ -64,6 +78,16 @@ func runOpen(args []string, stdout, stderr io.Writer) int {
 	}
 	if len(o.Starts) == 0 || !o.Starts[0].Segmented {
 		if o.End, err = parseOpenEnd(*end); err != nil {
+			return usageError(stderr, "open: "+err.Error())
+		}
+	}
+	if *findParents {
+		if o.Parents, err = readParents(*table, *candidates, *target); err != nil {
+			return usageError(stderr, "open: "+err.Error())
+		}
+	}
+	if *keepMarks {
+		if o.Parents, err = readMarks(*out, *prefix); err != nil {
 			return usageError(stderr, "open: "+err.Error())
 		}
 	}
@@ -92,7 +116,107 @@ func runOpen(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return usageError(stderr, "open: "+err.Error())
 	}
+	if *keepMarks {
+		if err := checkMarksKept(text, o.Parents); err != nil {
+			return usageError(stderr, "open: "+err.Error())
+		}
+	}
 	return finishOpen(*out, text, n, *check, stdout, stderr)
+}
+
+// readMarks reads the with-parent marks of the open list on disk: the address of each marked entry and of its parent, which
+// is named <prefix>_<address>. A file that does not exist has none. A parent in any other form is an error: the mark would
+// be written back as another name.
+func readMarks(path, prefix string) (map[uint32]uint32, error) {
+	raw, err := os.ReadFile(path) //nolint:gosec // G304: the list the operator names
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	list, err := gate.ParseFunctions(raw)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	marks := map[uint32]uint32{}
+	for _, f := range list {
+		if f.Lease != gate.LeaseWithParent {
+			continue
+		}
+		hex, ok := strings.CutPrefix(f.Parent, prefix+"_")
+		v, perr := strconv.ParseUint(hex, 16, 32)
+		if !ok || len(hex) != 8 || perr != nil {
+			return nil, fmt.Errorf("the mark on %s names the parent %q, which is not %s_ and eight hexadecimal digits", f.Name, f.Parent, prefix)
+		}
+		marks[f.Address] = uint32(v)
+	}
+	return marks, nil
+}
+
+// checkMarksKept refuses a list in which a mark read from the file found no open function to stand on: the table or the matched
+// list moved on, and the mark would be dropped without a word.
+func checkMarksKept(text string, marks map[uint32]uint32) error {
+	list, err := gate.ParseFunctions([]byte(text))
+	if err != nil {
+		return err
+	}
+	kept := 0
+	for _, f := range list {
+		if f.Lease == gate.LeaseWithParent {
+			kept++
+		}
+	}
+	if kept != len(marks) {
+		return fmt.Errorf("the file marks %d functions with a parent, but only %d of them are open functions now: "+
+			"find the parents again with --find-parents", len(marks), kept)
+	}
+	return nil
+}
+
+// readParents finds the exception unwind funclets of the program and the function each belongs to. The functions are the
+// table's program rows and, when the file exists, the candidates table's: a parent the table does not trust yet is still the
+// function that holds the code.
+func readParents(table, candidates, target string) (map[uint32]uint32, error) {
+	read := func(path string) ([]census.Row, error) {
+		raw, err := os.ReadFile(path) //nolint:gosec // G304: a table the operator names
+		if err != nil {
+			return nil, err
+		}
+		rows, err := census.ReadTable(bytes.NewReader(raw))
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+		return rows, nil
+	}
+	rows, err := read(table)
+	if err != nil {
+		return nil, err
+	}
+	var more []census.Row
+	if candidates != "" {
+		if more, err = read(candidates); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return nil, err
+		}
+	}
+	data, err := os.ReadFile(target) //nolint:gosec // G304: the program the operator names
+	if err != nil {
+		return nil, err
+	}
+	img, err := pe.Parse(data)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", target, err)
+	}
+	var starts []uint32
+	var owners []ehparent.Func
+	for _, r := range rows {
+		starts = append(starts, r.Address)
+		owners = append(owners, ehparent.Func{Address: r.Address, Size: r.Size})
+	}
+	for _, r := range more {
+		owners = append(owners, ehparent.Func{Address: r.Address, Size: r.Size})
+	}
+	return ehparent.Find(img, starts, owners), nil
 }
 
 // fillSegmented completes the options of a 16-bit program: the length of each code segment, read from the program, which

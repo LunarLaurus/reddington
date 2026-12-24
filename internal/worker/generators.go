@@ -105,6 +105,10 @@ func functionEntry(kind string, cfg *config.Config, opts Options) (gate.Function
 	if err != nil {
 		return gate.Function{}, fmt.Errorf("worker: %s generator: %w", kind, err)
 	}
+	if fn.Lease == gate.LeaseWithParent {
+		return gate.Function{}, fmt.Errorf("worker: %s generator: %s is matched with its parent function %s and is not leased alone",
+			kind, fn.Name, fn.Parent)
+	}
 	return fn, nil
 }
 

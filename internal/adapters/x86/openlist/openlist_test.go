@@ -207,3 +207,53 @@ func TestFirstDifferenceNamesTheLine(t *testing.T) {
 		t.Errorf("a longer list: %s", d)
 	}
 }
+
+// A function the compiler wrote with its parent stays in the list, with its gap, so no count of open functions or bytes
+// changes: it is marked as matched with that parent, and a worker does not lease it alone.
+func TestAPieceIsMarkedWithItsParentAndNothingIsLeftOut(t *testing.T) {
+	o := fixtureOptions(t)
+	plain, nPlain, err := Generate(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o.Parents = map[uint32]uint32{0x401000: 0x500000, 0x401030: 0x500010, 0x4010e0: 0x500020 /* matched: not listed */}
+	marked, nMarked, err := Generate(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if nMarked != nPlain {
+		t.Fatalf("%d entries with parents, %d without", nMarked, nPlain)
+	}
+	before, err := gate.ParseFunctions([]byte(plain))
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, err := gate.ParseFunctions([]byte(marked))
+	if err != nil {
+		t.Fatal(err)
+	}
+	gapBefore, gapAfter, with := 0, 0, 0
+	for i := range before {
+		gapBefore += before[i].Gap
+		gapAfter += after[i].Gap
+		if before[i].Name != after[i].Name || before[i].Gap != after[i].Gap || before[i].AddressText != after[i].AddressText {
+			t.Errorf("entry %d changed: %+v then %+v", i, before[i], after[i])
+		}
+		if after[i].Lease == "with-parent" {
+			with++
+			if want := map[uint32]string{0x401000: "ab_00500000", 0x401030: "ab_00500010"}[after[i].Address]; after[i].Parent != want {
+				t.Errorf("%s: parent %q, want %q", after[i].Name, after[i].Parent, want)
+			}
+		}
+	}
+	if gapBefore != gapAfter || with != 2 {
+		t.Errorf("gap sums %d and %d, %d marked, want equal sums and 2 marked", gapBefore, gapAfter, with)
+	}
+	want := "# 2 of these functions (32 bytes of gap) are matched with a parent function and are not leased alone.\n"
+	if !strings.Contains(marked, want) {
+		t.Errorf("the header does not count them:\n%s", marked)
+	}
+	if strings.Contains(plain, "with-parent") || strings.Contains(plain, "parent function") {
+		t.Errorf("a note without a parent:\n%s", plain)
+	}
+}

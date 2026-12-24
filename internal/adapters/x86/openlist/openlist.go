@@ -69,6 +69,10 @@ type Options struct {
 	LastNote string
 	// Header is the comment that opens the list. Empty means DefaultHeader.
 	Header string
+	// Parents maps a start that is matched with a parent function (an exception unwind funclet, which the compiler writes
+	// with the function that owns it) to that function's address. The start stays in the list with its gap, so no count
+	// changes, but it is marked lease = "with-parent" and a worker does not lease it alone. 32-bit programs only.
+	Parents map[uint32]uint32
 }
 
 // Entry is one open function.
@@ -212,6 +216,13 @@ func Render(o Options, entries []Entry) string {
 			bytesLast += e.Gap
 		}
 	}
+	withParent, parentBytes := 0, 0
+	for _, e := range entries {
+		if _, ok := o.Parents[e.Address]; ok && !e.Segmented {
+			withParent++
+			parentBytes += e.Gap
+		}
+	}
 	var blocks []string
 	noted := false
 	picked := segmentedNames(o.Prefix, o.Names, entries)
@@ -235,9 +246,17 @@ func Render(o Options, entries []Entry) string {
 		}
 		fmt.Fprintf(&b, "[[function]]\nname = \"%[1]s_%08[2]x\"\nsource = \"src/%[1]s_%08[2]x.cpp\"\naddress = \"0x%08[2]x\"\n"+
 			"gap = %[3]d\nsymbol = \"fn_%08[2]x\"\n", o.Prefix, e.Address, e.Gap)
+		if parent, ok := o.Parents[e.Address]; ok {
+			fmt.Fprintf(&b, "lease = \"with-parent\"\nparent = \"%s_%08x\"\n", o.Prefix, parent)
+		}
 		blocks = append(blocks, b.String())
 	}
-	return commentBlock(header) + "\n" + strings.Join(blocks, "\n")
+	note := ""
+	if withParent > 0 {
+		note = fmt.Sprintf("# %d of these functions (%d bytes of gap) are matched with a parent function and are not leased alone.\n",
+			withParent, parentBytes)
+	}
+	return commentBlock(header) + note + "\n" + strings.Join(blocks, "\n")
 }
 
 // Generate builds and renders the list, and checks that the gate loads what it wrote. It returns the text and the number

@@ -200,7 +200,8 @@ Extra settings: `REDDINGTON_GENERATOR` (`flags` by default, or `seeds`, which wr
 `REDDINGTON_FUNCTION_BATCH` (most functions per cycle, default 20) and `REDDINGTON_OPEN_ORDER` (`largest` walks the open list as it is
 written, largest gap first; `smallest` walks it smallest gap first, equal gaps by name; the default is `smallest` when
 `REDDINGTON_GENERATOR` is `seeds`, because the readers take small functions and the largest are where they never match, and
-`largest` otherwise; each order keeps its own cursor file in the volume). A function the generator has no candidate for claims no
+`largest` otherwise; each order keeps its own cursor file in the volume). An entry of the open list marked `lease = "with-parent"` is matched with its parent function and is never taken alone, in either
+order; it stays in the list and in every count. A function the generator has no candidate for claims no
 lease and submits nothing: the worker generates first and its line says why, for example `no candidates for this function, no
 lease claimed (no reader takes it: a second call)`. `reddington-x86gate` is on the image's `PATH`
 (`/usr/local/bin`, built by the Dockerfile from `cmd/reddington-x86gate`). The loop has a stub-based test:

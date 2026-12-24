@@ -195,6 +195,7 @@ changed on the way, but anyone on the network can read them. project.repo always
 | x86gate.dir | --dir | flag only: a per-run argument | empty | string | the game's folder, as installed (read only) |
 | x86gate.end | --end | flag only: a per-run argument | empty | string | open: the address just past the code, 0x...; it bounds the last gap (default: code_end of the record) |
 | x86gate.exe_name | --exe-name | flag only: a per-run argument | empty | string | the program's file name as the game ships it (default: the --target file's name) |
+| x86gate.find_parents | --find-parents | flag only: a per-run mode | empty | boolean | open: read --target and mark each exception unwind funclet as matched with its parent function (lease = with-parent); nothing is left out of the list |
 | x86gate.flags | --flags | flag only: a switch set holds characters (a colon in /Zc:x) that a variable list would split | empty | list | a switch set to try; repeat for several (default: the three the list uses most) |
 | x86gate.flags_file | --flags-file | flag only: it selects the switch set the gate compares | .reddington/flags | string | switch override file, used when it exists |
 | x86gate.flags_from_header | --flags-from-header | flag only: it selects what the gate compares | empty | boolean | take the switch set from the source header (flags=) instead of the function list |
@@ -211,6 +212,7 @@ changed on the way, but anyone on the network can read them. project.repo always
 | x86gate.jobs | --jobs | REDDINGTON_X86GATE_JOBS | 2 | integer | functions checked at once (1 to 4; more is cut to 4) |
 | x86gate.json | --json | flag only: a per-run mode | empty | boolean | write a machine-readable report instead of one line per function |
 | x86gate.keep | --keep | REDDINGTON_X86GATE_KEEP | 3 | integer | how many matched functions to list per function |
+| x86gate.keep_marks | --keep-marks | flag only: a per-run mode | empty | boolean | open: take the lease = with-parent marks from the file on disk instead of reading the program, so a check needs no program |
 | x86gate.last | --last | flag only: a per-run argument | empty | string | open: a file of addresses (0x... first on a line, or a CSV with an address column) to list after all others |
 | x86gate.last_note | --last-note | flag only: a per-run argument | empty | string | open: a file with the comment to put above the first of the --last entries; {count} and {bytes} are filled in |
 | x86gate.lib | --lib | flag only: a per-run argument | empty | list | an OMF library; give it once per library |

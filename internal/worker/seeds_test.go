@@ -188,6 +188,20 @@ func TestAFuncBytesRunDefaultsToTheFirstDeclaredGenerator(t *testing.T) {
 	}
 }
 
+// A function the open list marks as matched with its parent is never taken alone, even when a caller names it.
+func TestAFunctionMatchedWithItsParentIsNotWorkedOnAlone(t *testing.T) {
+	text := openText + "lease = \"with-parent\"\nparent = \"ww_2\"\n"
+	base, cfg, opts := seedsFixture(t, "")
+	if err := os.WriteFile(opts.FunctionsFile, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg.Work.OpenSHA256 = sha(text)
+	_, err := newGenerator("seeds", base, cfg, opts)
+	if err == nil || !strings.Contains(err.Error(), "matched with its parent function ww_2") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
 // A new-expression needs the library's frame handler as a symbol. The worker offers it only when the project's pinned symbol
 // map holds that name at the address the target gives, so the pinned gate command checks it; without the entry the
 // generator has no candidate and says which name is missing.

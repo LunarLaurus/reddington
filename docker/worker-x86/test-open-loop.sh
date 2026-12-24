@@ -213,6 +213,24 @@ worked_names() { sed -n 's/.*--function \([A-Za-z0-9_]*\) .*/\1/p' "$tmp/calls" 
     true
 ) || exit 1
 
+# An entry marked lease = "with-parent" is matched with its parent function and is never leased alone, in either order; it stays
+# in the list, and the cursor counts only what can be leased.
+mkdir -p "$tmp/tree3/.reddington" "$tmp/tree3/src" "$tmp/data3"
+for f in a p b; do echo "void f() {}" > "$tmp/tree3/src/$f.cpp"; done
+printf '[[function]]\nname = "ww_a"\nsource = "src/a.cpp"\naddress = "0x00401000"\ngap = 30\n\n' > "$tmp/tree3/.reddington/open.toml"
+printf '[[function]]\nname = "ww_p"\nsource = "src/p.cpp"\naddress = "0x00402000"\ngap = 20\nsymbol = "fn_00402000"\nlease = "with-parent"\nparent = "ww_a"\n\n' >> "$tmp/tree3/.reddington/open.toml"
+printf '[[function]]\nname = "ww_b"\nsource = "src/b.cpp"\naddress = "0x00403000"\ngap = 10\n' >> "$tmp/tree3/.reddington/open.toml"
+(
+    export TREE="$tmp/tree3" DATA="$tmp/data3"
+    : > "$tmp/calls"
+    REDDINGTON_FUNCTION_BATCH=5 run_open_cycle >/dev/null
+    [ "$(worked_names)" = "ww_a ww_b " ] || fail "the list order leased a function that belongs to its parent: $(worked_names)"
+    : > "$tmp/calls"
+    REDDINGTON_GENERATOR=seeds REDDINGTON_FUNCTION_BATCH=5 run_open_cycle >/dev/null
+    [ "$(worked_names)" = "ww_b ww_a " ] || fail "smallest first leased a function that belongs to its parent: $(worked_names)"
+    [ "$(wc -l < "$tmp/calls")" -eq 2 ] || fail "more workers than leasable functions"
+) || exit 1
+
 # Bad settings are refused.
 REDDINGTON_FUNCTION_BATCH=abc run_open_cycle >/dev/null 2>&1 && fail "a bad batch was accepted"
 REDDINGTON_GENERATOR=author run_open_cycle >/dev/null 2>&1 && fail "the author generator was accepted"

@@ -18,19 +18,29 @@
 #                              name). Default: smallest for the seeds generator, largest otherwise. Each order has its own cursor
 #   WORKER_BIN, CURL_BIN       the programs to run (default reddington-worker and curl); a test points them at stubs
 
+open_list_entries() {
+    # The leasable entries of a function list, one "name gap" per line in list order. A name is a plain word as in
+    #   name = "ww_0042932b"
+    # An entry marked  lease = "with-parent"  is matched with its parent function and is never leased alone: it stays in the
+    # list, and this leaves it out.
+    awk '
+        function flush() { if (n ~ /^[A-Za-z0-9._-]+$/ && !withparent) print n, g; n = ""; g = 0; withparent = 0 }
+        /^\[\[function\]\]/ { flush(); next }
+        /^name = "/ { n = $0; sub(/^name = "/, "", n); sub(/".*/, "", n) }
+        /^gap = / { g = $3 }
+        /^lease = "with-parent"/ { withparent = 1 }
+        END { flush() }
+    ' "$1"
+}
+
 open_list_names() {
-    # The names of the entries of a function list: lines of the form  name = "ww_0042932b"
-    sed -n 's/^name = "\([A-Za-z0-9._-]*\)"[[:space:]]*$/\1/p' "$1"
+    # The names of the leasable entries, in list order.
+    open_list_entries "$1" | cut -d' ' -f1
 }
 
 open_list_names_smallest_first() {
     # The same names, smallest gap first; equal gaps by name, so the walk is the same every time.
-    awk '
-        /^\[\[function\]\]/ { if (n != "") print n, g; n = ""; g = 0; next }
-        /^name = "/ { n = $0; sub(/^name = "/, "", n); sub(/".*/, "", n) }
-        /^gap = / { g = $3 }
-        END { if (n != "") print n, g }
-    ' "$1" | LC_ALL=C sort -k2,2n -k1,1 | cut -d' ' -f1
+    open_list_entries "$1" | LC_ALL=C sort -k2,2n -k1,1 | cut -d' ' -f1
 }
 
 open_list_source() {

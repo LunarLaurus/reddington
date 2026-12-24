@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"reddington/internal/adapters/x86/gate"
+	"reddington/internal/adapters/x86/x86fixture"
 )
 
 // openFixture writes a project of synthetic files and returns its folder: a start table, a record, a matched list and a
@@ -145,5 +146,73 @@ func TestOpenNeedsAStartSourceAndAPrefix(t *testing.T) {
 		if c := run(args, &stdout, &stderr, gate.ExecRunner{}); c != 3 || !strings.HasPrefix(stderr.String(), "ERROR open") {
 			t.Errorf("%v: exit %d, %q", args, c, stderr.String())
 		}
+	}
+}
+
+func leU32(v uint32) []byte { return []byte{byte(v), byte(v >> 8), byte(v >> 16), byte(v >> 24)} }
+
+// --find-parents reads the target, finds the functions that are exception unwind funclets of another function, keeps them in
+// the list with their gaps and marks them as matched with that parent: nothing is left out, so no count changes.
+func TestOpenFindParentsMarksFuncletsAndLeavesTheCountsAlone(t *testing.T) {
+	dir := t.TempDir()
+	text := bytes.Repeat([]byte{0xcc}, 0x40)
+	copy(text[0x00:], append(append([]byte{0x68}, leU32(0x401014)...), 0xc3))                                 // 0x401000: push handler; ret
+	copy(text[0x10:], []byte{0x59, 0xc3})                                                                     // 0x401010: an unwind funclet
+	copy(text[0x14:], append(append([]byte{0xb8}, leU32(0x402000)...), append([]byte{0xe9}, leU32(0)...)...)) // the handler
+	copy(text[0x30:], []byte{0x33, 0xc0, 0xc3})                                                               // 0x401030: a plain function
+	data := make([]byte, 0x80)
+	copy(data[0x00:], bytes.Join([][]byte{leU32(0x19930520), leU32(1), leU32(0x402020)}, nil))
+	copy(data[0x20:], bytes.Join([][]byte{leU32(0xffffffff), leU32(0x401010)}, nil))
+	exe := filepath.Join(dir, "T.EXE")
+	if err := os.WriteFile(exe, x86fixture.PEWithData(0x400000, text, data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	table := filepath.Join(dir, "functions.csv")
+	rows := "address,end,size,kind,name\n0x00401000,0x00401006,6,program,a\n0x00401010,0x00401012,2,program,b\n" +
+		"0x00401030,0x00401033,3,program,c\n"
+	if err := os.WriteFile(table, []byte(rows), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(dir, "open.toml")
+	args := func(extra ...string) []string {
+		return append([]string{"open", "--table", table, "--target", exe, "--prefix", "ab", "--end", "0x401040", "--out", out,
+			"--record", filepath.Join(dir, "none.toml"), "--candidates", filepath.Join(dir, "none.csv")}, extra...)
+	}
+	var stdout, stderr bytes.Buffer
+	if c := run(args(), &stdout, &stderr, gate.ExecRunner{}); c != 0 {
+		t.Fatalf("without the option: exit %d: %s", c, stderr.String())
+	}
+	plain, _ := os.ReadFile(out)
+	if c := run(args("--find-parents"), &stdout, &stderr, gate.ExecRunner{}); c != 0 {
+		t.Fatalf("exit %d: %s", c, stderr.String())
+	}
+	marked, _ := os.ReadFile(out)
+	before, err := gate.ParseFunctions(plain)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, err := gate.ParseFunctions(marked)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(before) != 3 || len(after) != 3 {
+		t.Fatalf("%d entries before, %d after: want 3 and 3", len(before), len(after))
+	}
+	for i := range after {
+		if after[i].Name != before[i].Name || after[i].Gap != before[i].Gap {
+			t.Errorf("entry %d changed: %+v then %+v", i, before[i], after[i])
+		}
+		wantLease := ""
+		if after[i].Name == "ab_00401010" {
+			wantLease = "with-parent"
+		}
+		if after[i].Lease != wantLease || (wantLease != "" && after[i].Parent != "ab_00401000") {
+			t.Errorf("%s: lease %q parent %q", after[i].Name, after[i].Lease, after[i].Parent)
+		}
+	}
+	stderr.Reset()
+	if c := run([]string{"open", "--table", table, "--prefix", "ab", "--end", "0x401040", "--find-parents"}, &stdout, &stderr,
+		gate.ExecRunner{}); c != 3 || !strings.Contains(stderr.String(), "--target") {
+		t.Errorf("without a target: exit %d, %q", c, stderr.String())
 	}
 }

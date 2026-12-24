@@ -37,6 +37,11 @@ type Function struct {
 	// Gap is set instead of Size for an open function: the distance to the next function start, an upper bound on the size.
 	// An open function declares its size in its source header (size=N) and the gate checks it against the gap.
 	Gap int `toml:"gap"`
+	// Lease says how a worker may take an open function. Empty: alone. LeaseWithParent: never alone, because the compiler
+	// wrote it with the function named by Parent (an exception unwind funclet) and it is matched with that function.
+	Lease string `toml:"lease"`
+	// Parent names the function an entry with LeaseWithParent is matched with. It need not be an entry of the list.
+	Parent string `toml:"parent"`
 
 	// Address is AddressText parsed; LoadFunctions fills it.
 	Address uint32 `toml:"-"`
@@ -53,6 +58,9 @@ type Function struct {
 type functionFile struct {
 	Function []Function `toml:"function"`
 }
+
+// LeaseWithParent is the Lease of an open function that is matched with its parent function and is not leased alone.
+const LeaseWithParent = "with-parent"
 
 // MaxFunctionSize bounds a function's declared size.
 const MaxFunctionSize = 1 << 20
@@ -111,6 +119,14 @@ func (f *Function) validate() error {
 	}
 	if err := checkSourcePath(f.Source); err != nil {
 		return err
+	}
+	switch {
+	case f.Lease != "" && f.Lease != LeaseWithParent:
+		return fmt.Errorf("lease %q is not %q", f.Lease, LeaseWithParent)
+	case (f.Lease == LeaseWithParent) != (f.Parent != ""):
+		return fmt.Errorf("an entry has a lease of %q and a parent together, or neither", LeaseWithParent)
+	case f.Parent == f.Name:
+		return fmt.Errorf("an entry cannot be its own parent")
 	}
 	if f.Segmented() {
 		seg, off, err := ParseSegmentOffset(f.AddressText)
