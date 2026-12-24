@@ -142,6 +142,9 @@ func (c *fakeCreator) Create(_ context.Context, o prbot.CreateOptions) (prbot.Cr
 type fakeLedger struct {
 	refused map[string]string
 	err     error
+	// readErr fails Refused; reads counts its calls.
+	readErr error
+	reads   int
 }
 
 func (l *fakeLedger) Refuse(_ context.Context, function, reason string) error {
@@ -153,6 +156,18 @@ func (l *fakeLedger) Refuse(_ context.Context, function, reason string) error {
 	}
 	l.refused[function] = reason
 	return nil
+}
+
+func (l *fakeLedger) Refused(_ context.Context) (map[string]bool, error) {
+	l.reads++
+	if l.readErr != nil {
+		return nil, l.readErr
+	}
+	out := map[string]bool{}
+	for function := range l.refused {
+		out[function] = true
+	}
+	return out, nil
 }
 
 type landFixture struct {
@@ -353,6 +368,78 @@ func TestAFunctionThatBreaksTheLocalCheckIsLeftOutAndRecordedAsRefused(t *testin
 	}
 	if len(f.creator.opts) != 1 || len(f.forge.merges) != 1 {
 		t.Fatal("the good four were not landed in one pull request")
+	}
+}
+
+// rerunFixture lands the first three units of a five-unit batch with unit 1 broken, merges that, and returns the fixture ready
+// for the second run of the same batch.
+func rerunFixture(t *testing.T) (*landFixture, Batch) {
+	t.Helper()
+	f := newLandFixture(t)
+	f.opts.Limit = 3
+	batch := f.batch(5, map[int]string{1: "// BREAK\n"})
+	rep, err := Land(context.Background(), f.opts, f.deps, batch)
+	if err != nil || !rep.Merged || len(rep.Landed) != 2 || len(rep.Refused) != 1 || rep.Refused[0].Name != "demo_00401020" || rep.Deferred != 2 {
+		t.Fatalf("first run: %+v, %v", rep, err)
+	}
+	git(t, f.remote, "branch", "-f", "main", rep.Branch)
+	f.creator.opts = nil
+	return f, batch
+}
+
+func TestARerunSkipsTheRefusedUnitAndLandsTheRest(t *testing.T) {
+	f, batch := rerunFixture(t)
+	rep, err := Land(context.Background(), f.opts, f.deps, batch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !rep.Merged || len(rep.Landed) != 2 || len(rep.Refused) != 0 || rep.Landed[0].Name != "demo_00401060" || rep.Landed[1].Name != "demo_00401080" {
+		t.Fatalf("second run: %+v", rep)
+	}
+	var reason string
+	for _, s := range rep.Skipped {
+		if s.File == "demo_00401020.cpp" {
+			reason = s.Reason
+		}
+	}
+	if reason != "the ledger holds demo_00401020 as refused" || len(rep.Skipped) != 3 {
+		t.Fatalf("skipped = %+v", rep.Skipped)
+	}
+	if strings.Contains(f.remoteTree(rep.Branch), "demo_00401020.cpp") {
+		t.Fatal("the refused unit was landed")
+	}
+}
+
+func TestRetryRefusedTakesTheRefusedUnitAgain(t *testing.T) {
+	f, batch := rerunFixture(t)
+	f.opts.RetryRefused = true
+	rep, err := Land(context.Background(), f.opts, f.deps, batch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rep.Refused) != 1 || rep.Refused[0].Name != "demo_00401020" || len(rep.Landed) != 2 {
+		t.Fatalf("second run: %+v", rep)
+	}
+}
+
+func TestAnUnreadableLedgerStopsARealRunBeforeAnyEffect(t *testing.T) {
+	f := newLandFixture(t)
+	f.ledger.readErr = errors.New("ledger down")
+	_, err := Land(context.Background(), f.opts, f.deps, f.batch(2, nil))
+	if err == nil || len(f.creator.opts) != 0 || len(f.ledger.refused) != 0 {
+		t.Fatalf("err = %v, pull requests %d", err, len(f.creator.opts))
+	}
+}
+
+func TestADryRunNeverAsksTheLedger(t *testing.T) {
+	f := newLandFixture(t)
+	f.opts.Real = false
+	f.deps.Ledger, f.deps.Creator, f.deps.Forge = nil, nil, nil
+	if _, err := Land(context.Background(), f.opts, f.deps, f.batch(2, nil)); err != nil {
+		t.Fatal(err)
+	}
+	if f.ledger.reads != 0 {
+		t.Fatal("a dry run read the ledger")
 	}
 }
 

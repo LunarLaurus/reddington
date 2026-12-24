@@ -76,6 +76,19 @@ func TestAFileAlreadyOnTheBaseIsSkipped(t *testing.T) {
 	}
 }
 
+func TestAUnitWithARefusedFunctionIsSkippedAndTakesNoSlot(t *testing.T) {
+	units := []Unit{unit("a.cpp", 0x401000), unit("b.cpp", 0x402000, 0x402100), unit("c.cpp", 0x403000)}
+	base := Base{Refused: map[string]bool{"p_00402100": true}}
+	plan := MakePlan(Batch{Units: units}, base, 2)
+	if got, want := files(plan.Take), []string{"a.cpp", "c.cpp"}; !reflect.DeepEqual(got, want) || len(plan.Deferred) != 0 {
+		t.Fatalf("take = %v, deferred %d", got, len(plan.Deferred))
+	}
+	want := []Skip{{"b.cpp", "the ledger holds p_00402100 as refused"}}
+	if !reflect.DeepEqual(plan.Skipped, want) {
+		t.Fatalf("skipped = %+v", plan.Skipped)
+	}
+}
+
 func TestTheFunctionsOfAPlanAreCounted(t *testing.T) {
 	plan := MakePlan(Batch{Units: []Unit{unit("a.cpp", 1, 2), unit("b.cpp", 3)}}, Base{}, 25)
 	if plan.Functions() != 3 {

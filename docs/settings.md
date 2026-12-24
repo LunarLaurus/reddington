@@ -139,6 +139,7 @@ changed on the way, but anyone on the network can read them. project.repo always
 | landing.release_tag | --release-tag | flag only: a per-run argument | empty | string | the Reddington release whose gate proved the batch, cited in the pull request (required) |
 | landing.remote | --remote | REDDINGTON_LANDING_REMOTE | empty | string | the clone URL or path of the project's repository; it may not carry credentials (required) |
 | landing.repo | --repo | REDDINGTON_LANDING_REPO | empty | string | the project's repository on the forge as owner/repo (required) |
+| landing.retry_refused | --retry-refused | flag only: an explicit opt-in: a variable left set in the environment must never bring the refused units back | empty | boolean | plan units again whose functions the ledger holds as refused for this config hash; by default a real run skips them |
 | landing.server_url | --server-url | REDDINGTON_LANDING_SERVER_URL | empty | string | the coordinator's base URL, where refusals are recorded (required with --real) |
 | landing.src_dir | --src-dir | REDDINGTON_LANDING_SRC_DIR | src | string | the directory of the project's sources, relative to the repository |
 | landing.status_command | --status-command | REDDINGTON_LANDING_STATUS_COMMAND | python3 -I tools/progress.py --status STATUS.md | string | the project's progress check; the instruction it prints for STATUS.md is applied until it passes |

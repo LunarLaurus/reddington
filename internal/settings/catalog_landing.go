@@ -15,6 +15,11 @@ var (
 		FlagOnly: "an explicit opt-in: the environment must never switch on a real landing",
 		Help:     "push the branch, open the pull request, merge it when the check is green and record refusals; without it the run stops after the local check"})
 
+	// LandingRetryRefused takes units again that the ledger holds as refused.
+	LandingRetryRefused = define(Spec{Key: "landing.retry_refused", Command: "reddington-landing", Flag: "retry-refused", Kind: KindBool,
+		FlagOnly: "an explicit opt-in: a variable left set in the environment must never bring the refused units back",
+		Help:     "plan units again whose functions the ledger holds as refused for this config hash; by default a real run skips them"})
+
 	// LandingProject is the project's public id.
 	LandingProject = define(Spec{Key: "landing.project", Command: "reddington-landing", Flag: "project", Env: "REDDINGTON_LANDING_PROJECT",
 		Help: "the project's public id, as the coordinator knows it (required)"})

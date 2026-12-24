@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -53,6 +54,84 @@ func TestServerLedgerReportsTheStatusAndNothingElse(t *testing.T) {
 	err := sink.Refuse(context.Background(), "demo_00401000", "landing check red: x")
 	if err == nil || !strings.Contains(err.Error(), "401") || strings.Contains(err.Error(), "secret-body") {
 		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestServerLedgerReadsTheRefusedFunctionsOfItsProjectAndHash(t *testing.T) {
+	_, priv, _ := ed25519.GenerateKey(rand.Reader)
+	hash := strings.Repeat("a", 64)
+	var query url.Values
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/ledger" {
+			t.Errorf("request %s %s", r.Method, r.URL.Path)
+		}
+		query = r.URL.Query()
+		for _, ev := range []protocol.LedgerEvent{
+			{Kind: "refused", ProjectID: "demo", ConfigHash: hash, Detail: "demo_00401000 landing check red: progress.py"},
+			{Kind: "refused", ProjectID: "demo", ConfigHash: strings.Repeat("b", 64), Detail: "other_hash landing check red"},
+			{Kind: "refused", ProjectID: "other", ConfigHash: hash, Detail: "other_project landing check red"},
+			{Kind: "verified", ProjectID: "demo", ConfigHash: hash, Detail: "demo_00402000 row"},
+		} {
+			_ = json.NewEncoder(w).Encode(ev)
+		}
+	}))
+	defer srv.Close()
+	sink := &ServerLedger{URL: srv.URL, Project: "demo", ConfigHash: hash, Key: priv, Client: srv.Client()}
+	got, err := sink.Refused(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || !got["demo_00401000"] || query.Get("project") != "demo" || query.Get("hash") != hash {
+		t.Fatalf("refused = %v, query = %v", got, query)
+	}
+}
+
+func TestARefusalWrittenToTheRealCoordinatorIsReadBack(t *testing.T) {
+	pub, _, _ := ed25519.GenerateKey(rand.Reader)
+	vpub, vpriv, _ := ed25519.GenerateKey(rand.Reader)
+	signer, err := server.GenerateSigner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv, err := server.New(server.Config{ListenAddress: server.DefaultListenAddr, StateDir: t.TempDir(), LeaseTTLSeconds: 60},
+		server.WithSigner(signer))
+	if err != nil {
+		t.Fatal(err)
+	}
+	hash := strings.Repeat("a", 64)
+	if err := srv.RegisterFull(server.Registration{ProjectID: "demo", ConfigHash: hash, Repo: "https://example.com/demo",
+		BaseCommit: strings.Repeat("b", 40), PublicKey: pub, VerifierKey: vpub, ShardCount: server.DefaultShardCount,
+		GeneratorVersions: map[string]string{}}); err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(srv.Handler())
+	defer ts.Close()
+	sink := &ServerLedger{URL: ts.URL, Project: "demo", ConfigHash: hash, Key: vpriv, Client: ts.Client()}
+	before, err := sink.Refused(context.Background())
+	if err != nil || len(before) != 0 {
+		t.Fatalf("before = %v, %v", before, err)
+	}
+	if err := sink.Refuse(context.Background(), "demo_00401000", RefusalReason(&RedError{Command: "progress.py"})); err != nil {
+		t.Fatal(err)
+	}
+	after, err := sink.Refused(context.Background())
+	if err != nil || len(after) != 1 || !after["demo_00401000"] {
+		t.Fatalf("after = %v, %v", after, err)
+	}
+}
+
+func TestServerLedgerReadFailsOnAStatusOrAJunkReply(t *testing.T) {
+	_, priv, _ := ed25519.GenerateKey(rand.Reader)
+	for name, handler := range map[string]http.HandlerFunc{
+		"status": func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) },
+		"junk":   func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("not json")) },
+	} {
+		srv := httptest.NewServer(handler)
+		sink := &ServerLedger{URL: srv.URL, Project: "demo", ConfigHash: strings.Repeat("a", 64), Key: priv, Client: srv.Client()}
+		if _, err := sink.Refused(context.Background()); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+		srv.Close()
 	}
 }
 

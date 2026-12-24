@@ -73,6 +73,9 @@ type Options struct {
 	Poll, Timeout time.Duration
 	// TailFill are the family's fill bytes, for proving that a tail is padding.
 	TailFill []byte
+	// RetryRefused takes units again that the ledger holds as refused. By default a real run skips them, so a rerun of a batch
+	// does not repeat the bisect of a unit that already failed. A dry run never asks the ledger.
+	RetryRefused bool
 }
 
 // Deps are the parts of a run that touch the outside. A dry run needs only Repo and Tools.
@@ -216,6 +219,12 @@ func (l *lander) run(ctx context.Context) error {
 		return err
 	}
 	l.gaps = known.gaps
+	if l.o.Real && !l.o.RetryRefused {
+		// A ledger that cannot be read stops the run: planning without it would repeat the refusals it exists to prevent.
+		if known.base.Refused, err = l.d.Ledger.Refused(ctx); err != nil {
+			return err
+		}
+	}
 	plan := MakePlan(l.batch, known.base, l.o.Limit)
 	l.report.Skipped = append(l.report.Skipped, plan.Skipped...)
 	for _, u := range plan.Deferred {

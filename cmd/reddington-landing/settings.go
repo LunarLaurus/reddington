@@ -7,6 +7,7 @@ func bind(set *settings.Set, v *values) {
 	set.StringVar(&v.batch, settings.LandingBatch)
 	set.StringVar(&v.tag, settings.LandingReleaseTag)
 	set.BoolVar(&v.real, settings.LandingReal)
+	set.BoolVar(&v.retryRefused, settings.LandingRetryRefused)
 	set.StringVar(&v.project, settings.LandingProject)
 	set.StringVar(&v.repo, settings.LandingRepo)
 	set.StringVar(&v.remote, settings.LandingRemote)

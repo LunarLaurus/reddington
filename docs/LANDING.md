@@ -32,7 +32,9 @@ The folder is read as data, not trusted:
    touched.
 2. Plans the run: units in address order, at most 25 functions (`--limit`). A unit whose file or addresses the base already
    holds is skipped, so a rerun after a merge lands nothing. A unit that does not fit in what is left waits for a later run. A
-   unit larger than the cap on its own is skipped, because no run could take it.
+   unit larger than the cap on its own is skipped, because no run could take it. A real run also reads the coordinator's public
+   `GET /ledger` for the project and config hash, and skips a unit with a function the ledger holds as refused, with the
+   reason in the report's `skipped` list; `--retry-refused` plans those units again. A dry run asks no one and plans them.
 3. Runs the project's own check on the base alone. If it is red there, the run stops and refuses nothing.
 4. Writes the sources, runs the write commands (default `python3 -I tools/function_list.py --write`), reconciles
    `STATUS.md` (below), commits as the bot, then runs the check commands. A unit that turns the check red is found by
@@ -75,6 +77,12 @@ A refusal is recorded in the coordinator's ledger by `POST /refused`, signed wit
 (`progress.py`) or `the forge check`. It carries no path and no output of the tool. The coordinator is the only writer of its
 ledger file, so a landing process asks it instead of appending. A coordinator that cannot be reached is reported, and the
 functions stay out of the pull request.
+
+A refusal is also read back. The next real run of the same batch fetches `GET /ledger?project=...&hash=...` (no signature, read
+only), takes the function of every `refused` event, and leaves any unit holding one out of the plan, so a refused unit neither
+takes a cap slot nor repeats the forge bisect. A ledger that cannot be read stops the run before any effect. The match is by
+function name, whatever the reason. After the cause is fixed, `--retry-refused` (a flag only, never a variable) plans the
+refused units again; the ledger keeps the old event.
 
 ## Settings
 
