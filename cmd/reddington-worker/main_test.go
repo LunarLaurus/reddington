@@ -418,3 +418,17 @@ func TestParseOptionsAcceptsTheSymbolsFlagAndItReachesTheVerifier(t *testing.T) 
 		t.Fatalf("typed data = %+v, err %v", sub.FuncBytes, err)
 	}
 }
+
+// A run that generated nothing claimed no lease: its line says so and gives the generator's reason, with no lease or job.
+func TestARunThatClaimedNoLeaseSaysWhy(t *testing.T) {
+	res := worker.Result{ProjectID: "p", ConfigHash: "h", Why: "a second call"}
+	got := describeRun(res, "ww_0044081d")
+	for _, want := range []string{"no candidates for this function", "no lease claimed", "a second call"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("describeRun = %q, want %q in it", got, want)
+		}
+	}
+	if strings.Contains(got, "lease  ") || strings.Contains(got, "job") {
+		t.Errorf("a run with no lease names one: %q", got)
+	}
+}
