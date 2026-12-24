@@ -108,3 +108,40 @@ func TestTheSeedsGeneratorOffersNothingItCannotGateAlone(t *testing.T) {
 		t.Error("an empty source path was accepted")
 	}
 }
+
+// A generator with no candidates says why, so a run's log shows which code shapes no reader takes.
+func TestTheSeedsGeneratorSaysWhyItHasNoCandidates(t *testing.T) {
+	img := countedImage(t)
+	matched := map[string][]byte{"src/a.cpp": []byte("// 0x00401000 MATCH flags=-3 size=15\n")}
+	g, err := NewGenerator(matched, "src/a.cpp", 0x401000, countedCtor, img, []string{"-3"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(g.Why(), "MATCH") {
+		t.Errorf("a matched source: why = %q", g.Why())
+	}
+	// ud2; ret has a straight-line end and no call: the wrapper reader's own reason is given.
+	g, err = NewGenerator(nil, "src/a.cpp", 0x401000, []byte{0x0f, 0x0b, 0xc3}, img, []string{"-3"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g.Why() == "" || !strings.Contains(g.Why(), "no call") {
+		t.Errorf("an unread function: why = %q, want the wrapper reader's reason", g.Why())
+	}
+	// No ret at all: the extent of the function cannot be found.
+	g, err = NewGenerator(nil, "src/a.cpp", 0x401000, []byte{0x90, 0x90, 0x90}, img, []string{"-3"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(g.Why(), "end") {
+		t.Errorf("code with no end: why = %q", g.Why())
+	}
+	// A generator that has candidates has nothing to explain.
+	g, err = NewGenerator(nil, "src/a.cpp", 0x401000, countedCtor, img, []string{"-3"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g.Why() != "" {
+		t.Errorf("a generator with candidates: why = %q", g.Why())
+	}
+}

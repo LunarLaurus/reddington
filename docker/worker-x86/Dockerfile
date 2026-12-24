@@ -68,7 +68,8 @@ ENV WINEDEBUG=-all \
     HOME=/data/home \
     XDG_CONFIG_HOME=/data/xdg/config \
     XDG_CACHE_HOME=/data/xdg/cache \
-    XDG_STATE_HOME=/data/xdg/state
+    XDG_STATE_HOME=/data/xdg/state \
+    REDDINGTON_CONTRIBUTOR_KEY_FILE=/data/contributor.key
 
 # Initialise the Wine prefix at build time in a path the worker user owns.
 # The root filesystem is read-only at run time, so the entrypoint copies this

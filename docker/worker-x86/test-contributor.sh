@@ -74,4 +74,9 @@ printf 'FILESEED' > "$tmp/keyfile"
 msg=$(env -u REDDINGTON_SUBMISSION_KEY REDDINGTON_SUBMISSION_KEY_FILE="$tmp/keyfile" REDDINGTON_CONTRIBUTOR_ID=ada sh -c ". '$here/contributor.sh'; require_worker_credentials; echo \"key=\$REDDINGTON_SUBMISSION_KEY\"" 2>&1)
 case "$msg" in *"key=FILESEED"*) ;; *) fail "the key file was not read for an unkeyed start: $msg" ;; esac
 
+# The image names the key file for every process, so a `connect` run with --entrypoint reddington-worker writes the key where
+# the loop reads it; without this, connect writes to its own default under XDG_CONFIG_HOME and the loop finds no key.
+grep -q 'REDDINGTON_CONTRIBUTOR_KEY_FILE=/data/contributor.key' "$here/Dockerfile" ||
+    fail "the image does not set REDDINGTON_CONTRIBUTOR_KEY_FILE to the key file the loop reads (/data/contributor.key)"
+
 echo "contributor test: ok"

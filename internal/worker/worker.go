@@ -112,7 +112,13 @@ type Result struct {
 	Candidates     map[string]engine.Candidate
 	Accepted       int
 	Submitted      bool
+	// Why is the generator's reason for having no candidates, when it gives one (the seeds generator names the shape no
+	// reader takes). A run that generated nothing claimed no lease, so Lease is empty then.
+	Why string
 }
+
+// explainer is implemented by a generator that can say why it has no candidates.
+type explainer interface{ Why() string }
 
 type entry struct {
 	row       protocol.ResultRow
@@ -201,6 +207,22 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 	if cfg.Build.MatchGate == config.MatchGateFuncBytes {
 		shardCount = 1
 	}
+	// A func-bytes function is one shard, so its candidates are known before any lease: generate them first. A function that
+	// yields none claims no lease and submits nothing, instead of staying claimed for the lease's duration with nothing tried.
+	var candidates []engine.Candidate
+	if funcBytes {
+		candidates, err = gen.Generate(treeHash(base), 0, 1)
+		if err != nil {
+			return Result{}, fmt.Errorf("worker: generate %s candidates: %w", generator, err)
+		}
+		if len(candidates) == 0 {
+			result := Result{ProjectID: projectID, ConfigHash: configHash, Config: cfg}
+			if why, ok := gen.(explainer); ok {
+				result.Why = why.Why()
+			}
+			return result, nil
+		}
+	}
 	// With contributor keys required, the identity is found, or the run stops, before the first request to /lease.
 	who, err := contributorIdentity(ctx, client, serverURL, projectID, configHash, opts)
 	if err != nil {
@@ -218,9 +240,14 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 		return Result{}, err
 	}
 
-	candidates, err := gen.Generate(treeHash(base), lease.ShardIndex, lease.ShardCount)
-	if err != nil {
-		return Result{}, fmt.Errorf("worker: generate %s candidates: %w", generator, err)
+	if funcBytes && (lease.ShardCount != 1 || lease.ShardIndex != 0) {
+		return Result{}, fmt.Errorf("worker: lease is for shard %d of %d, but a func-bytes function is one shard", lease.ShardIndex, lease.ShardCount)
+	}
+	if !funcBytes {
+		candidates, err = gen.Generate(treeHash(base), lease.ShardIndex, lease.ShardCount)
+		if err != nil {
+			return Result{}, fmt.Errorf("worker: generate %s candidates: %w", generator, err)
+		}
 	}
 
 	result := Result{

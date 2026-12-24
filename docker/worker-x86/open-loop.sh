@@ -14,11 +14,23 @@
 #   REDDINGTON_GENERATOR       flags (the default) or seeds; "author" needs an agent and is not used here.
 #                              permute and the solve kinds are for ROM projects: a func-bytes project refuses them
 #   REDDINGTON_FUNCTION_BATCH  most functions to work on per cycle (default 20)
+#   REDDINGTON_OPEN_ORDER      largest (the list's own order, largest gap first) or smallest (smallest gap first, equal gaps by
+#                              name). Default: smallest for the seeds generator, largest otherwise. Each order has its own cursor
 #   WORKER_BIN, CURL_BIN       the programs to run (default reddington-worker and curl); a test points them at stubs
 
 open_list_names() {
     # The names of the entries of a function list: lines of the form  name = "ww_0042932b"
     sed -n 's/^name = "\([A-Za-z0-9._-]*\)"[[:space:]]*$/\1/p' "$1"
+}
+
+open_list_names_smallest_first() {
+    # The same names, smallest gap first; equal gaps by name, so the walk is the same every time.
+    awk '
+        /^\[\[function\]\]/ { if (n != "") print n, g; n = ""; g = 0; next }
+        /^name = "/ { n = $0; sub(/^name = "/, "", n); sub(/".*/, "", n) }
+        /^gap = / { g = $3 }
+        END { if (n != "") print n, g }
+    ' "$1" | LC_ALL=C sort -k2,2n -k1,1 | cut -d' ' -f1
 }
 
 open_list_source() {
@@ -31,13 +43,14 @@ open_list_source() {
 }
 
 open_source_present() {
-    # True when the function's source is a plain relative path to a regular file in the checkout. A function with no source
-    # cannot be worked on by the flags generator, and a claim on it would leave it claimed with nothing tried.
+    # True when the function's source is a plain relative path inside the checkout and, for the flags generator, a regular
+    # file there: flags edits the file's header, so a function with no source cannot be worked on by it, and a claim on it
+    # would leave it claimed with nothing tried. The seeds generator writes the whole file, so the file need not exist yet.
     src=$(open_list_source "$list" "$1")
     case "$src" in
         ''|/*|*..*|*\*) return 1 ;;
     esac
-    [ -f "$TREE/$src" ]
+    [ "$generator" = seeds ] || [ -f "$TREE/$src" ]
 }
 
 open_has_work() {
@@ -55,9 +68,19 @@ run_open_cycle() {
     case "$batch" in ''|*[!0-9]*|0) echo "open-loop: REDDINGTON_FUNCTION_BATCH must be a positive whole number" >&2; return 2 ;; esac
     generator="${REDDINGTON_GENERATOR:-flags}"
     case "$generator" in
-        flags) ;;
-        author) echo "open-loop: the author generator needs an agent; use flags" >&2; return 2 ;;
-        *) echo "open-loop: the generator $generator is not usable for a func-bytes project (use flags)" >&2; return 2 ;;
+        flags|seeds) ;;
+        author) echo "open-loop: the author generator needs an agent; use flags or seeds" >&2; return 2 ;;
+        *) echo "open-loop: the generator $generator is not usable for a func-bytes project (use flags or seeds)" >&2; return 2 ;;
+    esac
+
+    # The order the list is walked in: the list's own (largest gap first) or smallest gap first. The seeds generator defaults to
+    # smallest first: its readers take small functions, and the largest are where they never match.
+    default_order=largest
+    [ "$generator" != seeds ] || default_order=smallest
+    order="${REDDINGTON_OPEN_ORDER:-$default_order}"
+    case "$order" in
+        largest|smallest) ;;
+        *) echo "open-loop: REDDINGTON_OPEN_ORDER must be largest or smallest" >&2; return 2 ;;
     esac
 
     if ! open_has_work; then
@@ -78,11 +101,18 @@ run_open_cycle() {
         [ -f "$symbols_file" ] || { echo "open-loop: error: the config names the symbol map .reddington/$symbols_name but the project tree has no such file" >&2; return 64; }
     fi
 
-    names=$(open_list_names "$list")
+    if [ "$order" = smallest ]; then
+        names=$(open_list_names_smallest_first "$list")
+        # A position means a different function in each order, so each order keeps its own cursor.
+        cursor_file="$DATA/open-cursor-smallest"
+    else
+        names=$(open_list_names "$list")
+        cursor_file="$DATA/open-cursor"
+    fi
     total=$(printf '%s\n' "$names" | grep -c . || true)
     [ "$total" -gt 0 ] || { echo "open-loop: $list names no function" >&2; return 2; }
 
-    cursor_file="$DATA/open-cursor"
+
     cursor=0
     if [ -f "$cursor_file" ]; then
         cursor=$(cat "$cursor_file" 2>/dev/null || echo 0)
@@ -100,7 +130,7 @@ run_open_cycle() {
         seen=$((seen + 1))
         index=$position
         [ -n "$name" ] || continue
-        open_source_present "$name" || { echo "open-loop: skipping $name: its source file is not in the checkout" >&2; continue; }
+        open_source_present "$name" || { echo "open-loop: skipping $name: its source file is not in the checkout (or its path leaves it)" >&2; continue; }
         open_function_offered "$name" || continue
         worked=$((worked + 1))
         echo "open-loop: working on $name ($worked of at most $batch)"
