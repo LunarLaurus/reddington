@@ -1,0 +1,55 @@
+# True Love (JAST USA, Windows 95 build) on a Reddington host. A TEMPLATE: replace the four placeholders below and nothing else,
+# then keep the result on the host as /data/config.toml in the worker volume (REDDINGTON_CONFIG names another file). Do NOT commit
+# the filled file to the public project repository: <SERVER_URL> is a host name that does not belong there. The operator registers
+# the hash of the filled file with the coordinator. See docs/DEPLOYMENT-X86.md, section "A host for a Visual C++ project".
+#
+#   <SERVER_URL>         the coordinator's https URL
+#   <BASE_COMMIT>        the full 40-character commit of the project repository at which the two list pins below hold. The worker
+#                        container checks out exactly this commit (REDDINGTON_PROJECT_REF overrides it).
+#   <FUNCTIONS_SHA256>   sha256sum .reddington/functions.toml
+#   <OPEN_SHA256>        sha256sum .reddington/open.toml, written by: reddington-x86gate open --table tables/functions.csv
+#                        --matched .reddington/functions.toml
+#
+# Everything else is real: the target hash is the T_LOVE95.EXE pin of the public repository (orig/README.md), and the compiler
+# hash is the hash (verify.HashDir) of the Visual C++ 6.0 tree (BIN, INCLUDE, LIB) the host stages. The project has no symbol map:
+# the gate names its symbols from the function names. Changing any value changes the config hash, so the coordinator must
+# register the new hash.
+
+[project]
+id = "true-love-decomp"
+repo = "https://github.com/LunarLaurus/true-love-decomp"
+base_commit = "<BASE_COMMIT>"
+
+[target]
+kind = "pe-exe"
+name = "T_LOVE95.EXE"
+sha256 = ["d76603ac149d9d11f89eb1f30b696575353be44e247306971da771b3c77852ad"]
+
+[server]
+url = "<SERVER_URL>"
+
+[toolchain]
+mode = "local"
+runner = "wine"
+compiler_id = "msvc-6.0-8168"
+compiler_dir = ".reddington/tools/vc98"
+compiler_dir_sha256 = "ac402d33ff4ba0867afa25f3ba00a57cb4a667e6648c0db559589e32b514b26a"
+
+[build]
+command = "reddington-x86gate --target {target} --function {function} --compiler-dir {compiler_dir} --compiler msvc-6.0-8168 --symbols-from-names"
+verify_command = "reddington-x86gate --target {target} --function {function} --compiler-dir {compiler_dir} --compiler msvc-6.0-8168 --functions {functions} --functions-sha256 {functions_sha256} --runner {runner} --strict-paths --flags-from-header --symbols-from-names --max-masked 0"
+match_gate = "func-bytes"
+
+[work]
+# A func-bytes project may declare only the function-scoped generators. seeds is first, so a run that names none uses it.
+generators = ["seeds", "flags", "author"]
+# One shard: the function-scoped generators work on one function and have no use for shards.
+shard_count = 1
+salt = "5a2b03"
+functions = "functions.toml"
+functions_sha256 = "<FUNCTIONS_SHA256>"
+open = "open.toml"
+open_sha256 = "<OPEN_SHA256>"
+
+[agent]
+mcp = "suggested"

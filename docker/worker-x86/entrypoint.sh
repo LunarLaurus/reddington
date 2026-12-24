@@ -2,7 +2,8 @@
 # Entrypoint of the Reddington x86 worker container.
 #
 # Required environment:
-#   REDDINGTON_SERVER_URL      coordinator URL (https://...)
+#   REDDINGTON_SERVER_URL      coordinator URL (https://..., or http://... with REDDINGTON_ALLOW_HTTP=true on a private network)
+#   REDDINGTON_ALLOW_HTTP      true lets the worker reach a plain http coordinator on a loopback, private or link-local address
 #   REDDINGTON_PROJECT_REPO    public project repository URL to clone
 #   REDDINGTON_CONTRIBUTOR_ID  public contributor id recorded in the ledger (not needed when the project requires contributor keys:
 #                              the server assigns the id)
@@ -66,7 +67,14 @@ done
 
 case "$REDDINGTON_SERVER_URL" in
     https://*|http://localhost*|http://127.0.0.1*) ;;
-    *) fail "REDDINGTON_SERVER_URL must start with https:// (or http://localhost for a local test)" ;;
+    http://*)
+        # The worker checks that the host is on a private network (config.HTTPHostAllowed); here only the opt-in is checked.
+        case "${REDDINGTON_ALLOW_HTTP:-}" in
+            1|true|TRUE|True|yes) ;;
+            *) fail "REDDINGTON_SERVER_URL is plain http: set REDDINGTON_ALLOW_HTTP=true for a coordinator on a private" \
+                "network, or use https://" ;;
+        esac ;;
+    *) fail "REDDINGTON_SERVER_URL must start with https:// (or http:// with REDDINGTON_ALLOW_HTTP=true on a private network)" ;;
 esac
 # shellcheck disable=SC2153
 case "$REDDINGTON_PROJECT_REPO" in

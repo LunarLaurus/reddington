@@ -18,6 +18,7 @@ Files involved:
 | `cmd/reddington-assets` | `reddington-assets install`: downloads a manifest's assets, checks them, unpacks them (in the image) |
 | `scripts/worker-x86/idle-check.sh`, `regress.sh` | the idle check, and the capped, idle-gated regress of the matched list |
 | `docs/templates/widget-workshop/` | the host config and asset manifest templates of one Borland project, a worked example |
+| `docs/templates/swat2/`, `simant/`, `true-love/` | the host config template of each Visual C++ project |
 
 ## 1. Get the image
 
@@ -141,13 +142,41 @@ templates valid.
 **Running at low priority.** The entrypoint re-runs itself under `nice -n 19` (`REDDINGTON_NICE`, 0 to 19; 0 turns it off). The
 container is capped by `run.sh` (16 cores, cpu-shares 2).
 
+### A host for a Visual C++ project
+
+SWAT 2, SimAnt's 32-bit launcher and True Love have one template each: `docs/templates/swat2/`, `docs/templates/simant/` and
+`docs/templates/true-love/`. They are separate files and not one shared template because every value that differs is a
+pinned one (the target name and hash, the compiler profile, the compiler tree hash, the extra gate arguments), and the config hash
+covers all of them; a shared file would need a placeholder for each, and the hashes are the part a reader should see.
+
+| template | target | compiler profile | extra gate arguments |
+|---|---|---|---|
+| `swat2` | `SWAT.EXE` | `msvc-5.0-sp3` | `--symbols-from-names --include-dir include` |
+| `simant` | `SIMANT.EXE` | `msvc-5.0-sp3` | `--symbols-from-names` |
+| `true-love` | `T_LOVE95.EXE` | `msvc-6.0-8168` | `--symbols-from-names` |
+
+They differ from the Borland template in three ways. There is no asset manifest: the Visual C++ trees are not downloaded by the
+image, the host stages them by hand into `/data/compiler` (`scripts/worker-x86/stage-compiler.sh /path/to/tree compiler`), and the
+config pins the tree by `compiler_dir_sha256`, the `verify.HashDir` of what the worker gets. There is no symbol map: the gate takes
+symbols from the function names (`--symbols-from-names`), so the config has no `symbols` pin. And the gate is given the compiler
+profile (`--compiler`), which also fixes the object format.
+
+Four placeholders remain: `<SERVER_URL>`, `<BASE_COMMIT>`, `<FUNCTIONS_SHA256>` and `<OPEN_SHA256>`. The open list is written by
+`reddington-x86gate open --table tables/functions.csv --matched .reddington/functions.toml` (section "The open list" of
+`docs/X86.md`). A filled file is checked with `reddington-config-check`, which prints the project id and the hash to register.
+The compiler hashes depend on the exact tree: the Visual C++ 5.0 SP3 tree (`bin`, `include`, `lib`) is
+`11afc520c3fbe46a3d18be9084e445142af7410d2e54b7079ca2962dca4ce4d5` and the Visual C++ 6.0 tree (`BIN`, `INCLUDE`, `LIB`) is
+`ac402d33ff4ba0867afa25f3ba00a57cb4a667e6648c0db559589e32b514b26a`; a host whose tree hashes differently must change the value and
+register the new config hash. SimAnt's target hash is the first entry of the `sha256` list of the project's scaffold record, where
+the target's hash comes first; the other two entries are the project's other game files.
+
 ## 4. Settings
 
 Required (the container stops with a clear error if one is missing):
 
 | Variable | Meaning |
 |---|---|
-| `REDDINGTON_SERVER_URL` | coordinator URL, `https://...` |
+| `REDDINGTON_SERVER_URL` | coordinator URL, `https://...`; a plain `http://...` coordinator on a private network needs `REDDINGTON_ALLOW_HTTP=true` as well (the worker checks that the host is a loopback, private or link-local address, or a one-label name) |
 | `REDDINGTON_PROJECT_REPO` | the public project repository, `https://...` |
 | `REDDINGTON_CONTRIBUTOR_ID` | your public contributor id |
 | `REDDINGTON_SUBMISSION_KEY` | base64 Ed25519 seed. Or set `REDDINGTON_SUBMISSION_KEY_FILE` to a file that holds it. |

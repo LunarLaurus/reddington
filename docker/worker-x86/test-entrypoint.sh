@@ -44,4 +44,16 @@ for bad in abc 20 -3; do
     case "$msg" in *"REDDINGTON_NICE must be"*) ;; *) fail "no clear error for '$bad': $msg" ;; esac
 done
 
+# A plain http coordinator is refused unless REDDINGTON_ALLOW_HTTP opts in; the worker itself then checks that the host is
+# on a private network (config.HTTPHostAllowed), so the script does not repeat that rule.
+msg=$(run ENTRYPOINT_NICED=1 REDDINGTON_SERVER_URL=http://coordinator:7071 REDDINGTON_PROJECT_REPO=https://example.org/p) &&
+    fail "a plain http coordinator was accepted without REDDINGTON_ALLOW_HTTP"
+case "$msg" in *"REDDINGTON_ALLOW_HTTP"*) ;; *) fail "the http refusal does not name REDDINGTON_ALLOW_HTTP: $msg" ;; esac
+msg=$(run ENTRYPOINT_NICED=1 REDDINGTON_ALLOW_HTTP=true REDDINGTON_SERVER_URL=http://coordinator:7071 \
+    REDDINGTON_PROJECT_REPO=https://example.org/p DATA="$tmp/nodata") || true
+case "$msg" in *"must start with https"*|*"REDDINGTON_ALLOW_HTTP"*) fail "REDDINGTON_ALLOW_HTTP=true did not let http through: $msg" ;; esac
+msg=$(run ENTRYPOINT_NICED=1 REDDINGTON_SERVER_URL=http://coordinator:7071 REDDINGTON_PROJECT_REPO=http://example.org/p \
+    REDDINGTON_ALLOW_HTTP=true) && fail "an http project repository was accepted"
+case "$msg" in *"REDDINGTON_PROJECT_REPO must be an https"*) ;; *) fail "the repository is not still https only: $msg" ;; esac
+
 echo "entrypoint test: ok"
