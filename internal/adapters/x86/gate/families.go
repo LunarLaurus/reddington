@@ -45,6 +45,22 @@ func familyFor(objFormat string) (compilerFamily, error) {
 	return fam, err
 }
 
+// HasFamily reports whether the gate has a compiler family of this name, and so rules for its switches.
+func HasFamily(name string) bool {
+	_, ok := families[name]
+	return ok
+}
+
+// CheckSwitchesFor is CheckSwitches with the compiler the gate would choose: a named runnable profile (--compiler), else the
+// default of objFormat. A generator uses it to agree with the gate on the allow list.
+func CheckSwitchesFor(compiler, objFormat string, switches []string) error {
+	_, fam, err := profileFor(compiler, objFormat)
+	if err != nil {
+		return err
+	}
+	return fam.CheckSwitches(switches)
+}
+
 // CheckSwitches reports whether every switch is on the allow list of the compiler family that writes objFormat ("omf" or
 // "coff"; empty means "omf"). A generator uses it so that it never proposes a switch set the gate would refuse.
 func CheckSwitches(objFormat string, switches []string) error {

@@ -23,6 +23,13 @@ import (
 // AuthorGenerator is the kind of the generator whose single candidate is a source file an agent wrote.
 const AuthorGenerator = "author"
 
+// flagsSetCount is the most switch sets the flags generator tries on one function: the six the generator once held as a
+// fixed list, so the work per function never grows. A project that uses fewer sets in its matched functions tries fewer.
+const flagsSetCount = 6
+
+// seedsSetCount is the most switch sets the seeds generator tries: each set repeats every reader's source, so it is fewer.
+const seedsSetCount = 3
+
 // newGenerator builds the generator of one kind over the contributor's tree. The "flags" and "author" generators work on one
 // function: they read its source path from the pinned function list (its SHA-256 is checked first). Every other kind comes
 // from the Body Harvest adapter.
@@ -45,7 +52,24 @@ func newGenerator(kind string, base map[string][]byte, cfg *config.Config, opts 
 	if kind == AuthorGenerator {
 		return newAuthorGenerator(base, source, opts.Function)
 	}
-	gen, err := flagsgen.New(base, source)
+	// With no compiler_id the gate runs its default compiler (omf, Borland), and so do the starting switches.
+	start := cfg.Toolchain.CompilerID
+	if start == "" {
+		start = "borland"
+	}
+	var defaults []string
+	if profile, _, ok := family.ForCompilerID(start); ok {
+		defaults = scaffold.DefaultSets[profile.Family]
+	}
+	sets, err := projectSwitchSets(kind, cfg, opts, flagsSetCount, start, defaults)
+	if err != nil {
+		return nil, err
+	}
+	target, err := flagsgen.TargetFor(cfg.Toolchain.CompilerID)
+	if err != nil {
+		return nil, fmt.Errorf("worker: flags generator: %w", err)
+	}
+	gen, err := flagsgen.New(base, source, sets, target)
 	if err != nil {
 		return nil, fmt.Errorf("worker: flags generator: %w", err)
 	}
@@ -112,7 +136,7 @@ func newSeedsGenerator(base map[string][]byte, cfg *config.Config, opts Options)
 	if err != nil {
 		return nil, fmt.Errorf("worker: seeds generator: read %s from the target: %w", fn.Name, err)
 	}
-	sets, err := seedSwitchSets(cfg, opts)
+	sets, err := projectSwitchSets(seedgen.GeneratorKind, cfg, opts, seedsSetCount, cfg.Toolchain.CompilerID, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -123,32 +147,51 @@ func newSeedsGenerator(base map[string][]byte, cfg *config.Config, opts Options)
 	return gen, nil
 }
 
-// seedSwitchSets are the switch sets the seeds generator tries: the three the project's matched functions use most. The
-// matched list is the config's work.functions, a file beside the config (as host-staged lists are, outside the tree a
-// func-bytes job sees), checked against work.functions_sha256. With nothing matched yet they are the starting switches of
-// the compiler's family.
-func seedSwitchSets(cfg *config.Config, opts Options) ([]string, error) {
-	var matched []gate.Function
-	if cfg.Work.Functions != "" {
-		path, err := matchedListPath(cfg.Work.Functions, opts)
+// matchedFunctions reads the project's matched list for the generator of the given kind. A run on an open function reads it
+// from the config's work.functions, a file beside the config (as host-staged lists are, outside the tree a func-bytes job
+// sees), checked against work.functions_sha256; nothing listed gives an empty list. A run on a matched function already holds
+// that list as opts.FunctionsFile, pinned by the same digest.
+func matchedFunctions(kind string, cfg *config.Config, opts Options) ([]gate.Function, error) {
+	if !opts.OpenList {
+		fns, err := gate.LoadFunctions(opts.FunctionsFile, cfg.Work.FunctionsSHA256)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("worker: %s generator: %w", kind, err)
 		}
-		raw, err := os.ReadFile(path) //nolint:gosec // G304: the config names the matched list, and its pin is checked below
-		if err != nil {
-			return nil, fmt.Errorf("worker: seeds generator: read the matched list (work.functions): %w", err)
-		}
-		sum := sha256.Sum256(raw)
-		if !strings.EqualFold(hex.EncodeToString(sum[:]), cfg.Work.FunctionsSHA256) {
-			return nil, fmt.Errorf("worker: seeds generator: %s does not match work.functions_sha256", path)
-		}
-		if strings.TrimSpace(string(raw)) != "" {
-			fns, err := gate.ParseFunctions(raw)
-			if err != nil {
-				return nil, fmt.Errorf("worker: seeds generator: %s: %w", cfg.Work.Functions, err)
-			}
-			matched = fns
-		}
+		return fns, nil
+	}
+	if cfg.Work.Functions == "" {
+		return nil, nil
+	}
+	path, err := matchedListPath(kind, cfg.Work.Functions, opts)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := os.ReadFile(path) //nolint:gosec // G304: the config names the matched list, and its pin is checked below
+	if err != nil {
+		return nil, fmt.Errorf("worker: %s generator: read the matched list (work.functions): %w", kind, err)
+	}
+	sum := sha256.Sum256(raw)
+	if !strings.EqualFold(hex.EncodeToString(sum[:]), cfg.Work.FunctionsSHA256) {
+		return nil, fmt.Errorf("worker: %s generator: %s does not match work.functions_sha256", kind, path)
+	}
+	if strings.TrimSpace(string(raw)) == "" {
+		return nil, nil
+	}
+	fns, err := gate.ParseFunctions(raw)
+	if err != nil {
+		return nil, fmt.Errorf("worker: %s generator: %s: %w", kind, cfg.Work.Functions, err)
+	}
+	return fns, nil
+}
+
+// projectSwitchSets are the switch sets a generator tries: the n the project's matched functions use most, most used first
+// and ties in text order, so every worker shards the same order. Then come the defaults the caller gives (the family's) that
+// the list does not already hold, up to n in all, so a function whose switches the project has not used yet can still be
+// found. With nothing matched they are the defaults; with no defaults either, the starting switches of the compiler's family.
+func projectSwitchSets(kind string, cfg *config.Config, opts Options, n int, compilerID string, defaults []string) ([]string, error) {
+	matched, err := matchedFunctions(kind, cfg, opts)
+	if err != nil {
+		return nil, err
 	}
 	// An entry without switches says nothing about the project's switch sets: an empty set would write "flags= ".
 	withFlags := make([]gate.Function, 0, len(matched))
@@ -157,20 +200,32 @@ func seedSwitchSets(cfg *config.Config, opts Options) ([]string, error) {
 			withFlags = append(withFlags, f)
 		}
 	}
-	if sets := seedgen.CommonFlags(withFlags, 3); len(sets) > 0 {
+	sets := seedgen.CommonFlags(withFlags, n)
+	seen := make(map[string]bool, n)
+	for i, s := range sets {
+		sets[i] = strings.Join(strings.Fields(s), " ")
+		seen[sets[i]] = true
+	}
+	for _, d := range defaults {
+		if d = strings.Join(strings.Fields(d), " "); len(sets) < n && d != "" && !seen[d] {
+			seen[d] = true
+			sets = append(sets, d)
+		}
+	}
+	if len(sets) > 0 {
 		return sets, nil
 	}
-	if start := startingFlags(cfg.Toolchain.CompilerID); start != "" {
+	if start := startingFlags(compilerID); start != "" {
 		return []string{start}, nil
 	}
-	return nil, fmt.Errorf("worker: seeds generator: no matched function has switches yet and compiler %q is not of a family "+
-		"with starting switches", cfg.Toolchain.CompilerID)
+	return nil, fmt.Errorf("worker: %s generator: no matched function has switches yet and compiler %q is not of a family "+
+		"with starting switches", kind, compilerID)
 }
 
 // matchedListPath finds the matched list the config names: as given when absolute, else beside the config (a host-staged
 // list), else in the checkout's .reddington/ (where the worker container's lists are: docker/worker-x86/checkout.sh pins
 // them there while the config is the host's /data/config.toml). Its pin is checked by the caller wherever it was found.
-func matchedListPath(name string, opts Options) (string, error) {
+func matchedListPath(kind, name string, opts Options) (string, error) {
 	if filepath.IsAbs(name) {
 		return name, nil
 	}
@@ -183,22 +238,18 @@ func matchedListPath(name string, opts Options) (string, error) {
 			return p, nil
 		}
 	}
-	return "", fmt.Errorf("worker: seeds generator: the matched list (work.functions = %q) is in none of %s", name,
+	return "", fmt.Errorf("worker: %s generator: the matched list (work.functions = %q) is in none of %s", kind, name,
 		strings.Join(tried, ", "))
 }
 
 // startingFlags are the starting switches of the family of a config's compiler_id. The id is a profile id
 // ("borland-4.52") or a name that begins with the family's ("borland-cpp-4.5", "msvc-6.0"); "" when neither.
 func startingFlags(compilerID string) string {
-	if profile, ok := family.Lookup(compilerID); ok {
-		return scaffold.DefaultFlags[profile.Family]
+	profile, _, ok := family.ForCompilerID(compilerID)
+	if !ok {
+		return ""
 	}
-	for fam, flags := range scaffold.DefaultFlags {
-		if compilerID == fam || strings.HasPrefix(compilerID, fam+"-") {
-			return flags
-		}
-	}
-	return ""
+	return scaffold.DefaultFlags[profile.Family]
 }
 
 // authorGenerator offers one candidate: the file an agent wrote at the function's source path.

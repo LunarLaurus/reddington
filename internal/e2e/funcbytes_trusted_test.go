@@ -43,7 +43,7 @@ func (r *treeRecorder) Run(dir, command string, env []string) (string, string, e
 func TestTrustedProcessorVerifiesAFlagsMatchWithTheRealGate(t *testing.T) {
 	t.Setenv("STUBCC_MATCH_SWITCH", "-O1")
 	h := newHarness(t)
-	f := newFuncBytesFixture(t, h, []string{"flags"}, funcBytesVerifyCommand)
+	f := newFuncBytesFixtureSets(t, h, []string{"flags"}, funcBytesVerifyCommand, borlandFiveMoreSets)
 	res, err := worker.Run(context.Background(), f.options("flags"))
 	if err != nil || len(res.MatchKeys) != 2 {
 		t.Fatalf("worker.Run: %v, match keys %v", err, res.MatchKeys)

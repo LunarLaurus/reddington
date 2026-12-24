@@ -185,7 +185,8 @@ With `--symbols-from-names`, a fixup target whose name contains `fn_` or `g_` fo
 resolved to that address, as if the symbol map listed it. A project can name every extern after the address it
 claims (`fn_0043f799`, `g_00494af4`), so the gate checks that claim against the original bytes. Borland decorates the
 names, and the compiler's own spellings are matched: `@fn_0043f799$qv` for a function, `_g_00494af4` for a global,
-`@S@fn_00433706$qv` for a member. A name part counts only when it stands alone: `xfn_0043f799`, `fn_0043f79` (seven
+`@S@fn_00433706$qv` for a member. Visual C++ decorates the special members of a class named after an address as `??0fn_00444f55@@QAE@XZ` (constructor, `??1` destructor,
+`??2` operator new, `??3` operator delete, `??_G` and the like), and the gate reads the address from those too. A name part counts only when it stands alone: `xfn_0043f799`, `fn_0043f79` (seven
 digits), `fn_0043f7999` (nine) and a name that spells two different addresses stay unresolved and are masked like any
 other unmapped symbol. An entry in `--symbols` wins over a name. The option is off by default, and the `SAME` line format
 does not change (`SAME 6 bytes at 0x0044081d (resolved 1, masked 0)`).
@@ -205,8 +206,16 @@ checks two kinds against the target and counts them in the `SAME` line, for exam
   must hold the same bytes at the address the function uses. A string that differs, or an address outside the image, is a
   difference. The line never prints the target's bytes.
 
+- **Exception code (Visual C++).** A function with an exception frame pushes the address of its handler, which the object keeps
+  in `.text$x` after the function's unwind funclets. The gate compares the rest of that segment with the target at the address
+  the function uses: the bytes, a call or jump to a symbol the map places (it must land on it), the table the handler loads
+  (by content, as a data table is), and the unwind funclets that table names, which must sit where the handler's own base puts
+  them. A byte that differs, a base the references do not agree on, or a handler that is not there is a difference and the
+  line says where. A call to a symbol the map does not place (the run-time library's frame handler, `operator delete`) stays
+  masked, so `--max-masked 0` fails until the project's symbol map holds it. The bytes it checks count as data-table bytes.
+
 Everything else stays masked and counts against `--max-masked`: a reference to the BSS or to initialised data that is not a
-string, to other code of the module, past the end of the function, to an empty string or one that is not text, any relative
+string, to other code of the module (but see exception code above), past the end of the function, to an empty string or one that is not text, any relative
 reference, and any that is not 4 bytes wide. So a function that uses a static variable or an initialised table must name it as
 an address-named extern (`g_XXXXXXXX`), as the packet rules say.
 
@@ -368,17 +377,24 @@ that function is verified once and gets one pull request. The `flags` generator 
 as a one-line edit of the source header (the `flags=` value is replaced, or ` flags=SET` is added to the first header line,
 or a one-line header is added to a file that has none; line endings and every other byte are kept). The candidate's only
 file is the function's source, so what the worker scores, what the trusted verifier repeats and what a pull request would
-carry are the same bytes. The project's verify command needs `--flags-from-header`. The sets, in this fixed order (it
-defines the shard positions):
+carry are the same bytes. The project's verify command needs `--flags-from-header`.
 
-```
--3    -3 -r-    -3 -O1    -3 -O1 -r-    -3 -O2    -3 -O2 -r-
-```
+The sets come first from the project, whatever its compiler: those its matched functions use most (the `flags=` of the
+matched list, `work.functions`, which the config pins), most used first, ties in text order. Entries with no switches are
+not counted. Then come the family's default sets (`scaffold.DefaultSets`: the six Borland sets measured on Widget Workshop;
+six `cl` optimisation sets for Visual C++, not measured) that the list does not already hold, up to six in all, so a
+function whose switches the project has not used yet can still be found. With nothing matched the sets are the defaults. The
+order defines the shard positions, so every worker sees the same one. Changing the rule or its order is a version change
+(`flagsgen.SetsVersion`, 2; version 1 was a fixed list of six Borland sets).
+
+The compiler comes from the config's `compiler_id`: a runnable profile (`borland-4.52`, `msvc-7.1`) is checked as `--compiler`
+checks it, and any other name of a known family (`borland-cpp-4.5`, `msvc-6.0`) goes by that family's object format, `omf` or
+`coff`. A `compiler_id` of a compiler with no family in the gate is refused; an empty one is the gate's default, Borland.
 
 The set the source header already declares is left out. Sharding is by position, as for every generator: position % shard
-count equals the shard index. Every set is checked against the gate's allow list when the generator is built
-(`gate.CheckSwitches`), so it can never propose a set the gate would refuse, and a header that breaks the strict rules is an
-error. A candidate is a match only when the gate says so. Several sets can match one function (a one-call wrapper compiles
+count equals the shard index. Every set is checked against the allow list of that compiler when the generator is built
+(`gate.CheckSwitchesFor`), so it can never propose a set the gate would refuse (a Borland switch in a Visual C++ project, or
+the reverse, is an error), and a header that breaks the strict rules is an error. A candidate is a match only when the gate says so. Several sets can match one function (a one-call wrapper compiles
 the same under `-O1` and `-O2`); each is verified on its own.
 
 ## The trusted processor

@@ -53,6 +53,8 @@ type selfResult struct {
 //     must hold the same bytes at the address the function uses;
 //   - any other reference into initialised data the object supplies: the data table rules of checkDataTable.
 //
+// A reference into the module's exception code (.text$x) is compared with the target too, see checkExceptionCode.
+//
 // A reference to initialised data that is not a string (an exception table, a table of pointers) is compared by content, see
 // checkDataTable. A reference to a data segment that supplies no bytes (the BSS), to other code, past the function, or of
 // another width stays masked.
@@ -68,6 +70,10 @@ func checkSelfSegment(obj *object.Object, f object.Function, fx object.Fixup, fn
 
 	if seg.Code && !seg.Communal {
 		if fx.TargetSegment-1 != f.Segment {
+			if isExceptionCode(seg) {
+				// The function's handler: its bytes, its table and the funclets the table names are compared with the target.
+				return checkExceptionCode(obj, fx.TargetSegment-1, stored, found, site, img, syms, dt)
+			}
 			return selfResult{} // other code of the module: its place in the target is not known here
 		}
 		rel := int64(stored) - int64(f.Offset)

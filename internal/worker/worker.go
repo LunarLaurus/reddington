@@ -39,8 +39,8 @@ const DefaultGenerator = "permute"
 const DefaultFuncBytesGenerator = "flags"
 
 // defaultGenerator is the generator a run uses when none is named. A ROM project uses permute. A func-bytes project uses
-// the first generator its config declares, and flags only when it declares none: flags is Borland's switch sets, so a
-// project of another compiler that declares its own generators is never handed it.
+// the first generator its config declares, and flags only when it declares none: flags takes its switch sets from the project's matched
+// list, so a project that declares its own generators is handed those first.
 func defaultGenerator(cfg *config.Config) string {
 	if cfg.Build.MatchGate != config.MatchGateFuncBytes {
 		return DefaultGenerator

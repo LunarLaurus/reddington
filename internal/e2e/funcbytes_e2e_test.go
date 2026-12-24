@@ -40,7 +40,10 @@ func TestWorkerRefusesATargetThatIsNotThePinnedExecutable(t *testing.T) {
 func TestFlagsGeneratorEndToEnd(t *testing.T) {
 	t.Setenv("STUBCC_MATCH_SWITCH", "-O1")
 	h := newHarness(t)
-	f := newFuncBytesFixture(t, h, []string{"flags"}, funcBytesVerifyCommand)
+	// The project's matched list uses six switch sets (the fixture function's "-3 -O1" and five more): the generator tries
+	// exactly those, so the sets come from the project and not from a fixed Borland list.
+	f := newFuncBytesFixtureSets(t, h, []string{"flags"}, funcBytesVerifyCommand,
+		borlandFiveMoreSets)
 	res, err := worker.Run(context.Background(), f.options("flags"))
 	if err != nil {
 		t.Fatalf("worker.Run: %v", err)

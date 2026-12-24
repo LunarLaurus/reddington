@@ -3,6 +3,7 @@ package family
 import (
 	"fmt"
 	"sort"
+	"strings"
 )
 
 // Profile is one version of one compiler family. A runnable profile has a family package that can compile with it; a frame
@@ -160,6 +161,21 @@ func Lookup(id string) (Profile, bool) {
 		}
 	}
 	return Profile{}, false
+}
+
+// ForCompilerID finds the profile of a config's compiler_id. The id is a profile id (exact is true), or a name that begins with
+// a family's own ("borland-cpp-4.5", "msvc-9.9"), which finds that family's default profile (exact is false). ok is false for
+// any other name, which has no family whose switches or object format are known.
+func ForCompilerID(id string) (p Profile, exact, ok bool) {
+	if p, found := Lookup(id); found {
+		return p, true, true
+	}
+	for _, d := range Profiles {
+		if d.Default && (id == d.Family || strings.HasPrefix(id, d.Family+"-")) {
+			return d, false, true
+		}
+	}
+	return Profile{}, false, false
 }
 
 // DefaultFor returns the default profile for an object format, the one --obj-format chooses.

@@ -47,6 +47,14 @@ var DefaultFlags = map[string]string{
 	"msvc":    "/O2",
 }
 
+// DefaultSets are the switch sets the flags generator tries after the ones a project's matched functions use, so a function
+// whose switches the project has not used yet can still be found. The first is the family's DefaultFlags. Borland's are the
+// six measured on Widget Workshop; the Visual C++ ones are cl's optimisation switches and are not measured.
+var DefaultSets = map[string][]string{
+	"borland": {"-3", "-3 -r-", "-3 -O1", "-3 -O1 -r-", "-3 -O2", "-3 -O2 -r-"},
+	"msvc":    {"/O2", "/O1", "/Ox", "/Od", "/O2 /Oy-", "/O1 /Oy-"},
+}
+
 // Options describe the project to write.
 type Options struct {
 	ID        string // repository name, for example "simant-decomp"

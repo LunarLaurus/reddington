@@ -29,6 +29,13 @@ func baseWith(text string) map[string][]byte {
 	}
 }
 
+// omf is the target of a Borland project; newOMF builds a generator over the six Borland sets this package once held.
+var omf = Target{ObjFormat: "omf"}
+
+func newOMF(base map[string][]byte, src string) (*Generator, error) {
+	return New(base, src, allSets, omf)
+}
+
 const body = "extern void fn_0043f799();\nint f() { return 0; }\n"
 
 func names(cs []engine.Candidate) []string {
@@ -40,7 +47,7 @@ func names(cs []engine.Candidate) []string {
 }
 
 func TestAllSixSetsWhenTheHeaderHasNoFlags(t *testing.T) {
-	g, err := New(baseWith("// 0x0044081d OPEN\n"+body), source)
+	g, err := newOMF(baseWith("// 0x0044081d OPEN\n"+body), source)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +76,7 @@ func TestACandidateIsAOneLineEditOfTheSourceHeader(t *testing.T) {
 		"\n\n// 0x1 OPEN\n" + body: "\n\n// 0x1 OPEN flags=-3 -O2\n" + body,
 	}
 	for base, want := range cases {
-		g, err := New(baseWith(base), source)
+		g, err := newOMF(baseWith(base), source)
 		if err != nil {
 			t.Fatalf("%q: %v", base, err)
 		}
@@ -95,7 +102,7 @@ func TestACandidateIsAOneLineEditOfTheSourceHeader(t *testing.T) {
 
 func TestOnlyTheSourceChangesInACandidate(t *testing.T) {
 	base := baseWith("// 0x1 OPEN\n" + body)
-	g, _ := New(base, source)
+	g, _ := newOMF(base, source)
 	got, _ := g.Generate("h", 0, 1)
 	for _, c := range got {
 		if len(c.Files) != 1 {
@@ -116,7 +123,7 @@ func TestTheCurrentSetIsOmitted(t *testing.T) {
 		"// 0x0044081d OPEN flags=-3":         "-3",
 		"// 0x0044081d OPEN flags=-3 -O2 -r-": "-3 -O2 -r-",
 	} {
-		g, err := New(baseWith(header+"\n"+body), source)
+		g, err := newOMF(baseWith(header+"\n"+body), source)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -131,7 +138,7 @@ func TestTheCurrentSetIsOmitted(t *testing.T) {
 		}
 	}
 	// A current set that is not one of the six removes nothing.
-	g, _ := New(baseWith("// 0x0044081d OPEN flags=-4\n"+body), source)
+	g, _ := newOMF(baseWith("// 0x0044081d OPEN flags=-4\n"+body), source)
 	if got, _ := g.Generate("h", 0, 1); len(got) != 6 {
 		t.Errorf("a foreign current set removed a candidate: %v", names(got))
 	}
@@ -144,14 +151,14 @@ func TestAHeaderThatBreaksTheRulesIsAnError(t *testing.T) {
 		"empty flags":                  "// 0x1 OPEN flags=",
 		"a comment after the switches": "// 0x1 OPEN flags=-3 -O1 // after",
 	} {
-		if _, err := New(baseWith(header+"\n"+body), source); err == nil {
+		if _, err := newOMF(baseWith(header+"\n"+body), source); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
 }
 
 func TestOnlyTheHeaderOfTheNamedSourceIsRead(t *testing.T) {
-	g, err := New(baseWith("// 0x0044081d OPEN\n"+body), source) // other.cpp says flags=-4, f.cpp says nothing
+	g, err := newOMF(baseWith("// 0x0044081d OPEN\n"+body), source) // other.cpp says flags=-4, f.cpp says nothing
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +167,7 @@ func TestOnlyTheHeaderOfTheNamedSourceIsRead(t *testing.T) {
 	}
 	// flags= in the body (not the header comment) is ignored, and the edit goes into the header, not the body.
 	text := "// 0x1 OPEN\nint f() { return 0; } // flags=-3\n"
-	g, err = New(map[string][]byte{"f.cpp": []byte(text)}, "f.cpp")
+	g, err = newOMF(map[string][]byte{"f.cpp": []byte(text)}, "f.cpp")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +178,7 @@ func TestOnlyTheHeaderOfTheNamedSourceIsRead(t *testing.T) {
 }
 
 func TestShardingByPosition(t *testing.T) {
-	g, _ := New(baseWith("// 0x0044081d OPEN\n"+body), source)
+	g, _ := newOMF(baseWith("// 0x0044081d OPEN\n"+body), source)
 	seen := map[string]int{}
 	for index := 0; index < 4; index++ {
 		got, err := g.Generate("h", index, 4)
@@ -200,7 +207,7 @@ func TestShardingByPosition(t *testing.T) {
 		}
 	}
 	// Positions count after the current set is omitted.
-	g, _ = New(baseWith("// 0x0044081d OPEN flags=-3\n"+body), source)
+	g, _ = newOMF(baseWith("// 0x0044081d OPEN flags=-3\n"+body), source)
 	first, _ := g.Generate("h", 0, 5)
 	if len(first) != 1 || first[0].Name != "flags:-3 -r-" {
 		t.Fatalf("shard 0 of 5 = %v", names(first))
@@ -208,26 +215,26 @@ func TestShardingByPosition(t *testing.T) {
 }
 
 func TestInvalidShardsAndSources(t *testing.T) {
-	g, _ := New(baseWith("// 0x1 OPEN\n"+body), source)
+	g, _ := newOMF(baseWith("// 0x1 OPEN\n"+body), source)
 	for _, c := range [][2]int{{0, 0}, {0, -1}, {-1, 2}, {2, 2}, {5, 2}} {
 		if _, err := g.Generate("h", c[0], c[1]); err == nil {
 			t.Errorf("shard %d of %d accepted", c[0], c[1])
 		}
 	}
-	if _, err := New(baseWith("// 0x1 OPEN\n"+body), "src/missing.cpp"); err == nil {
+	if _, err := newOMF(baseWith("// 0x1 OPEN\n"+body), "src/missing.cpp"); err == nil {
 		t.Error("a source that is not in the base tree was accepted")
 	}
-	if _, err := New(baseWith("// 0x1 OPEN\n"+body), ""); err == nil {
+	if _, err := newOMF(baseWith("// 0x1 OPEN\n"+body), ""); err == nil {
 		t.Error("an empty source was accepted")
 	}
-	if _, err := New(nil, source); err == nil {
+	if _, err := newOMF(nil, source); err == nil {
 		t.Error("an empty base tree was accepted")
 	}
 }
 
 func TestCandidatesAreIndependentAndTheBaseIsNotChanged(t *testing.T) {
 	base := baseWith("// 0x0044081d OPEN\n" + body)
-	g, _ := New(base, source)
+	g, _ := newOMF(base, source)
 	first, _ := g.Generate("h", 0, 1)
 	first[0].Files[source][0] = 'X'
 	delete(first[1].Files, source)
@@ -244,7 +251,7 @@ func TestCandidatesAreIndependentAndTheBaseIsNotChanged(t *testing.T) {
 
 func TestEverySetIsOnTheGateAllowListAndHasItsOwnKey(t *testing.T) {
 	base := baseWith("// 0x0044081d OPEN\n" + body)
-	g, _ := New(base, source)
+	g, _ := newOMF(base, source)
 	got, _ := g.Generate("h", 0, 1)
 	keys := map[string]string{}
 	for _, c := range got {
@@ -286,7 +293,7 @@ func TestTheHeaderEditReachesTheGate(t *testing.T) {
 	matching := x86fixture.OMF([]x86fixture.Func{{Name: "@f$qv", Code: []byte{0xe8, 0, 0, 0, 0, 0xc3}, Refs: []x86fixture.Ref{{Offset: 1, Symbol: "_g", Rel: true}}}})
 	other := x86fixture.OMF([]x86fixture.Func{{Name: "@f$qv", Code: []byte{0x55, 0x8b, 0xec, 0xe8, 0, 0, 0, 0, 0x5d, 0xc3}}})
 	base := baseWith("// 0x00401000 OPEN\n" + body)
-	g, _ := New(base, source)
+	g, _ := newOMF(base, source)
 	candidates, _ := g.Generate("h", 0, 1)
 	matches := map[string]bool{}
 	for _, c := range candidates {
@@ -339,7 +346,7 @@ func TestNothingIsProposedForAFunctionThatAlreadyMatches(t *testing.T) {
 	for _, header := range []string{
 		"// 0x0044081d MATCH flags=-3 -O1 size=6", "// 0x0044081d MATCH", "// 0x0044081d MATCH flags=-3 -O2 -r-",
 	} {
-		g, err := New(baseWith(header+"\n"+body), source)
+		g, err := newOMF(baseWith(header+"\n"+body), source)
 		if err != nil {
 			t.Fatalf("%q: %v", header, err)
 		}
@@ -354,7 +361,7 @@ func TestNothingIsProposedForAFunctionThatAlreadyMatches(t *testing.T) {
 	}
 	// Only the state word decides: OPEN and a header with no state still get candidates.
 	for _, header := range []string{"// 0x0044081d OPEN flags=-3", "// 0x0044081d", "// a note about MATCH"} {
-		g, _ := New(baseWith(header+"\n"+body), source)
+		g, _ := newOMF(baseWith(header+"\n"+body), source)
 		if got, _ := g.Generate("h", 0, 1); len(got) == 0 {
 			t.Errorf("%q: no candidates", header)
 		}

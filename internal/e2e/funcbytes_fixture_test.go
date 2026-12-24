@@ -76,18 +76,29 @@ func newFuncBytesFixture(t *testing.T, h *harness, generators []string, verifyCo
 
 // newFuncBytesFixtureWith is newFuncBytesFixture with the project's require_contributor_keys flag set as asked.
 func newFuncBytesFixtureWith(t *testing.T, h *harness, generators []string, verifyCommand string, requireKeys bool) *funcBytesFixture {
-	return buildFuncBytesFixture(t, h, generators, verifyCommand, requireKeys, "")
+	return buildFuncBytesFixture(t, h, generators, verifyCommand, requireKeys, "", nil)
 }
+
+// newFuncBytesFixtureSets is newFuncBytesFixture whose matched list also holds one function per switch set in sets, so the
+// project's own list yields those sets (with the fixture function's "-3 -O1") for the flags generator to try.
+func newFuncBytesFixtureSets(t *testing.T, h *harness, generators []string, verifyCommand string, sets []string) *funcBytesFixture {
+	return buildFuncBytesFixture(t, h, generators, verifyCommand, false, "", sets)
+}
+
+// borlandFiveMoreSets are the five sets that, with the fixture function's "-3 -O1", make the six a Borland project of the
+// kind the flags tests assume has matched.
+var borlandFiveMoreSets = []string{"-3", "-3 -r-", "-3 -O1 -r-", "-3 -O2", "-3 -O2 -r-"}
 
 // newFuncBytesFixtureOpen is newFuncBytesFixture with an open list beside the config (work.open), so a worker can run with
 // --open on the open function it names. The fixture's function list stays the project's matched list (work.functions).
 func newFuncBytesFixtureOpen(t *testing.T, h *harness, generators []string, verifyCommand, openList string) *funcBytesFixture {
-	return buildFuncBytesFixture(t, h, generators, verifyCommand, false, openList)
+	return buildFuncBytesFixture(t, h, generators, verifyCommand, false, openList, nil)
 }
 
-// buildFuncBytesFixture builds the project; openList, when not empty, is the text of its open list.
+// buildFuncBytesFixture builds the project; openList, when not empty, is the text of its open list, and each of extraSets
+// adds a matched function that uses that switch set.
 func buildFuncBytesFixture(t *testing.T, h *harness, generators []string, verifyCommand string, requireKeys bool,
-	openList string) *funcBytesFixture {
+	openList string, extraSets []string) *funcBytesFixture {
 	t.Helper()
 	dir := t.TempDir()
 	f := &funcBytesFixture{t: t, h: h, dir: dir, projectID: "funcbytes-project"}
@@ -125,6 +136,10 @@ func buildFuncBytesFixture(t *testing.T, h *harness, generators []string, verify
 
 	// The function list, outside the tree.
 	list := fmt.Sprintf("[[function]]\nname = %q\nsource = %q\naddress = \"0x00401000\"\nsize = 6\nflags = \"-3 -O1\"\n", fbFunction, fbSource)
+	for i, set := range extraSets {
+		list += fmt.Sprintf("\n[[function]]\nname = %q\nsource = %q\naddress = \"0x%08x\"\nsize = 6\nflags = %q\n",
+			fmt.Sprintf("ww_extra_%d", i), fmt.Sprintf("src/ww_extra_%d.cpp", i), 0x00402000+0x10*i, set)
+	}
 	f.functions = filepath.Join(dir, "project", "functions.toml") // beside the config, as .reddington/ holds both
 	if err := os.MkdirAll(filepath.Dir(f.functions), 0o750); err != nil {
 		t.Fatal(err)

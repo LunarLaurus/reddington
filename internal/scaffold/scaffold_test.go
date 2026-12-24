@@ -161,6 +161,15 @@ func TestEveryRunnableFamilyHasFilesOfItsOwn(t *testing.T) {
 	}
 }
 
+// The default sets start with the family's starting switches and every family with starting switches has some.
+func TestDefaultSetsStartWithTheDefaultFlags(t *testing.T) {
+	for fam, flags := range DefaultFlags {
+		if sets := DefaultSets[fam]; len(sets) == 0 || sets[0] != flags {
+			t.Errorf("%s: DefaultSets = %v, want it to start with %q", fam, sets, flags)
+		}
+	}
+}
+
 func TestWhatCannotBeScaffoldedIsRefused(t *testing.T) {
 	cases := map[string]func(o *Options){
 		"not runnable":   func(o *Options) { p, _ := family.Lookup("watcom-8.5"); o.Profile = p },

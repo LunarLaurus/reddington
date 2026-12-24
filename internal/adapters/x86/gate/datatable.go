@@ -243,6 +243,12 @@ func walkDataTable(obj *object.Object, segIdx int, offset, address, site uint32,
 					return bad
 				}
 			}
+		case fx.TargetSegment >= 1 && fx.TargetSegment <= len(obj.Segments) && isExceptionCode(obj.Segments[fx.TargetSegment-1]):
+			// An unwind table names the funclets of the function's exception code: they are compared with the target too.
+			st.dataBytes += 4
+			if bad := walkExceptionCode(obj, fx.TargetSegment-1, stored, found, at, maxCodeDepth, img, syms, dt, st); bad != "" {
+				return bad
+			}
 		default:
 			name, placed, ok := namedPlace(obj, fx.TargetSegment-1, stored, syms)
 			if !ok {

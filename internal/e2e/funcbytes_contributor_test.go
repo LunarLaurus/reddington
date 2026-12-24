@@ -76,7 +76,7 @@ func ledgerKinds(f *funcBytesFixture, kind string) []string {
 func TestTheWorkerSignsAsTheConnectedContributorWhenKeysAreRequired(t *testing.T) {
 	t.Setenv("STUBCC_MATCH_SWITCH", "-O1")
 	h := newHarness(t)
-	f := newFuncBytesFixtureWith(t, h, []string{"flags"}, funcBytesVerifyCommand, true)
+	f := buildFuncBytesFixture(t, h, []string{"flags"}, funcBytesVerifyCommand, true, "", borlandFiveMoreSets)
 	store, id := connectedStore(t, f)
 	opts := f.options("flags")
 	opts.Contributors = store

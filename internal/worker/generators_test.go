@@ -36,7 +36,7 @@ func TestTheFlagsGeneratorIsBuiltFromTheFunctionList(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := gen.Generate("h", 0, 1)
-	if err != nil || len(got) != 6 || got[0].Kind != "flags" {
+	if err != nil || len(got) != 6 || got[0].Name != "flags:-3" || got[0].Kind != "flags" {
 		t.Fatalf("candidates %v, err %v", len(got), err)
 	}
 }
