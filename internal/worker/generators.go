@@ -13,6 +13,7 @@ import (
 	"reddington/internal/adapters/x86/family"
 	"reddington/internal/adapters/x86/flagsgen"
 	"reddington/internal/adapters/x86/gate"
+	"reddington/internal/adapters/x86/ne"
 	"reddington/internal/adapters/x86/pe"
 	"reddington/internal/adapters/x86/seedgen"
 	"reddington/internal/config"
@@ -22,6 +23,9 @@ import (
 
 // AuthorGenerator is the kind of the generator whose single candidate is a source file an agent wrote.
 const AuthorGenerator = "author"
+
+// errNoStartSets is what projectSwitchSets reports when the project has no matched switch set and the family has no start.
+var errNoStartSets = errors.New("no switch sets to start from")
 
 // flagsSetCount is the most switch sets the flags generator tries on one function: the six the generator once held as a
 // fixed list, so the work per function never grows. A project that uses fewer sets in its matched functions tries fewer.
@@ -61,15 +65,24 @@ func newGenerator(kind string, base map[string][]byte, cfg *config.Config, opts 
 	if profile, _, ok := family.ForCompilerID(start); ok {
 		defaults = scaffold.DefaultSets[profile.Family]
 	}
+	// A 16-bit Microsoft C header carries its own set, which the generator varies: the project's sets only start a header that
+	// declares none, so a project with no matched set is not an error for it.
+	profile, _, known := family.ForCompilerID(start)
+	varied := known && profile.Family == "msc16"
 	sets, err := projectSwitchSets(kind, cfg, opts, flagsSetCount, start, defaults)
-	if err != nil {
+	if err != nil && (!varied || !errors.Is(err, errNoStartSets)) {
 		return nil, err
 	}
 	target, err := flagsgen.TargetFor(cfg.Toolchain.CompilerID)
 	if err != nil {
 		return nil, fmt.Errorf("worker: flags generator: %w", err)
 	}
-	gen, err := flagsgen.New(base, source, sets, target)
+	var gen *flagsgen.Generator
+	if varied {
+		gen, err = flagsgen.NewVaried(base, source, sets, target)
+	} else {
+		gen, err = flagsgen.New(base, source, sets, target)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("worker: flags generator: %w", err)
 	}
@@ -134,6 +147,10 @@ func newSeedsGenerator(base map[string][]byte, cfg *config.Config, opts Options)
 	}
 	img, err := pe.Parse(raw)
 	if err != nil {
+		if _, neErr := ne.Parse(raw); neErr == nil {
+			return nil, errors.New("worker: seeds generator: the target is a 16-bit program; the seeds readers write 32-bit " +
+				"source and read only 32-bit programs: use the flags or author generator")
+		}
 		return nil, fmt.Errorf("worker: seeds generator: the target: %w", err)
 	}
 	code, err := img.ReadAt(fn.Address, fn.Gap)
@@ -230,7 +247,7 @@ func projectSwitchSets(kind string, cfg *config.Config, opts Options, n int, com
 		return []string{start}, nil
 	}
 	return nil, fmt.Errorf("worker: %s generator: no matched function has switches yet and compiler %q is not of a family "+
-		"with starting switches", kind, compilerID)
+		"with starting switches: %w", kind, compilerID, errNoStartSets)
 }
 
 // matchedListPath finds the matched list the config names: as given when absolute, else beside the config (a host-staged
