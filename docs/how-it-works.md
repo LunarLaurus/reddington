@@ -88,8 +88,8 @@ to approve the server's fingerprint. The fingerprint is a SHA-256 of the
 normalised server URL (credentials in the URL are ignored):
 
 ```
-reddington: server https://coordinator.example is not trusted: fingerprint a1b2…;
-re-run with --trust-server-fingerprint=a1b2… to approve it
+reddington: server https://coordinator.example is not trusted: fingerprint a1b2...;
+re-run with --trust-server-fingerprint=a1b2... to approve it
 ```
 
 You copy it into the command once. It is saved in local state and later runs are
@@ -181,14 +181,14 @@ logs, ledgers, result rows or the local state file.
 
 ```
 > reddington --repo https://github.com/example/some-decomp
-reddington: server https://coordinator.example is not trusted: fingerprint a1b2…;
-re-run with --trust-server-fingerprint=a1b2… to approve it
+reddington: server https://coordinator.example is not trusted: fingerprint a1b2...;
+re-run with --trust-server-fingerprint=a1b2... to approve it
 
 > reddington --repo https://github.com/example/some-decomp \
-             --trust-server-fingerprint=a1b2… \
+             --trust-server-fingerprint=a1b2... \
              --target <your copy of the target>
-asset compiler: ready (… bytes)
-target <name>: verified locally (… bytes, sha256 c3d4…)
+asset compiler: ready (... bytes)
+target <name>: verified locally (... bytes, sha256 c3d4...)
 status page: http://127.0.0.1:7070/
 ```
 
@@ -200,7 +200,7 @@ Project: github-com-example-some-decomp-d1c54e1a4542
 Server: https://coordinator.example
 
 Downloaded assets
-  • compiler - … bytes
+  - compiler - ... bytes
 
 Tidy up downloaded assets
 The tidy-up removes only downloaded assets. State, logs and identity are preserved.
@@ -211,8 +211,8 @@ The tidy preview adds a reclaim total and a confirm button:
 
 ```
 Tidy-up preview
-Reclaimable: … bytes
-  • <user data dir>/reddington/assets/…/compiler
+Reclaimable: ... bytes
+  - <user data dir>/reddington/assets/.../compiler
 [ Confirm tidy-up ]
 Back to status
 ```
@@ -232,7 +232,7 @@ Back to status
 ### A signed public metrics feed (counts only)
 
 ```json
-{"projects":[{"project_id":"…","config_hash":"…","jobs_leased":12,
+{"projects":[{"project_id":"...","config_hash":"...","jobs_leased":12,
               "rows_accepted":34,"matches":2,"build_errors":1}],
  "total_rows":34,"generated_at_unix":1730000000}
 ```

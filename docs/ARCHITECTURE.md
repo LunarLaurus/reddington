@@ -1,33 +1,14 @@
 # Reddington architecture
 
-```
-decomp repo (public)
-  └── .reddington/config.toml   ← compiler, ROM hashes, build, generators, server URL
-             │ fetched over HTTPS, hashed into config_hash
-             ▼
-client (thin binary or full bundle)
-  ├─ config resolution: CLI > REDDINGTON_* env > local setting > repo config > default
-  ├─ asset cache: <user data dir>/reddington/assets/<project>/<config_hash>/<asset>
-  ├─ ROM checked by hash; only its fingerprint is stored locally
-  ├─ local status page on 127.0.0.1:7070, with "tidy up downloaded assets" (planned for removal)
-  └─ verifies the signed manifest before installing anything
-             │ signed manifest request: GET /manifest?project=&hash=
-             ▼
-worker (optional second binary)
-  ├─ signed lease → permute candidates → hashed rows → signed result
-  ├─ submission key resolved at runtime from --submission-key, the environment or a key file (the OS keychain with --use-keyring)
-  └─ --process: authoritative gate → dry-run attributed PR (real PR requires opt-in)
-             │
-             ▼
-Reddington server (trusted local stack) on 127.0.0.1:7071
-  ├─ project registry, signed manifests, leases, idempotent result intake
-  ├─ authoritative verifier (sealed assets resolved by hash → private path)
-  ├─ PR bot with Co-authored-by and a runtime keyring token
-  ├─ JSONL ledger → signed public metrics feed
-  └─ Go vector ingest → Qdrant / Memgraph / Ollama (server-side only)
-             ▲
-       Cloudflare Tunnel (outbound only, no inbound ports)
-```
+The parts, in the order data flows through them:
+
+| Step | Part | What it does | Passes on |
+|---|---|---|---|
+| 1 | Decomp repo (public) | `.reddington/config.toml` names the compiler, ROM hashes, build, generators and server URL | The config, fetched over HTTPS and hashed into `config_hash` |
+| 2 | Client (thin binary or full bundle) | Resolves config (CLI > `REDDINGTON_*` env > local setting > repo config > default); keeps the asset cache at `<user data dir>/reddington/assets/<project>/<config_hash>/<asset>`; checks the ROM by hash and stores only its fingerprint; serves the local status page on 127.0.0.1:7070 with "tidy up downloaded assets" (planned for removal) | A signed manifest request, `GET /manifest?project=&hash=`, verified before anything is installed |
+| 3 | Worker (optional second binary) | Takes a signed lease, permutes candidates, hashes rows and signs the result; resolves the submission key at runtime from `--submission-key`, the environment or a key file (the OS keychain with `--use-keyring`); with `--process`, runs the authoritative gate and makes a dry-run attributed PR (a real PR requires opt-in) | Signed results to the server |
+| 4 | Reddington server (trusted local stack) on 127.0.0.1:7071 | Project registry, signed manifests, leases and idempotent result intake; the authoritative verifier (sealed assets resolved by hash to a private path); the PR bot with Co-authored-by and a runtime keyring token; the JSONL ledger and a signed public metrics feed; Go vector ingest into Qdrant, Memgraph and Ollama (server-side only) | Public metrics |
+| 5 | Cloudflare Tunnel | Reaches the server outbound only, with no inbound ports | |
 
 `GET /projects` is the public directory. Optional Tier 1 clients (`reddington-mcp`)
 read the directory, manifests and metrics, claim leases and write candidates to a
@@ -64,17 +45,15 @@ See [How it works](how-it-works.md) for the plain-language version.
 
 ## Planned: the client and server split (not built)
 
-Everything in this section is planned, not built. The diagram above is what the code does today. The maintainer's decisions of
+Everything in this section is planned, not built. The list above is what the code does today. The maintainer's decisions of
 2026-12-24 change the split like this:
 
-```
-decomp repo (public)                 volunteer's machine                    Reddington server
-.reddington/config.toml  ──────────▶ one client binary (CLI or native  ───▶ leases, heartbeat, gate,
-(server URL optional)                window): setup, work loop, worker      landing, operator web UI,
-                                     code in-process, heartbeat             shared MCP (if public)
-                                     │                                       ▲
-                                     └─ pull request from the volunteer's fork ─▶ forge ─▶ server gates and merges
-```
+| Where | What runs there |
+|---|---|
+| Decomp repo (public) | `.reddington/config.toml` (server URL optional), read by the client |
+| Volunteer's machine | One client binary (CLI or native window): setup, the work loop, worker code in-process, heartbeat |
+| Reddington server | Leases, heartbeat, gate, landing, operator web UI, shared MCP (if public) |
+| Forge | Receives the pull request from the volunteer's fork; the server gates and merges it |
 
 - The client and the worker become one binary, and `open-loop.sh` retires. The local status page on 7070 is removed.
 - The forge credential stays on the volunteer's machine. The server gates the pull request, which carries the regenerated

@@ -14,8 +14,8 @@ candidates for a registered Reddington project.
    explicitly opted into Tier 1 and supplied a running `reddington-mcp`.
 2. Start with `tools/list` and use only the tools it returns (thirteen). Never ask for a
    shell, a broader tool set, authority to verify, or a PR token.
-3. Read before writing: `list_projects` → `read_manifest` → `get_metrics` →
-   `recall_prior` → `claim_job` → `submit_candidate` → `check_status`.
+3. Read before writing: `list_projects` -> `read_manifest` -> `get_metrics` ->
+   `recall_prior` -> `claim_job` -> `submit_candidate` -> `check_status`.
 4. Always pass `project` and `config_hash` together. Do not mix priors, leases
    or rows across projects or config generations.
 5. Never put a token, PAT, password or key into a tool argument. If one is

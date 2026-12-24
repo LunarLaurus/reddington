@@ -22,16 +22,11 @@ node.
    is **not** final: the trusted node rebuilds it in a clean tree before an
    attributed pull request is opened.
 
-```
-decomp repo (public)          your machine                  trusted server
-┌──────────────────────┐      ┌───────────────────┐         ┌────────────────────┐
-│ .reddington/config.  │ ───▶ │ reddington client │  ─────▶ │ signed manifest    │
-│ toml + asset pins    │      │ assets, ROM,      │         │ leases, results,   │
-│ (no ROM, no secrets) │      │ local status page │  ◀───── │ ledger, metrics    │
-└──────────────────────┘      └───────────────────┘         └────────────────────┘
-                                   127.0.0.1:7070           127.0.0.1:7071
-                                                            behind a tunnel
-```
+| Decomp repo (public) | Your machine | Trusted server |
+|---|---|---|
+| `.reddington/config.toml` and asset pins (no ROM, no secrets) | The `reddington` client: assets, ROM, local status page on 127.0.0.1:7070 | Signed manifest, leases, results, ledger, metrics on 127.0.0.1:7071, behind a tunnel |
+
+The client reads the repo's config, then exchanges signed manifests, leases and results with the server.
 
 ## What it looks like
 
@@ -39,8 +34,8 @@ First run, before the server is trusted:
 
 ```
 > reddington --repo https://github.com/example/some-decomp
-reddington: server https://coordinator.example is not trusted: fingerprint a1b2…;
-re-run with --trust-server-fingerprint=a1b2… to approve it
+reddington: server https://coordinator.example is not trusted: fingerprint a1b2...;
+re-run with --trust-server-fingerprint=a1b2... to approve it
 ```
 
 Approve it once, supply your own copy of the target (the ROM or executable the
@@ -48,10 +43,10 @@ project names), and leave the window open:
 
 ```
 > reddington --repo https://github.com/example/some-decomp \
-             --trust-server-fingerprint=a1b2… \
+             --trust-server-fingerprint=a1b2... \
              --target <your copy of the target>
-asset compiler: ready (… bytes)
-target <name>: verified locally (… bytes, sha256 c3d4…)
+asset compiler: ready (... bytes)
+target <name>: verified locally (... bytes, sha256 c3d4...)
 status page: http://127.0.0.1:7070/
 ```
 
@@ -64,7 +59,7 @@ Project: github-com-example-some-decomp-d1c54e1a4542
 Server: https://coordinator.example
 
 Downloaded assets
-  • compiler - … bytes
+  - compiler - ... bytes
 
 Tidy up downloaded assets
 The tidy-up removes only downloaded assets. State, logs and identity are preserved.
