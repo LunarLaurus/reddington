@@ -11,7 +11,7 @@
 #   REDDINGTON_SERVER_URL, REDDINGTON_PROJECT_ID (the id the coordinator registered the project under), REDDINGTON_CONTRIBUTOR_ID,
 #   TREE (the checkout), DATA (the volume: compiler, target), REDDINGTON_SUBMISSION_KEY (read by the worker from the environment)
 # Optional:
-#   REDDINGTON_GENERATOR       flags (the default and the only one this loop runs); "author" needs an agent and is not used here.
+#   REDDINGTON_GENERATOR       flags (the default) or seeds; "author" needs an agent and is not used here.
 #                              permute and the solve kinds are for ROM projects: a func-bytes project refuses them
 #   REDDINGTON_FUNCTION_BATCH  most functions to work on per cycle (default 20)
 #   WORKER_BIN, CURL_BIN       the programs to run (default reddington-worker and curl); a test points them at stubs
@@ -104,7 +104,7 @@ run_open_cycle() {
         open_function_offered "$name" || continue
         worked=$((worked + 1))
         echo "open-loop: working on $name ($worked of at most $batch)"
-        # Flags only: the submission key stays in the environment, never on the command line.
+        # The submission key stays in the environment, never on the command line.
         "${WORKER_BIN:-reddington-worker}" \
             --config "${PROJECT_CONFIG:-$TREE/.reddington/config.toml}" --tree "$TREE" \
             --server "$REDDINGTON_SERVER_URL" --project-id "$REDDINGTON_PROJECT_ID" ${REDDINGTON_CONTRIBUTOR_ID:+--contributor "$REDDINGTON_CONTRIBUTOR_ID"} \

@@ -14,7 +14,7 @@
 #   REDDINGTON_PROJECT_REF     branch, tag or commit to check out (default: the config's project.base_commit when it is a full commit
 #                              id, else the repository's default branch). The config's list pins are checked against the checkout.
 #   REDDINGTON_LOOP_SLEEP      seconds to wait between worker runs; 0 runs once and exits (default 60)
-#   REDDINGTON_GENERATOR       generator for open functions: flags (the default; permute and solve kinds are not allowed for a func-bytes project)
+#   REDDINGTON_GENERATOR       generator for open functions: flags (the default) or seeds (permute and solve kinds are not allowed for a func-bytes project)
 #   REDDINGTON_FUNCTION_BATCH  most open functions to work on per cycle (default 20)
 #   REDDINGTON_CONTRIBUTOR_KEY_FILE  where the contributor key and id live (default /data/contributor.key); needed only when the
 #                              project requires contributor keys (see contributor.sh). Exit 64 if it is required and missing

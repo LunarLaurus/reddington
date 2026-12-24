@@ -135,7 +135,7 @@ entrypoint compares `.reddington/functions.toml` and `.reddington/open.toml` wit
 The entrypoint (`docker/worker-x86/config.sh`) reads the project config from, in order: `REDDINGTON_CONFIG` (it must exist),
 `/data/config.toml`, and only then `.reddington/config.toml` of the checkout. With none of the three it stops with an error that
 names all of them. The operator registers the hash of the filled file with the coordinator (`reddington-config-check
-/path/to/config.toml` prints it). The config declares only `flags` and `author`, one shard, runner `wine`. Two tests keep both
+/path/to/config.toml` prints it). The config declares `seeds`, `flags` and `author`, one shard, runner `wine`. Two tests keep both
 templates valid.
 
 **Running at low priority.** The entrypoint re-runs itself under `nice -n 19` (`REDDINGTON_NICE`, 0 to 19; 0 turns it off). The
@@ -167,7 +167,7 @@ a function the trusted verifier confirmed answers 404) it runs `reddington-worke
 --functions .reddington/open.toml --open --generator G`, which claims a lease, generates candidates, scores them with the pinned
 gate command and submits the signed rows. This mode needs `REDDINGTON_PROJECT_ID` (the id the coordinator registered the project
 under, which can differ from the id in the config), the target staged as `/data/target`, and the compiler as `/data/compiler`.
-Extra settings: `REDDINGTON_GENERATOR` (`flags`, the default and the only one the loop runs; `permute` and the solve kinds are refused for an x86 project, and the `author` generator needs an agent) and
+Extra settings: `REDDINGTON_GENERATOR` (`flags` by default, or `seeds`, which writes the readers' source for an open function's code and needs no agent; `permute` and the solve kinds are refused for an x86 project, and the `author` generator needs an agent) and
 `REDDINGTON_FUNCTION_BATCH` (most functions per cycle, default 20). `reddington-x86gate` is on the image's `PATH`
 (`/usr/local/bin`, built by the Dockerfile from `cmd/reddington-x86gate`). The loop has a stub-based test:
 `sh docker/worker-x86/test-open-loop.sh`. The entrypoint's own loop (`loop.sh`) stops on a cycle that ends with status 64, a wrong setting or a pinned file that is missing or changed, instead of sleeping and repeating it; `sh docker/worker-x86/test-loop.sh`.

@@ -46,9 +46,9 @@ verify_command = "reddington-x86gate --target {target} --function {function} --c
 match_gate = "func-bytes"
 
 [work]
-# A func-bytes project may declare only the function-scoped generators.
-generators = ["flags", "author"]
-# One shard: the author and flags generators work on one function and have no use for shards.
+# A func-bytes project may declare only the function-scoped generators. seeds is first, so a run that names none uses it.
+generators = ["seeds", "flags", "author"]
+# One shard: the function-scoped generators work on one function and have no use for shards.
 shard_count = 1
 salt = "0b5e11"
 functions = "functions.toml"

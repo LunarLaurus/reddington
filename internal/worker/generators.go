@@ -130,9 +130,9 @@ func newSeedsGenerator(base map[string][]byte, cfg *config.Config, opts Options)
 func seedSwitchSets(cfg *config.Config, opts Options) ([]string, error) {
 	var matched []gate.Function
 	if cfg.Work.Functions != "" {
-		path := cfg.Work.Functions
-		if !filepath.IsAbs(path) {
-			path = filepath.Join(filepath.Dir(opts.ConfigPath), path)
+		path, err := matchedListPath(cfg.Work.Functions, opts)
+		if err != nil {
+			return nil, err
 		}
 		raw, err := os.ReadFile(path) //nolint:gosec // G304: the config names the matched list, and its pin is checked below
 		if err != nil {
@@ -165,6 +165,26 @@ func seedSwitchSets(cfg *config.Config, opts Options) ([]string, error) {
 	}
 	return nil, fmt.Errorf("worker: seeds generator: no matched function has switches yet and compiler %q is not of a family "+
 		"with starting switches", cfg.Toolchain.CompilerID)
+}
+
+// matchedListPath finds the matched list the config names: as given when absolute, else beside the config (a host-staged
+// list), else in the checkout's .reddington/ (where the worker container's lists are: docker/worker-x86/checkout.sh pins
+// them there while the config is the host's /data/config.toml). Its pin is checked by the caller wherever it was found.
+func matchedListPath(name string, opts Options) (string, error) {
+	if filepath.IsAbs(name) {
+		return name, nil
+	}
+	tried := []string{filepath.Join(filepath.Dir(opts.ConfigPath), name)}
+	if opts.TreeDir != "" {
+		tried = append(tried, filepath.Join(opts.TreeDir, ".reddington", name))
+	}
+	for _, p := range tried {
+		if info, err := os.Stat(p); err == nil && !info.IsDir() {
+			return p, nil
+		}
+	}
+	return "", fmt.Errorf("worker: seeds generator: the matched list (work.functions = %q) is in none of %s", name,
+		strings.Join(tried, ", "))
 }
 
 // startingFlags are the starting switches of the family of a config's compiler_id. The id is a profile id

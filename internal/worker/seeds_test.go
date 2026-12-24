@@ -116,6 +116,35 @@ func TestTheSeedsGeneratorStartsFromTheFamilyOfAConfigsCompilerName(t *testing.T
 	}
 }
 
+// In the worker container the config is the host's /data/config.toml and the lists are in the checkout's .reddington/
+// (docker/worker-x86/checkout.sh pins them there): the matched list is found in the checkout when it is not beside the
+// config.
+func TestTheSeedsGeneratorFindsTheMatchedListInTheCheckout(t *testing.T) {
+	matched := "[[function]]\nname = \"ww_2\"\nsource = \"src/ww_2.cpp\"\naddress = \"0x00401050\"\nsize = 4\n" +
+		"flags = \"-3 -r-\"\n"
+	base, cfg, opts := seedsFixture(t, matched)
+	beside := filepath.Join(filepath.Dir(opts.ConfigPath), "functions.toml")
+	tree := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(tree, ".reddington"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(beside, filepath.Join(tree, ".reddington", "functions.toml")); err != nil {
+		t.Fatal(err)
+	}
+	opts.TreeDir = tree
+	gen, err := newGenerator("seeds", base, cfg, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := gen.Generate("h", 0, 1)
+	if err != nil || len(got) == 0 {
+		t.Fatalf("%d candidates, err %v", len(got), err)
+	}
+	if src := string(got[0].Files["src/ww_1.cpp"]); !strings.HasPrefix(src, "// 0x00401000 MATCH flags=-3 -r- size=15\n") {
+		t.Fatalf("source:\n%s", src)
+	}
+}
+
 // The seeds generator works only on the pinned open list, and only with the matched list the config pins.
 func TestTheSeedsGeneratorRefusesWhatItCannotTrust(t *testing.T) {
 	base, cfg, opts := seedsFixture(t, "")
