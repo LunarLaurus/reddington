@@ -38,6 +38,7 @@ int axes(int *a, int i, int n, struct S *p) {
 var dedicatedProofs = map[string]string{
 	"flags":  "TestFlagsGeneratorEndToEnd",
 	"author": "TestAnAgentDrivesAFunctionThroughTheBridge",
+	"seeds":  "TestSeedsGeneratorEndToEnd",
 }
 
 // TestEveryImplementedGeneratorHasAnEndToEndProof drives the real server

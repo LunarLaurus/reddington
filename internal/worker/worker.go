@@ -38,6 +38,19 @@ const DefaultGenerator = "permute"
 // files of the whole tree, which a function-scoped project does not allow.
 const DefaultFuncBytesGenerator = "flags"
 
+// defaultGenerator is the generator a run uses when none is named. A ROM project uses permute. A func-bytes project uses
+// the first generator its config declares, and flags only when it declares none: flags is Borland's switch sets, so a
+// project of another compiler that declares its own generators is never handed it.
+func defaultGenerator(cfg *config.Config) string {
+	if cfg.Build.MatchGate != config.MatchGateFuncBytes {
+		return DefaultGenerator
+	}
+	if len(cfg.Work.Generators) > 0 {
+		return cfg.Work.Generators[0]
+	}
+	return DefaultFuncBytesGenerator
+}
+
 const maxResponseBytes = 1 << 20
 
 // SubmissionGate optionally filters rows before submission. It can only
@@ -127,10 +140,7 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 	}
 	generator := opts.Generator
 	if generator == "" {
-		generator = DefaultGenerator
-		if cfg.Build.MatchGate == config.MatchGateFuncBytes {
-			generator = DefaultFuncBytesGenerator
-		}
+		generator = defaultGenerator(cfg)
 	}
 	if !containsString(cfg.Work.Generators, generator) {
 		return Result{}, fmt.Errorf("worker: config does not declare generator %q", generator)

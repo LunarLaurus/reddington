@@ -40,6 +40,7 @@ var (
 		"permute",
 		"flags",  // x86 switch sets: internal/adapters/x86/flagsgen, scored by the func-bytes gate
 		"author", // x86: one candidate, the source an agent wrote for a function; scored by the func-bytes gate
+		"seeds",  // x86: the readers' source files for an open function's code (internal/adapters/x86/seedgen)
 		"solve:regs",
 		"solve:types",
 		"solve:addr",
@@ -53,7 +54,7 @@ var (
 
 // FuncBytesGenerators are the generators a func-bytes project may declare: the ones whose candidates are confined to one
 // function's declared source. The tree-wide generators (permute and the solve kinds) are for ROM projects.
-var FuncBytesGenerators = []string{"flags", "author"}
+var FuncBytesGenerators = []string{"flags", "author", "seeds"}
 
 var (
 	hex40Re = regexp.MustCompile(`^[0-9a-fA-F]{40}$`)

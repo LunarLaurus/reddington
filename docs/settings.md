@@ -161,7 +161,7 @@ changed on the way, but anyone on the network can read them. project.repo always
 | worker.contributor_login | --contributor-login | REDDINGTON_CONTRIBUTOR_LOGIN | empty | string | optional public contributor login |
 | worker.contributor_name | --contributor-name | REDDINGTON_CONTRIBUTOR_NAME | empty | string | public contributor name for PR attribution |
 | worker.function | --function | flag only: a per-run argument | empty | string | function to work on (func-bytes projects) |
-| worker.generator | --generator | REDDINGTON_GENERATOR | empty | string | generator to claim (default: permute for a ROM project, flags for a func-bytes project); a func-bytes project may use only flags or author |
+| worker.generator | --generator | REDDINGTON_GENERATOR | empty | string | generator to claim (default: permute for a ROM project; for a func-bytes project the first generator its config declares, flags when it declares none); a func-bytes project may use only flags, author or seeds |
 | worker.open | --open | flag only: it changes how the --functions file is read, so it goes with the file on the command line | empty | boolean | the --functions file is the pinned list of open functions (config work.open) |
 | worker.process | --process | flag only: an explicit opt-in | empty | boolean | after submitting, run the trusted gate and publish an attributed PR |
 | worker.submission_key | --submission-key | REDDINGTON_SUBMISSION_KEY | none (secret) | string, secret | runtime base64 Ed25519 seed (tests and local use; prefer --submission-key-file) |

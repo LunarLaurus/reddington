@@ -45,7 +45,9 @@ type funcBytesFixture struct {
 	t                                                  *testing.T
 	h                                                  *harness
 	dir, treeDir, compilerDir, target, functions, gate string
-	cfgPath, seed, projectID                           string
+	// open is the open list beside the config, when the fixture has one.
+	open                     string
+	cfgPath, seed, projectID string
 	// verifierKey is the key of the project\'s trusted verifier, registered with the server.
 	verifierKey ed25519.PrivateKey
 	decl        *onboarding.Project
@@ -74,6 +76,18 @@ func newFuncBytesFixture(t *testing.T, h *harness, generators []string, verifyCo
 
 // newFuncBytesFixtureWith is newFuncBytesFixture with the project's require_contributor_keys flag set as asked.
 func newFuncBytesFixtureWith(t *testing.T, h *harness, generators []string, verifyCommand string, requireKeys bool) *funcBytesFixture {
+	return buildFuncBytesFixture(t, h, generators, verifyCommand, requireKeys, "")
+}
+
+// newFuncBytesFixtureOpen is newFuncBytesFixture with an open list beside the config (work.open), so a worker can run with
+// --open on the open function it names. The fixture's function list stays the project's matched list (work.functions).
+func newFuncBytesFixtureOpen(t *testing.T, h *harness, generators []string, verifyCommand, openList string) *funcBytesFixture {
+	return buildFuncBytesFixture(t, h, generators, verifyCommand, false, openList)
+}
+
+// buildFuncBytesFixture builds the project; openList, when not empty, is the text of its open list.
+func buildFuncBytesFixture(t *testing.T, h *harness, generators []string, verifyCommand string, requireKeys bool,
+	openList string) *funcBytesFixture {
 	t.Helper()
 	dir := t.TempDir()
 	f := &funcBytesFixture{t: t, h: h, dir: dir, projectID: "funcbytes-project"}
@@ -119,6 +133,15 @@ func newFuncBytesFixtureWith(t *testing.T, h *harness, generators []string, veri
 		t.Fatal(err)
 	}
 	listSum := sha256.Sum256([]byte(list))
+	openLines := ""
+	if openList != "" {
+		f.open = filepath.Join(dir, "project", "open.toml")
+		if err := os.WriteFile(f.open, []byte(openList), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		openSum := sha256.Sum256([]byte(openList))
+		openLines = fmt.Sprintf("open = \"open.toml\"\nopen_sha256 = %q\n", hex.EncodeToString(openSum[:]))
+	}
 
 	// The contributor's checkout.
 	f.treeDir = filepath.Join(dir, "tree")
@@ -163,9 +186,9 @@ shard_count = 64
 salt = "0123456789abcdef"
 functions = "functions.toml"
 functions_sha256 = %q
-`, f.projectID, hex.EncodeToString(targetSum[:]), toolchainHash,
+%s`, f.projectID, hex.EncodeToString(targetSum[:]), toolchainHash,
 		strings.ReplaceAll(verifyCommand, "{gate}", f.gate), strings.ReplaceAll(verifyCommand, "{gate}", f.gate),
-		strings.Join(quoted(generators), ", "), hex.EncodeToString(listSum[:]))
+		strings.Join(quoted(generators), ", "), hex.EncodeToString(listSum[:]), openLines)
 	if err := os.WriteFile(cfgPath, []byte(document), 0o600); err != nil {
 		t.Fatal(err)
 	}

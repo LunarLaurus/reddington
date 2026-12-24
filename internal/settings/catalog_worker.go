@@ -4,7 +4,7 @@ package settings
 var (
 	// WorkerGenerator picks the generator to claim.
 	WorkerGenerator = define(Spec{Key: "worker.generator", Command: "reddington-worker", Flag: "generator", Env: "REDDINGTON_GENERATOR",
-		Help: "generator to claim (default: permute for a ROM project, flags for a func-bytes project); a func-bytes project may use only flags or author"})
+		Help: "generator to claim (default: permute for a ROM project; for a func-bytes project the first generator its config declares, flags when it declares none); a func-bytes project may use only flags, author or seeds"})
 	// WorkerKeygenSeedFile is where keygen writes a new seed.
 	WorkerKeygenSeedFile = define(Spec{Key: "worker.keygen_seed_file", Command: "reddington-worker keygen", Flag: "seed-file",
 		FlagOnly: "a per-run argument: each key gets its own file",

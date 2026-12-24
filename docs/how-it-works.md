@@ -264,7 +264,7 @@ the [README](../README.md#what-it-supports).
   released client. Tests use in-process servers, fake fetchers and a loopback
   smoke server (see [the smoke test](smoke-test.md)).
 - Only implemented generators are in the config allowlist (`permute` and the
-  `solve:*` kinds for ROM projects, `flags` and `author` for function projects;
+  `solve:*` kinds for ROM projects, `flags`, `author` and `seeds` for function projects;
   see [Generators](GENERATORS.md)). Other ideas are not advertised.
 - Two binaries cover two roles. `reddington` performs contributor setup and the
   status page; `reddington-worker` leases a shard, generates candidates and
