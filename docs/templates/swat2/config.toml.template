@@ -10,10 +10,13 @@
 #   <FUNCTIONS_SHA256>   sha256sum .reddington/functions.toml
 #   <OPEN_SHA256>        sha256sum .reddington/open.toml, written by: reddington-x86gate open --table tables/functions.csv
 #                        --matched .reddington/functions.toml
+#   <SYMBOLS_SHA256>     sha256sum .reddington/symbols.toml: the project's symbol map, one name for now, ___CxxFrameHandler, the
+#                        run-time library's frame handler that a function's exception handler jumps to (reddington-x86gate rounds
+#                        writes it as accepted-symbols.toml)
 #
 # Everything else is real: the target hash is the SWAT.EXE pin of the public repository (orig/README.md), and the compiler hash is
-# the hash (verify.HashDir) of the Visual C++ 5.0 SP3 tree (bin, include, lib) the host stages. The project has no symbol map: the
-# gate names its symbols from the function names. Changing any value changes the config hash, so the coordinator must register
+# the hash (verify.HashDir) of the Visual C++ 5.0 SP3 tree (bin, include, lib) the host stages. Symbols are named from the function
+# names, and the one the names cannot spell is in the symbol map. Changing any value changes the config hash, so the coordinator must register
 # the new hash.
 
 [project]
@@ -38,7 +41,7 @@ compiler_dir_sha256 = "11afc520c3fbe46a3d18be9084e445142af7410d2e54b7079ca2962dc
 
 [build]
 command = "reddington-x86gate --target {target} --function {function} --compiler-dir {compiler_dir} --compiler msvc-5.0-sp3 --symbols-from-names --include-dir include"
-verify_command = "reddington-x86gate --target {target} --function {function} --compiler-dir {compiler_dir} --compiler msvc-5.0-sp3 --functions {functions} --functions-sha256 {functions_sha256} --runner {runner} --strict-paths --flags-from-header --symbols-from-names --include-dir include --max-masked 0"
+verify_command = "reddington-x86gate --target {target} --function {function} --compiler-dir {compiler_dir} --compiler msvc-5.0-sp3 --functions {functions} --functions-sha256 {functions_sha256} --symbols {symbols} --symbols-sha256 {symbols_sha256} --runner {runner} --strict-paths --flags-from-header --symbols-from-names --include-dir include --max-masked 0"
 match_gate = "func-bytes"
 
 [work]
@@ -51,6 +54,8 @@ functions = "functions.toml"
 functions_sha256 = "<FUNCTIONS_SHA256>"
 open = "open.toml"
 open_sha256 = "<OPEN_SHA256>"
+symbols = "symbols.toml"
+symbols_sha256 = "<SYMBOLS_SHA256>"
 
 [agent]
 mcp = "suggested"

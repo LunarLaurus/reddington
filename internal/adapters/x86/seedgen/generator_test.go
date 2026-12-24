@@ -145,3 +145,43 @@ func TestTheSeedsGeneratorSaysWhyItHasNoCandidates(t *testing.T) {
 		t.Errorf("a generator with candidates: why = %q", g.Why())
 	}
 }
+
+// newExpressionImage is a program with one new-expression at 0x401000 and the library's frame handler at x86fixture.FrameHandler,
+// which the candidate's source cannot name and so carries as a symbol.
+func newExpressionImage(t *testing.T) (*pe.Image, []byte) {
+	t.Helper()
+	p := x86fixture.NewExpressionProgram()
+	img, err := pe.Parse(p.Image)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return img, p.Function
+}
+
+// A candidate that needs a symbol of its own (the library's frame handler) is offered only when the project's pinned symbol
+// map already holds that name at that address: the map is the project's, the candidate adds nothing to it.
+func TestACandidateWithSymbolsIsOfferedOnlyWhenTheProjectsMapHoldsThem(t *testing.T) {
+	img, fn := newExpressionImage(t)
+	sets := []string{"/O2"}
+	count := func(known map[string]uint32) int {
+		g, err := NewGeneratorWithSymbols(nil, "src/a.cpp", 0x401000, fn, img, sets, known)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, _ := g.Generate("", 0, 1)
+		return len(c)
+	}
+	if n := count(nil); n != 0 {
+		t.Errorf("with no symbol map: %d candidates", n)
+	}
+	if n := count(map[string]uint32{"___CxxFrameHandler": x86fixture.FrameHandler}); n != 1 {
+		t.Errorf("with the symbol in the map: %d candidates, want 1", n)
+	}
+	if n := count(map[string]uint32{"___CxxFrameHandler": x86fixture.FrameHandler + 4}); n != 0 {
+		t.Errorf("with the symbol at another address: %d candidates", n)
+	}
+	g, _ := NewGeneratorWithSymbols(nil, "src/a.cpp", 0x401000, fn, img, sets, nil)
+	if !strings.Contains(g.Why(), "___CxxFrameHandler") {
+		t.Errorf("why = %q, want it to name the symbol the map lacks", g.Why())
+	}
+}

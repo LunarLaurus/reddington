@@ -2,6 +2,7 @@ package seedgen
 
 import (
 	"fmt"
+	"sort"
 
 	"reddington/internal/adapters/x86/gate"
 	"reddington/internal/adapters/x86/pe"
@@ -25,6 +26,15 @@ type Generator struct {
 // them to the symbol map). A function no reader takes, or whose code has no straight-line end, gets none.
 func NewGenerator(base map[string][]byte, source string, address uint32, gapCode []byte, img *pe.Image,
 	sets []string) (*Generator, error) {
+	return NewGeneratorWithSymbols(base, source, address, gapCode, img, sets, nil)
+}
+
+// NewGeneratorWithSymbols is NewGenerator for a project whose pinned symbol map is known: a candidate whose source needs
+// names that no address spells (the library's frame handler, which the compiler's exception handler jumps to) is kept when
+// every one of them is in known at the address the candidate gives, so the pinned gate command, which reads that map, checks
+// it. A name the map lacks, or places elsewhere, drops the candidate.
+func NewGeneratorWithSymbols(base map[string][]byte, source string, address uint32, gapCode []byte, img *pe.Image,
+	sets []string, known map[string]uint32) (*Generator, error) {
 	if source == "" {
 		return nil, fmt.Errorf("x86 %s: the function's source path is required", GeneratorKind)
 	}
@@ -43,8 +53,13 @@ func NewGenerator(base map[string][]byte, source string, address uint32, gapCode
 		g.why = "no reader takes it: " + kind // For gives the wrapper reader's reason in place of a kind
 		return g, nil
 	}
+	missing := ""
 	for _, c := range cands {
-		if len(c.Symbols) > 0 || len(c.Extra) > 0 {
+		if len(c.Extra) > 0 {
+			continue
+		}
+		if name := unknownSymbol(c.Symbols, known); name != "" {
+			missing = name
 			continue
 		}
 		g.candidates = append(g.candidates, engine.Candidate{
@@ -53,7 +68,9 @@ func NewGenerator(base map[string][]byte, source string, address uint32, gapCode
 			Files: map[string][]byte{source: []byte(c.Render(address, size))},
 		})
 	}
-	if len(g.candidates) == 0 {
+	if len(g.candidates) == 0 && missing != "" {
+		g.why = fmt.Sprintf("a %s reader takes it, but its source needs %s, which the project's symbol map does not hold at that address", kind, missing)
+	} else if len(g.candidates) == 0 {
 		g.why = fmt.Sprintf("a %s reader takes it, but its sources need symbols or more functions (the rounds command's)", kind)
 	}
 	return g, nil
@@ -62,6 +79,21 @@ func NewGenerator(base map[string][]byte, source string, address uint32, gapCode
 // Why says in a few words why the generator has no candidates, such as "no reader takes it: a second call"; it is empty
 // when there are candidates.
 func (g *Generator) Why() string { return g.why }
+
+// unknownSymbol returns the first name of have that known does not place at the same address, or "" when known places them all.
+func unknownSymbol(have, known map[string]uint32) string {
+	names := make([]string, 0, len(have))
+	for name := range have {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		if at, ok := known[name]; !ok || at != have[name] {
+			return name
+		}
+	}
+	return ""
+}
 
 // Kind implements engine.Generator.
 func (g *Generator) Kind() string { return GeneratorKind }

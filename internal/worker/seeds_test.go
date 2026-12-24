@@ -3,6 +3,7 @@ package worker
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,6 +11,7 @@ import (
 
 	"reddington/internal/adapters/x86/x86fixture"
 	"reddington/internal/config"
+	"reddington/internal/engine"
 )
 
 // countedCtor is a Borland constructor that only counts the object (push ebp; mov ebp,esp; mov eax,[0x401040];
@@ -183,5 +185,54 @@ func TestAFuncBytesRunDefaultsToTheFirstDeclaredGenerator(t *testing.T) {
 	rom.Work.Generators = []string{"solve:x"}
 	if got := defaultGenerator(rom); got != DefaultGenerator {
 		t.Errorf("a ROM project's default = %q, want %q", got, DefaultGenerator)
+	}
+}
+
+// A new-expression needs the library's frame handler as a symbol. The worker offers it only when the project's pinned symbol
+// map holds that name at the address the target gives, so the pinned gate command checks it; without the entry the
+// generator has no candidate and says which name is missing.
+func TestTheSeedsGeneratorOffersANewExpressionOnlyWithTheFrameHandlerInTheProjectsMap(t *testing.T) {
+	prog := x86fixture.NewExpressionProgram()
+	dir := t.TempDir()
+	target := filepath.Join(dir, "TARGET.EXE")
+	if err := os.WriteFile(target, prog.Image, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	open := "[[function]]\nname = \"ww_1\"\nsource = \"src/ww_1.cpp\"\naddress = \"0x00401000\"\ngap = 240\nsymbol = \"fn_00401000\"\n"
+	openFile := filepath.Join(dir, "open.toml")
+	if err := os.WriteFile(openFile, []byte(open), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := &config.Config{}
+	cfg.Toolchain.CompilerID = "msvc-5.0-sp3"
+	cfg.Work.OpenSHA256 = sha(open)
+	build := func(symbols string) (engine.Generator, error) {
+		opts := Options{Function: "ww_1", FunctionsFile: openFile, OpenList: true, Target: target, ConfigPath: filepath.Join(dir, "config.toml")}
+		if symbols != "" {
+			opts.SymbolsFile = filepath.Join(dir, "symbols.toml")
+			if err := os.WriteFile(opts.SymbolsFile, []byte(symbols), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			cfg.Work.Symbols, cfg.Work.SymbolsSHA256 = "symbols.toml", sha(symbols)
+		}
+		return newGenerator("seeds", map[string][]byte{"src/other.cpp": []byte("int g;\n")}, cfg, opts)
+	}
+	count := func(g engine.Generator) int {
+		c, err := g.Generate("h", 0, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(c)
+	}
+	g, err := build("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := count(g); n != 0 {
+		t.Errorf("with no symbol map: %d candidates", n)
+	}
+	held := fmt.Sprintf("[[symbol]]\nname = \"___CxxFrameHandler\"\naddress = \"0x%08x\"\n", x86fixture.FrameHandler)
+	if g, err = build(held); err != nil || count(g) != 1 {
+		t.Fatalf("with the symbol held: err %v", err)
 	}
 }

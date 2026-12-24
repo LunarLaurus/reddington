@@ -223,3 +223,40 @@ func TestAPassThroughFormReturnsTheCallsValue(t *testing.T) {
 		t.Error("no form returns the call's value")
 	}
 }
+
+// A function that pops its own parameters (ret N) and never touches ecx may be a member that passes its this on to a member it
+// calls: ecx is live from entry to the call, so the compiler loads the parameters through eax and edx, as sw_004d13a0 does.
+func TestAFunctionThatPopsItsParametersMayBeAMemberPassingThisOn(t *testing.T) {
+	va := uint32(0x4d13a0)
+	code := cat([]byte{0x8b, 0x44, 0x24, 0x08, 0x8b, 0x54, 0x24, 0x04, 0x6a, 0x3c, 0x50, 0x52}, call(va, 12, 0x4d1185), []byte{0xc2, 0x08, 0x00})
+	c, ok := Read(code, va, data)
+	if !ok || c.ArgBytes != 8 || !c.CalleePops {
+		t.Fatalf("call = %+v ok=%v", c, ok)
+	}
+	var member string
+	for _, cand := range Candidates(c, []string{"/O2"}) {
+		if strings.Contains(cand.Form, "member") && !strings.Contains(cand.Form, "returning") {
+			member = cand.Render(va, len(code))
+		}
+	}
+	for _, want := range []string{"struct S\n{\n    void fn_004d1185(int, int, int);\n    void fn_004d13a0(int p0, int p1);\n};\n",
+		"void S::fn_004d13a0(int p0, int p1)\n{\n    fn_004d1185(p0, p1, 60);\n}\n"} {
+		if !strings.Contains(member, want) {
+			t.Errorf("the member form lacks %q:\n%s", want, member)
+		}
+	}
+	if strings.Count(member, "struct S") != 1 {
+		t.Errorf("the member form declares struct S more than once:\n%s", member)
+	}
+	if strings.Contains(member, "extern") {
+		t.Errorf("the member form declares an extern callee:\n%s", member)
+	}
+	// A function with nothing to pop has no such form: the callee cleans nothing and ecx is not kept.
+	plain := cat([]byte{0x6a, 0x00, 0x68}, le(0xa9), call(va, 7, 0x527b24), []byte{0xc3})
+	pc, _ := Read(plain, va, data)
+	for _, cand := range Candidates(pc, []string{"/O2"}) {
+		if strings.Contains(cand.Form, "member") {
+			t.Errorf("a member form for a call with no parameters: %q", cand.Form)
+		}
+	}
+}

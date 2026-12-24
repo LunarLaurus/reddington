@@ -286,6 +286,11 @@ func Candidates(c Call, flagSets []string) []Candidate {
 	convs := []string{""}
 	if c.ArgBytes > 0 {
 		convs = append(convs, "__stdcall")
+		if c.This == nil {
+			// A member that passes its own this on to a member it calls: ecx is live from entry to the call, so the compiler
+			// loads the parameters through the other registers, and the callee pops them.
+			convs = append(convs, "member")
+		}
 	}
 	var out []Candidate
 	for _, f := range forms {
@@ -360,6 +365,10 @@ func (c Candidate) Render(address uint32, size int) string {
 			target = fmt.Sprintf("p%d->%s", this.Param, target)
 		}
 		b.WriteString("\n")
+	} else if c.conv == "member" {
+		// The callee is a member of the same class, called on this: ecx stays as the caller received it.
+		fmt.Fprintf(&b, "struct S\n{\n    %s%s(%s);\n    %s fn_%08x(%s);\n};\n\n", callee, target, strings.Join(types, ", "), c.ret,
+			address, strings.Join(params, ", "))
 	} else {
 		if c.Call.CalleePops {
 			callee += "__stdcall " // a plain callee that pops its own arguments; a thiscall member does so anyway
@@ -367,10 +376,15 @@ func (c Candidate) Render(address uint32, size int) string {
 		fmt.Fprintf(&b, "extern %s%s(%s);\n\n", callee, target, strings.Join(types, ", "))
 	}
 	head := c.ret
-	if c.conv != "" {
+	name := fmt.Sprintf("fn_%08x", address)
+	switch c.conv {
+	case "":
+	case "member":
+		name = "S::" + name // the struct was written with the callee's declaration
+	default:
 		head += " " + c.conv
 	}
-	fmt.Fprintf(&b, "%s fn_%08x(%s)\n{\n", head, address, strings.Join(params, ", "))
+	fmt.Fprintf(&b, "%s %s(%s)\n{\n", head, name, strings.Join(params, ", "))
 	callText := fmt.Sprintf("%s(%s);", target, strings.Join(args, ", "))
 	switch {
 	case c.passThrough:

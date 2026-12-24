@@ -27,7 +27,7 @@ type Candidate struct {
 }
 
 // For reads code, the whole function at va in img, with the seed reader, then the wrapper reader, then the constructor
-// reader, and returns the kind and the candidates in order under the given switch sets. When all refuse it, ok is false
+// reader (then the readers of destructors, start-up functions and new-expressions), and returns the kind and the candidates in order under the given switch sets. When all refuse it, ok is false
 // and the kind is the wrapper reader's reason instead.
 func For(code []byte, va uint32, img *pe.Image, sets []string) (kind string, cands []Candidate, ok bool) {
 	if facts, ok := seeds.Read(code); ok {
@@ -87,6 +87,13 @@ func For(code []byte, va uint32, img *pe.Image, sets []string) (kind string, can
 			out = append(out, Candidate{Form: c.Form, Flags: c.Flags, Render: c.Render, Symbols: c.Symbols, Extra: c.Extra})
 		}
 		return "startup", out, true
+	}
+	if f, why := ctors.ReadFactory(code, va, img); why == "" {
+		var out []Candidate
+		for _, c := range ctors.FactoryCandidates(f, sets) {
+			out = append(out, Candidate{Form: c.Form, Flags: c.Flags, Render: c.Render, Symbols: c.Symbols})
+		}
+		return "new", out, true
 	}
 	return wrappers.Why(code, va, where), nil, false
 }

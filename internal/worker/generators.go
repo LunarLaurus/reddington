@@ -140,7 +140,14 @@ func newSeedsGenerator(base map[string][]byte, cfg *config.Config, opts Options)
 	if err != nil {
 		return nil, err
 	}
-	gen, err := seedgen.NewGenerator(base, fn.Source, fn.Address, code, img, sets)
+	var known map[string]uint32
+	if opts.SymbolsFile != "" {
+		// The project's pinned symbol map: a candidate that needs a name no address spells is kept only when it holds it.
+		if known, err = gate.LoadSymbols(opts.SymbolsFile, cfg.Work.SymbolsSHA256); err != nil {
+			return nil, fmt.Errorf("worker: seeds generator: %w", err)
+		}
+	}
+	gen, err := seedgen.NewGeneratorWithSymbols(base, fn.Source, fn.Address, code, img, sets, known)
 	if err != nil {
 		return nil, fmt.Errorf("worker: seeds generator: %w", err)
 	}
