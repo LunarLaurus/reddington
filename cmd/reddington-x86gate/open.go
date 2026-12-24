@@ -13,6 +13,8 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
+	"reddington/internal/adapters/x86/mapsym"
+	"reddington/internal/adapters/x86/ne"
 	"reddington/internal/adapters/x86/openlist"
 	"reddington/internal/settings"
 )
@@ -34,24 +36,36 @@ func runOpen(args []string, stdout, stderr io.Writer) int {
 	lastNote := set.String(settings.X86OpenLastNote)
 	header := set.String(settings.X86OpenHeader)
 	record := set.String(settings.X86Record)
+	target := set.String(settings.X86Target)
+	symbols := set.String(settings.X86SymbolsFile)
+	sourceDir := set.String(settings.X86OpenSourceDir)
 	out := set.String(settings.X86Out.WithDefault(filepath.Join(".reddington", "open.toml")))
 	check := set.Bool(settings.X86Check)
 	if err := set.Parse(args); err != nil {
 		return usageError(stderr, "open: "+err.Error())
 	}
-	if (*table == "") == (*ghidra == "") {
-		return usageError(stderr, "open needs one start source: --table (tables/functions.csv) or --ghidra (a plain start list)")
+	if (*table != "") && (*ghidra != "") || (*table == "" && *ghidra == "" && *symbols == "") {
+		return usageError(stderr, "open needs one start source: --table (tables/functions.csv), --ghidra (a plain start list), "+
+			"or --symbols (a 16-bit program's .SYM file, with --target)")
 	}
 	if err := fillFromRecord(*record, prefix, end); err != nil {
 		return usageError(stderr, "open: "+err.Error())
 	}
-	endAddr, err := parseOpenEnd(*end)
+	o := openlist.Options{Prefix: *prefix, Matched: map[uint32]bool{}, SourceDir: *sourceDir}
+	var err error
+	if *table != "" || *ghidra != "" {
+		o.Starts, err = readOpenStarts(*table, *ghidra)
+	}
 	if err != nil {
 		return usageError(stderr, "open: "+err.Error())
 	}
-	o := openlist.Options{Prefix: *prefix, End: endAddr, Matched: map[uint32]bool{}}
-	if o.Starts, err = readOpenStarts(*table, *ghidra); err != nil {
+	if err := fillSegmented(&o, *table != "" || *ghidra != "", *target, *symbols); err != nil {
 		return usageError(stderr, "open: "+err.Error())
+	}
+	if len(o.Starts) == 0 || !o.Starts[0].Segmented {
+		if o.End, err = parseOpenEnd(*end); err != nil {
+			return usageError(stderr, "open: "+err.Error())
+		}
 	}
 	for _, list := range *matched {
 		got, err := openlist.MatchedFromList(list)
@@ -79,6 +93,50 @@ func runOpen(args []string, stdout, stderr io.Writer) int {
 		return usageError(stderr, "open: "+err.Error())
 	}
 	return finishOpen(*out, text, n, *check, stdout, stderr)
+}
+
+// fillSegmented completes the options of a 16-bit program: the length of each code segment, read from the program, which
+// bounds every gap; and, with a .SYM file, the names of the starts, and the starts themselves when no table or list gave
+// any. It does nothing for a 32-bit program's starts.
+func fillSegmented(o *openlist.Options, startsGiven bool, target, symbols string) error {
+	if startsGiven && (len(o.Starts) == 0 || !o.Starts[0].Segmented) {
+		return nil
+	}
+	if target == "" {
+		return errors.New("a 16-bit program's gaps are bounded by its segments: give --target, the program itself")
+	}
+	data, err := os.ReadFile(target) //nolint:gosec // G304: the program the operator names
+	if err != nil {
+		return err
+	}
+	img, err := ne.Parse(data)
+	if err != nil {
+		return fmt.Errorf("%s: %w", target, err)
+	}
+	o.SegmentEnds = map[uint32]uint32{}
+	for _, s := range img.Segments {
+		if s.Code {
+			o.SegmentEnds[uint32(s.Number&0xffff)] = uint32(min(len(s.Data), 0x10000))
+		}
+	}
+	if symbols == "" {
+		return nil
+	}
+	raw, err := os.ReadFile(symbols) //nolint:gosec // G304: the symbol file the operator names
+	if err != nil {
+		return err
+	}
+	syms, err := mapsym.Parse(raw)
+	if err != nil {
+		return fmt.Errorf("%s: %w", symbols, err)
+	}
+	isCode := func(seg uint16) bool { _, ok := o.SegmentEnds[uint32(seg)]; return ok }
+	starts, names := openlist.StartsFromSymbols(syms, isCode)
+	o.Names = names
+	if !startsGiven {
+		o.Starts = starts
+	}
+	return nil
 }
 
 // finishOpen compares the text with the file on disk (check) or writes it.

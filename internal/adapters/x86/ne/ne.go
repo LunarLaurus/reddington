@@ -264,6 +264,22 @@ func (img *Image) Bytes(number, offset, n int) ([]byte, error) {
 	return d[offset : offset+n], nil
 }
 
+// ReadAt returns n bytes at a linear address: the segment number in the high half and the offset in the low half
+// (segment<<16 | offset), the form gate.Function.Address and the .SYM symbols use. It has the signature of pe.Image.ReadAt,
+// so code that reads a target through a function value takes either program kind.
+func (img *Image) ReadAt(linear uint32, n int) ([]byte, error) {
+	return img.Bytes(int(linear>>16), int(linear&0xffff), n)
+}
+
+// Contains reports whether the linear address (segment<<16 | offset) lies inside a segment's data.
+func (img *Image) Contains(linear uint32) bool {
+	number := int(linear >> 16)
+	if number < 1 || number > len(img.Segments) {
+		return false
+	}
+	return int(linear&0xffff) < len(img.Segments[number-1].Data)
+}
+
 // pstring reads a string that starts with its length byte.
 func pstring(data []byte, at int) (string, bool) {
 	if at < 0 || at >= len(data) || at+1+int(data[at]) > len(data) {

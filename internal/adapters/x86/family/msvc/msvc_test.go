@@ -27,3 +27,28 @@ func TestTheExceptionListIsTheAbsoluteSymbolZero(t *testing.T) {
 		}
 	}
 }
+
+// Microsoft decorates a constructor, a destructor and the operators new and delete as ??0, ??1, ??2 and ??3 followed by the
+// class name, so a class named after an address spells that address there as it does after a single ?.
+func TestASpecialMemberOfAClassNamedAfterAnAddressSpellsIt(t *testing.T) {
+	cases := map[string]struct {
+		addr uint32
+		ok   bool
+	}{
+		"??0fn_00444f55@@QAE@XZ":             {0x444f55, true},
+		"??1fn_00444f55@@QAE@XZ":             {0x444f55, true},
+		"??2fn_005272b5@@SAPAXI@Z":           {0x5272b5, true},
+		"??3fn_005272b5@@SAXPAX@Z":           {0x5272b5, true},
+		"??_Gfn_00444f55@@UAEPAXI@Z":         {0x444f55, true},
+		"?fn_00444f55@@YAXXZ":                {0x444f55, true},
+		"??0xfn_00444f55@@QAE@XZ":            {0, false}, // the token continues a longer word
+		"??0fn_00444f55@@QAE@@fn_00000001@Z": {0, false}, // two different addresses
+		"??2@YAPAXI@Z":                       {0, false},
+	}
+	for name, want := range cases {
+		addr, ok := Family{}.AddressFromName(name)
+		if ok != want.ok || addr != want.addr {
+			t.Errorf("%s: got 0x%08x, %v; want 0x%08x, %v", name, addr, ok, want.addr, want.ok)
+		}
+	}
+}
