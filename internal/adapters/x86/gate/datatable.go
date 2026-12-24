@@ -256,7 +256,12 @@ func walkDataTable(obj *object.Object, segIdx int, offset, address, site uint32,
 		default:
 			name, placed, ok := namedPlace(obj, fx.TargetSegment-1, stored, syms)
 			if !ok {
-				st.mask(4, fmt.Sprintf("the pointer at address 0x%08x into another segment of the module", at))
+				if lacking, any := nearestPublic(obj, fx.TargetSegment-1, stored); any {
+					st.mask(4, fmt.Sprintf("the pointer at address 0x%08x into the module's segment %s, at %q, which the symbol map does not hold",
+						at, segmentName(obj, fx.TargetSegment), lacking))
+				} else {
+					st.mask(4, fmt.Sprintf("the pointer at address 0x%08x into another segment of the module", at))
+				}
 				break
 			}
 			if found != placed {
@@ -290,4 +295,19 @@ func namedPlace(obj *object.Object, seg int, off uint32, syms symbolResolver) (s
 		return "", 0, false
 	}
 	return p.Name, addr + (off - p.Offset), true
+}
+
+// nearestPublic is the name of the public symbol of segment seg that starts at or before offset off, the one namedPlace would
+// place: when the symbol map does not hold it, it is the name to add.
+func nearestPublic(obj *object.Object, seg int, off uint32) (string, bool) {
+	best := -1
+	for i, p := range obj.Publics {
+		if p.Segment == seg && p.Offset <= off && (best < 0 || p.Offset > obj.Publics[best].Offset) {
+			best = i
+		}
+	}
+	if best < 0 {
+		return "", false
+	}
+	return obj.Publics[best].Name, true
 }

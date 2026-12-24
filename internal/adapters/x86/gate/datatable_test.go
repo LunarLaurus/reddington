@@ -155,8 +155,22 @@ func TestAMaskedTableEntryIsNamedInTheReason(t *testing.T) {
 	}
 	mod := &x86fixture.Module{Data: tableData(), Refs: []x86fixture.DataRef{{Offset: 0, Symbol: "@$xt$T"}, {Offset: 44, Segment: "_TEXT"}}}
 	v = tableCheck(t, loadTable(tableOffset), tableCode, mod, text, img, tableSyms, 0)
-	if !strings.Contains(v.Reason, "the pointer at address 0x0040202c into another segment of the module") {
+	// The reason names the symbol of that segment the map lacks, so the author knows which name to add.
+	if !strings.Contains(v.Reason, `the pointer at address 0x0040202c into the module's segment _TEXT, at "@f$qv", which the symbol map does not hold`) {
 		t.Errorf("a pointer to the module's code: %q", v.Reason)
+	}
+	// A segment with no symbol at all is still only "another segment".
+	mod = &x86fixture.Module{Data: tableData(), BSS: 8, Refs: []x86fixture.DataRef{{Offset: 0, Symbol: "@$xt$T"}, {Offset: 44, Segment: "_BSS"}}}
+	if v = tableCheck(t, loadTable(tableOffset), tableCode, mod, text, img, tableSyms, 0); !strings.Contains(v.Reason,
+		"the pointer at address 0x0040202c into another segment of the module") {
+		t.Errorf("a pointer to a segment with no symbol: %q", v.Reason)
+	}
+	// A named static the map does not hold says which one.
+	mod = &x86fixture.Module{Data: tableData(), BSS: 8, BSSNames: []x86fixture.BSSName{{Name: "_obj", Offset: 0}},
+		Refs: []x86fixture.DataRef{{Offset: 0, Symbol: "@$xt$T"}, {Offset: 44, Segment: "_BSS"}}}
+	if v = tableCheck(t, loadTable(tableOffset), tableCode, mod, text, img, tableSyms, 0); !strings.Contains(v.Reason,
+		`into the module's segment _BSS, at "_obj", which the symbol map does not hold`) {
+		t.Errorf("a pointer to a static the map lacks: %q", v.Reason)
 	}
 }
 

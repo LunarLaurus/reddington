@@ -167,7 +167,8 @@ it checks (a Borland exception table points to its type descriptors):
 - `behind=N` on a function's header line (1 to 4096) says the compiler's symbol holds N bytes of the file's own unnamed code after
   the function (the static init and exit code it writes for global objects). The compiled extent must then be size + N, and all
   of it is compared with the target; the `SAME` line says `N bytes behind the function ... equal the target`. Without it, a longer
-  symbol is a size difference, as before.
+  symbol is a size difference, as before, and the reason says which token would declare it
+  (`... if the 62 extra bytes are the file's own static init and exit code, declare behind=62 on the header line`).
 
 ## Member functions
 

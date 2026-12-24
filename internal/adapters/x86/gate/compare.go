@@ -60,6 +60,10 @@ func compare(obj *object.Object, fn Function, img imageReader, target []byte, ma
 		note := ""
 		if fn.Behind > 0 {
 			note = fmt.Sprintf(" (the header declares %d bytes behind the function)", fn.Behind)
+		} else if extra := len(f.Bytes) - fn.Size; extra > 0 && extra <= maxBehind {
+			// The compiler's symbol also holds the file's own unnamed code (static init and exit) after the last function.
+			note = fmt.Sprintf(" (if the %d extra bytes are the file's own static init and exit code, declare behind=%d on the "+
+				"header line)", extra, extra)
 		}
 		return miss(Verdict{Reason: fmt.Sprintf("size differs: the object's function %q is %d bytes, declared %d%s",
 			f.Name, len(f.Bytes), declared, note)})

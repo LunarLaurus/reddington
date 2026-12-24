@@ -81,6 +81,10 @@ func TestWithoutBehindALongerSymbolIsStillASizeMismatch(t *testing.T) {
 	if err != nil || v.Same || !strings.Contains(v.Reason, "size differs") {
 		t.Fatalf("an undeclared extra must stay refused: %+v, %v", v, err)
 	}
+	// The refusal says what would declare it: a symbol longer than the function by 7 bytes may hold the file's own unnamed code.
+	if !strings.Contains(v.Reason, "behind=7") {
+		t.Errorf("the reason does not name the header token that declares the extra: %q", v.Reason)
+	}
 }
 
 func TestTheDeclaredBehindMustEqualTheActualExtra(t *testing.T) {
