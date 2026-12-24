@@ -1,0 +1,43 @@
+package main
+
+import "reddington/internal/settings"
+
+// bind attaches every setting of the command to its value.
+func bind(set *settings.Set, v *values) {
+	set.StringVar(&v.batch, settings.LandingBatch)
+	set.StringVar(&v.tag, settings.LandingReleaseTag)
+	set.BoolVar(&v.real, settings.LandingReal)
+	set.StringVar(&v.project, settings.LandingProject)
+	set.StringVar(&v.repo, settings.LandingRepo)
+	set.StringVar(&v.remote, settings.LandingRemote)
+	set.StringVar(&v.base, settings.LandingBase)
+	set.StringVar(&v.workdir, settings.LandingWorkdir)
+	set.StringVar(&v.srcDir, settings.LandingSrcDir)
+	set.StringVar(&v.functionsFile, settings.LandingFunctionsFile)
+	set.StringVar(&v.openFile, settings.LandingOpenFile)
+	set.StringVar(&v.statusFile, settings.LandingStatusFile)
+	set.ListVar(&v.writeCommands, settings.LandingWriteCommand)
+	set.StringVar(&v.statusCommand, settings.LandingStatusCommand)
+	set.ListVar(&v.checkCommands, settings.LandingCheckCommand)
+	set.StringVar(&v.checkName, settings.LandingCheckName)
+	set.IntVar(&v.limit, settings.LandingLimit)
+	set.StringVar(&v.branchPrefix, settings.LandingBranchPrefix)
+	set.StringVar(&v.forge, settings.LandingForge)
+	set.StringVar(&v.apiURL, settings.LandingAPIURL)
+	set.StringVar(&v.tokenEnv, settings.LandingTokenEnv)
+	set.StringVar(&v.tokenFile, settings.LandingTokenFile)
+	set.StringVar(&v.userAgent, settings.LandingUserAgent)
+	set.DurationVar(&v.poll, settings.LandingPoll)
+	set.DurationVar(&v.timeout, settings.LandingTimeout)
+	set.DurationVar(&v.toolTimeout, settings.LandingToolTimeout)
+	set.StringVar(&v.creditLogin, settings.LandingCreditLogin)
+	set.StringVar(&v.creditName, settings.LandingCreditName)
+	set.StringVar(&v.creditEmail, settings.LandingCreditEmail)
+	set.StringVar(&v.botName, settings.LandingBotName)
+	set.StringVar(&v.botEmail, settings.LandingBotEmail)
+	set.StringVar(&v.serverURL, settings.LandingServerURL)
+	set.StringVar(&v.configHash, settings.LandingConfigHash)
+	set.StringVar(&v.verifierSeedFile, settings.LandingVerifierSeedFile)
+	set.StringVar(&v.target, settings.LandingTarget)
+	set.StringVar(&v.family, settings.LandingFamily)
+}

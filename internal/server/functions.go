@@ -269,3 +269,73 @@ func (s *Server) handleVerified(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, VerifiedResponse{Recorded: true})
 }
+
+// RefusedRequest is the trusted verifier's record that a function was left out of a landing: the claim, signed with the
+// verifier's key.
+type RefusedRequest struct {
+	Claim     protocol.RefusedClaim `json:"claim"`
+	Signature []byte                `json:"signature"`
+}
+
+// RefusedResponse says whether the refusal was new.
+type RefusedResponse struct {
+	Recorded bool `json:"recorded"`
+}
+
+// handleRefused writes a "refused" ledger event, detail "<function> <reason>". Only the verifier key may sign it. It needs
+// no earlier "match" event: a landing batch comes from fleet runs, not from leases. The ledger is the only writer of its own
+// file, so a landing process records its refusals here instead of appending to the file.
+func (s *Server) handleRefused(w http.ResponseWriter, r *http.Request) {
+	var req RefusedRequest
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request")
+		return
+	}
+	c := req.Claim
+	if c.Project == "" || c.Hash == "" || c.Function == "" || c.Reason == "" {
+		writeError(w, http.StatusBadRequest, "missing_parameters")
+		return
+	}
+	if !validHash(c.Hash) {
+		writeError(w, http.StatusBadRequest, "bad_hash")
+		return
+	}
+	if !validFunction(c.Function) {
+		writeError(w, http.StatusBadRequest, "bad_function")
+		return
+	}
+	if !validReason(c.Reason) {
+		writeError(w, http.StatusBadRequest, "bad_reason")
+		return
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	reg, ok := s.registrations[registrationKey{ProjectID: c.Project, ConfigHash: c.Hash}]
+	if !ok {
+		writeError(w, http.StatusNotFound, "unregistered_project")
+		return
+	}
+	if len(reg.VerifierKey) != ed25519.PublicKeySize {
+		writeError(w, http.StatusForbidden, "no_verifier")
+		return
+	}
+	payload, err := canonicalJSON(c)
+	if err != nil || !ed25519.Verify(reg.VerifierKey, payload, req.Signature) {
+		writeError(w, http.StatusUnauthorized, "bad_signature")
+		return
+	}
+	detail := c.Function + " " + c.Reason
+	for _, ev := range s.events {
+		if ev.Kind == "refused" && ev.ProjectID == c.Project && ev.ConfigHash == c.Hash && ev.Detail == detail {
+			writeJSON(w, http.StatusOK, RefusedResponse{Recorded: false})
+			return
+		}
+	}
+	s.appendEventLocked("refused", reg, "", "", "", detail)
+	if err := s.persistLocked(); err != nil {
+		writeError(w, http.StatusInternalServerError, "persist_error")
+		return
+	}
+	writeJSON(w, http.StatusOK, RefusedResponse{Recorded: true})
+}

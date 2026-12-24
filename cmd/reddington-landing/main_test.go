@@ -1,0 +1,189 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"reddington/internal/landing"
+)
+
+// quiet is a tool runner under which every project tool passes.
+type quiet struct{}
+
+func (quiet) Run(context.Context, string, landing.Command) (string, int, error) { return "", 0, nil }
+
+func env(pairs ...string) func(string) string {
+	m := map[string]string{}
+	for i := 0; i+1 < len(pairs); i += 2 {
+		m[pairs[i]] = pairs[i+1]
+	}
+	return func(name string) string { return m[name] }
+}
+
+func runApp(a *app, args ...string) (int, string, string) {
+	var out, errb bytes.Buffer
+	code := a.run(context.Background(), args, &out, &errb)
+	return code, out.String(), errb.String()
+}
+
+func gitIn(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=Setup", "GIT_AUTHOR_EMAIL=setup@example.invalid",
+		"GIT_COMMITTER_NAME=Setup", "GIT_COMMITTER_EMAIL=setup@example.invalid")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// project makes a bare remote, and a batch folder with one function in it.
+func project(t *testing.T) (remote, batch string) {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	root := t.TempDir()
+	remote = filepath.Join(root, "remote.git")
+	gitIn(t, root, "init", "--bare", "--initial-branch=main", remote)
+	seed := filepath.Join(root, "seed")
+	gitIn(t, root, "init", "--initial-branch=main", seed)
+	for name, body := range map[string]string{"STATUS.md": "# Status\n", "src/.gitkeep": ""} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(seed, name)), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(seed, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gitIn(t, seed, "add", "-A")
+	gitIn(t, seed, "commit", "-q", "-m", "chore: seed")
+	gitIn(t, seed, "push", "-q", remote, "main")
+
+	batch = filepath.Join(root, "batch")
+	if err := os.MkdirAll(filepath.Join(batch, "accepted"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{
+		"accepted.csv": "address,size,kind,form,flags,file\n0x00401000,6,get,x,-3,demo_00401000.cpp\n",
+		filepath.Join("accepted", "demo_00401000.cpp"): "// 0x00401000 MATCH flags=-3 size=6\nint fn_00401000() { return 1; }\n",
+	}
+	for name, body := range files {
+		if err := os.WriteFile(filepath.Join(batch, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return remote, batch
+}
+
+func baseArgs(remote, batch, work string) []string {
+	return []string{"--batch", batch, "--release-tag", "v1.2.3", "--project", "demo", "--repo", "o/r", "--remote", remote,
+		"--workdir", work, "--credit-login", "handle", "--credit-name", "Fleet Credit",
+		"--credit-email", "1+handle@users.noreply.example", "--bot-name", "Landing Bot", "--bot-email", "bot@users.noreply.example"}
+}
+
+func TestADryRunLandsInTheWorkingCopyOnlyAndPrintsAReport(t *testing.T) {
+	remote, batch := project(t)
+	work := filepath.Join(t.TempDir(), "work")
+	code, out, errText := runApp(&app{Lookup: env(), Tools: quiet{}}, baseArgs(remote, batch, work)...)
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, errText)
+	}
+	var rep landing.Report
+	if err := json.Unmarshal([]byte(out), &rep); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if rep.Real || rep.Merged || len(rep.Landed) != 1 || rep.Landed[0].Address != "0x00401000" || rep.ReleaseTag != "v1.2.3" {
+		t.Fatalf("report = %+v", rep)
+	}
+	if got := gitIn(t, remote, "branch", "--list"); strings.Contains(got, "landing") {
+		t.Fatalf("a dry run pushed: %q", got)
+	}
+	if strings.Contains(out, work) || strings.Contains(out, batch) {
+		t.Fatalf("the report holds a local path:\n%s", out)
+	}
+}
+
+func TestEverySettingCanComeFromTheEnvironmentExceptTheRealOptIn(t *testing.T) {
+	remote, batch := project(t)
+	work := filepath.Join(t.TempDir(), "work")
+	e := env("REDDINGTON_LANDING_PROJECT", "demo", "REDDINGTON_LANDING_REPO", "o/r", "REDDINGTON_LANDING_REMOTE", remote,
+		"REDDINGTON_LANDING_WORKDIR", work, "REDDINGTON_LANDING_CREDIT_LOGIN", "handle", "REDDINGTON_LANDING_CREDIT_NAME", "Fleet Credit",
+		"REDDINGTON_LANDING_CREDIT_EMAIL", "1+handle@users.noreply.example", "REDDINGTON_LANDING_BOT_NAME", "Landing Bot",
+		"REDDINGTON_LANDING_BOT_EMAIL", "bot@users.noreply.example", "REDDINGTON_LANDING_LIMIT", "3")
+	code, out, errText := runApp(&app{Lookup: e, Tools: quiet{}}, "--batch", batch, "--release-tag", "v1.2.3")
+	if code != 0 || !strings.Contains(out, `"landed"`) {
+		t.Fatalf("exit %d: %s\n%s", code, errText, out)
+	}
+	// The real opt-in is a flag only: the environment cannot switch it on.
+	e2 := env("REDDINGTON_LANDING_REAL", "true")
+	if code, _, _ := runApp(&app{Lookup: e2, Tools: quiet{}}, "--batch", batch); code != 2 {
+		t.Fatalf("exit %d, want 2", code)
+	}
+}
+
+func TestMissingSettingsAreNamedAndNothingRuns(t *testing.T) {
+	code, out, errText := runApp(&app{Lookup: env(), Tools: quiet{}}, "--batch", "x")
+	if code != 2 || out != "" {
+		t.Fatalf("exit %d, out %q", code, out)
+	}
+	for _, want := range []string{"--release-tag", "--project", "--repo", "--remote", "--workdir", "--credit-login", "--bot-email"} {
+		if !strings.Contains(errText, want) {
+			t.Errorf("the error does not name %s: %s", want, errText)
+		}
+	}
+}
+
+func TestARealRunNeedsTheForgeTheLedgerAndAPlaceForTheToken(t *testing.T) {
+	remote, batch := project(t)
+	args := append(baseArgs(remote, batch, filepath.Join(t.TempDir(), "w")), "--real")
+	code, _, errText := runApp(&app{Lookup: env(), Tools: quiet{}}, args...)
+	if code != 2 || !strings.Contains(errText, "--api-url") || !strings.Contains(errText, "--server-url") ||
+		!strings.Contains(errText, "--config-hash") || !strings.Contains(errText, "--verifier-seed-file") {
+		t.Fatalf("exit %d: %s", code, errText)
+	}
+	full := append([]string{}, args...)
+	full = append(full, "--api-url", "https://api.example.invalid", "--server-url", "http://127.0.0.1:1", "--config-hash",
+		strings.Repeat("a", 64), "--verifier-seed-file", filepath.Join(t.TempDir(), "seed"))
+	if code, _, errText := runApp(&app{Lookup: env(), Tools: quiet{}}, full...); code != 2 || !strings.Contains(errText, "token") {
+		t.Fatalf("exit %d: %s", code, errText)
+	}
+}
+
+func TestAnUnreadableBatchIsAFailureAndTheTokenNeverShows(t *testing.T) {
+	remote, _ := project(t)
+	args := baseArgs(remote, filepath.Join(t.TempDir(), "nothing"), filepath.Join(t.TempDir(), "w"))
+	args = append(args, "--token-env", "MY_FORGE_TOKEN")
+	code, out, errText := runApp(&app{Lookup: env("MY_FORGE_TOKEN", "tok-secret-value"), Tools: quiet{}}, args...)
+	if code != 1 {
+		t.Fatalf("exit %d, want 1: %s", code, errText)
+	}
+	if strings.Contains(out+errText, "tok-secret-value") {
+		t.Fatal("the token was printed")
+	}
+}
+
+func TestATargetNeedsAFamily(t *testing.T) {
+	remote, batch := project(t)
+	args := append(baseArgs(remote, batch, filepath.Join(t.TempDir(), "w")), "--target", "x.exe")
+	if code, _, errText := runApp(&app{Lookup: env(), Tools: quiet{}}, args...); code != 2 || !strings.Contains(errText, "--family") {
+		t.Fatalf("exit %d: %s", code, errText)
+	}
+}
+
+func TestAnUnknownForgeIsRefused(t *testing.T) {
+	remote, batch := project(t)
+	args := append(baseArgs(remote, batch, filepath.Join(t.TempDir(), "w")), "--forge", "svn")
+	if code, _, _ := runApp(&app{Lookup: env(), Tools: quiet{}}, args...); code != 2 {
+		t.Fatalf("exit %d, want 2", code)
+	}
+}

@@ -98,7 +98,11 @@ reddington --tidy                                 # preview asset clean-up
 reddington-server --config path/to/server.json    # trusted coordinator (loopback)
 reddington-worker --config path/to/config.toml \
                    --tree path/to/checkout --contributor <id>   # lease, generate, submit
+reddington-landing --batch <rounds output> --release-tag v1.2.3 ...   # land fleet matches (dry run unless --real)
 ```
+
+`reddington-landing` is for the operator of a project: it lands functions that `reddington-x86gate rounds` proved, as one
+pull request that it merges when the project's check is green. See [Landing](docs/LANDING.md).
 
 The worker takes its submission key at runtime from the environment or a key file, or from the OS keychain when you pass
 `--use-keyring`. With

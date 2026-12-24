@@ -1,0 +1,122 @@
+# Landing fleet matches
+
+`reddington-landing` puts functions that Reddington itself proved `SAME` with no masked byte onto a decomp project's main
+branch. It has no listening port. One run is one project and one batch. It decides nothing about whether a function matches:
+its input was proved by the gate already.
+
+## What goes in
+
+The output folder of `reddington-x86gate rounds` (see [x86 projects](X86.md)) and the tag of the Reddington release whose gate
+proved it:
+
+```sh
+reddington-landing --batch <rounds output> --release-tag v1.2.3 [--real] [settings...]
+```
+
+The folder is read as data, not trusted:
+
+- `accepted.csv` must have the columns `address,size,kind,form,flags,file`, and every `file` must be a bare name ending in
+  `.cpp` or `.c`.
+- Every source under `accepted/` must be a regular file under 4 MiB, free of the forbidden forms the gate refuses (inline
+  assembly, `.byte`, based pointers and the rest), and begin with a `// 0xADDRESS MATCH flags=... size=N` header whose address,
+  size and flags agree with its row.
+- A source that holds several functions (a row marked `(with it)`) is one unit. It is capped, landed and bisected whole.
+- An `accepted-symbols.toml` that names symbols refuses the batch: landing does not edit the project's symbol map, so those
+  symbols must land with the map first.
+- The release tag is required. `accepted.csv` does not carry it.
+
+## What one run does
+
+1. Clones or fetches the project's repository into its own working directory and resets it to the base branch. The directory
+   must be absent, empty or a clone an earlier run made (it carries a marker in `.git`). Any other directory is refused and not
+   touched.
+2. Plans the run: units in address order, at most 25 functions (`--limit`). A unit whose file or addresses the base already
+   holds is skipped, so a rerun after a merge lands nothing. A unit that does not fit in what is left waits for a later run. A
+   unit larger than the cap on its own is skipped, because no run could take it.
+3. Runs the project's own check on the base alone. If it is red there, the run stops and refuses nothing.
+4. Writes the sources, runs the write commands (default `python3 -I tools/function_list.py --write`), reconciles
+   `STATUS.md` (below), commits as the bot, then runs the check commands. A unit that turns the check red is found by
+   bisecting the plan in address order and left out; every function in it is recorded as refused.
+5. Without `--real` it stops here. The report says what would land. Nothing outside the working directory changed.
+6. With `--real`: pushes one branch (never forced, and a branch that exists already stops the run), opens the pull request
+   through prbot's creator, and waits for the forge's required check on the head commit.
+7. When the check is green it merges with a merge commit, tied to the checked head commit.
+8. When the check is red it bisects on the forge: each trial is a new commit on the same branch with the tree set to the base
+   plus the trial's units, pushed, and waited for. The history only grows. The units that fail alone are left out and recorded
+   as refused, the branch ends on a commit that holds exactly the passing units, and the pull request is merged at that head
+   with a title that says how many functions it holds. If the check is not green on the base, or no unit passes, nothing is
+   refused and the pull request stays open.
+
+## STATUS.md
+
+The project's `progress.py` only checks `STATUS.md`. When the numbers differ it prints the line to write
+(`Write in STATUS.md: Matched functions: N, M bytes of at most D (P percent)`) and, for a project with tables, each table row
+that is missing (`the table under Count needs this line: | ... |`). Landing runs the progress check (`--status-command`), applies
+those instructions to the file and runs it again, up to three rounds. The `Matched functions` line is replaced where it stands;
+a table row replaces the line whose first cell is the same. An instruction with no line to change is an error. A tool that
+stays red with nothing to apply fails the unit.
+
+## Trailing bytes
+
+A function lands as `MATCH` at its own size, and its tail is never counted by that landing. The tail is the distance from the
+function's size to its gap in the project's open list. Each landed function's tail is shown in the pull request as one of:
+
+- `none`: no tail;
+- `padding, N bytes`: every byte of the tail is a fill byte of the compiler family (`--family`), read from the program
+  (`--target`);
+- `open, N bytes`: any other tail, including one nobody could read. A tail is never called padding without the program's bytes.
+
+This run only classifies and reports. It does not write a padding record, add a function start or change the open list.
+
+## Refusals
+
+A refusal is recorded in the coordinator's ledger by `POST /refused`, signed with the project's verifier key (see
+[Server](server.md)). The reason is one public line, `landing check red: <tool>`, where the tool is the script that failed
+(`progress.py`) or `the forge check`. It carries no path and no output of the tool. The coordinator is the only writer of its
+ledger file, so a landing process asks it instead of appending. A coordinator that cannot be reached is reported, and the
+functions stay out of the pull request.
+
+## Settings
+
+Every deployment value is a flag, an environment variable or a file key; see [Settings](settings.md#reddington-landing). The
+required ones are the project, its repository on the forge, its clone URL, the working directory, the credited public login,
+name and no-reply address, and the bot's commit name and address. A real run also needs the forge's API URL, a place for the
+token, the coordinator's URL, the registration's config hash and the verifier seed file.
+
+The project's tools are settings too, because projects differ. The defaults are the scaffold's:
+
+| Setting | Default |
+|---|---|
+| `--write-command` | `python3 -I tools/function_list.py --write` |
+| `--status-command` | `python3 -I tools/progress.py --status STATUS.md` |
+| `--check-command` | `python3 -I tools/public_check.py --history`, `python3 -I tools/progress.py --status STATUS.md`, `python3 -I tools/function_list.py --check` |
+
+Repeat `--write-command` and `--check-command` for a project that has more steps, in the order its check workflow runs them (the
+open list is one). Commands are split on white space and run without a shell.
+
+## Credentials
+
+The forge token is never a setting: `--token-file` (mode 600) or `--token-env` names where it lives. It goes to the forge in an
+`Authorization` header and to git through its environment, never through a command line, the remote URL or `.git/config`. The
+project's tools and git's own children run in an environment with no name that looks like a credential. A remote URL that
+carries a password is refused. No error, report, commit, pull request body or comment carries the token, a local path or a host
+name.
+
+## Exit status
+
+`0` done (a run with nothing to land is done, and so is one that left functions out); `1` the run stopped (a red base, an
+existing branch, a check that never reported, a merge the forge refused, a ledger that could not be reached); `2` bad
+arguments. The report is printed as JSON on standard output in every case.
+
+## Not built
+
+The verifier service, the hot registration of a new generation, outside contributors' pull requests, and the server-side
+update of the generated tables. Landing is for fleet matches only.
+
+## Running it
+
+- One run at a time for each working directory. Two runs in one directory would reset each other's tree.
+- A run that stops after the push leaves its branch on the remote, and the next run for the same batch stops at once with
+  "the branch of this batch exists". Finish or delete that pull request and branch first.
+- The tools' own output (a red check's last lines) goes to standard error, which is the operator's. It may hold paths, so it is
+  never in the JSON report, a pull request, a comment or the ledger.

@@ -29,6 +29,9 @@ there:
 - The PR token comes from the file named by --pr-token-file (mode 600), else the environment variable named by
   --pr-token-env, else, only with --pr-use-keyring, from the OS keyring. The token never appears in a setting dump, --help,
   a log, an error, a PR body or a result.
+- The landing bot's forge token comes from the mode 600 file named by --token-file, else the environment variable named by
+  --token-env. It reaches only the forge and git, through the environment, and never a project tool, a command line, a log, a
+  pull request or the ledger. The verifier's seed for refusals comes from the mode 600 file named by --verifier-seed-file.
 - The submission key comes from --submission-key, REDDINGTON_SUBMISSION_KEY or a mode 600 --submission-key-file, the
   contributor key from --contributor-key-file (or the default key file), and the verifier seed from
   REDDINGTON_VERIFIER_SEED. The OS keyring is read only with --use-keyring. reddington-worker keygen --seed-file FILE
@@ -108,6 +111,47 @@ changed on the way, but anyone on the network can read them. project.repo always
 | assets.max_unpacked_bytes | --max-unpacked-bytes | REDDINGTON_ASSETS_MAX_UNPACKED_BYTES | 0 | integer | the most bytes one archive may unpack to (0: the built-in limit) |
 | assets.only | --only | flag only: a per-run argument | empty | string | install only the asset with this name |
 | assets.retries | --retries | REDDINGTON_ASSETS_RETRIES | 2 | integer | how many times a failed download is tried again |
+
+## reddington-landing
+
+| Setting | Flag | Variable | Default | Type | Description |
+|---|---|---|---|---|---|
+| landing.api_url | --api-url | REDDINGTON_LANDING_API_URL | empty | string | the forge's API base URL (required with --real); https, or http on loopback only |
+| landing.base | --base | REDDINGTON_LANDING_BASE | main | string | the branch the pull request is made against |
+| landing.batch | --batch | flag only: a per-run argument | empty | string | the output folder of reddington-x86gate rounds: accepted.csv and accepted/ (required) |
+| landing.bot_email | --bot-email | REDDINGTON_LANDING_BOT_EMAIL | empty | string | the author and committer email of the bot's commits, a no-reply address (required) |
+| landing.bot_name | --bot-name | REDDINGTON_LANDING_BOT_NAME | empty | string | the author and committer name of the bot's commits (required) |
+| landing.branch_prefix | --branch-prefix | REDDINGTON_LANDING_BRANCH_PREFIX | reddington/landing | string | the start of the branch name; the release tag and a hash of the batch follow |
+| landing.check_command | --check-command | REDDINGTON_LANDING_CHECK_COMMANDS | python3 -I tools/public_check.py --history, python3 -I tools/progress.py --status STATUS.md, python3 -I tools/function_list.py --check | list | a command of the project's required check, run locally before anything is pushed; repeat it, one per step of the project's check workflow |
+| landing.check_name | --check-name | REDDINGTON_LANDING_CHECK_NAME | check | string | the name of the forge's required check, which must be green before the merge |
+| landing.config_hash | --config-hash | REDDINGTON_LANDING_CONFIG_HASH | empty | string | the config hash of the project's registration on the coordinator (required with --real) |
+| landing.credit_email | --credit-email | REDDINGTON_LANDING_CREDIT_EMAIL | empty | string | the public no-reply address on the Co-authored-by trailer (required) |
+| landing.credit_login | --credit-login | REDDINGTON_LANDING_CREDIT_LOGIN | empty | string | the public forge login that fleet work is credited to (required) |
+| landing.credit_name | --credit-name | REDDINGTON_LANDING_CREDIT_NAME | empty | string | the public name on the Co-authored-by trailer (required) |
+| landing.family | --family | REDDINGTON_LANDING_FAMILY | empty | string | the compiler family whose fill bytes a tail is compared with: borland or msvc (required with --target) |
+| landing.forge | --forge | REDDINGTON_LANDING_FORGE | github | string | the forge's API: github or gitea |
+| landing.functions_file | --functions-file | REDDINGTON_LANDING_FUNCTIONS_FILE | .reddington/functions.toml | string | the project's matched function list, which landed functions are checked against |
+| landing.limit | --limit | REDDINGTON_LANDING_LIMIT | 25 | integer | the most functions in one pull request; a source file moves whole |
+| landing.open_file | --open-file | REDDINGTON_LANDING_OPEN_FILE | .reddington/open.toml | string | the project's open list, whose gaps say what follows each landed function |
+| landing.poll | --poll | REDDINGTON_LANDING_POLL | 30s | duration | the wait between two looks at the forge's check |
+| landing.project | --project | REDDINGTON_LANDING_PROJECT | empty | string | the project's public id, as the coordinator knows it (required) |
+| landing.real | --real | flag only: an explicit opt-in: the environment must never switch on a real landing | empty | boolean | push the branch, open the pull request, merge it when the check is green and record refusals; without it the run stops after the local check |
+| landing.release_tag | --release-tag | flag only: a per-run argument | empty | string | the Reddington release whose gate proved the batch, cited in the pull request (required) |
+| landing.remote | --remote | REDDINGTON_LANDING_REMOTE | empty | string | the clone URL or path of the project's repository; it may not carry credentials (required) |
+| landing.repo | --repo | REDDINGTON_LANDING_REPO | empty | string | the project's repository on the forge as owner/repo (required) |
+| landing.server_url | --server-url | REDDINGTON_LANDING_SERVER_URL | empty | string | the coordinator's base URL, where refusals are recorded (required with --real) |
+| landing.src_dir | --src-dir | REDDINGTON_LANDING_SRC_DIR | src | string | the directory of the project's sources, relative to the repository |
+| landing.status_command | --status-command | REDDINGTON_LANDING_STATUS_COMMAND | python3 -I tools/progress.py --status STATUS.md | string | the project's progress check; the instruction it prints for STATUS.md is applied until it passes |
+| landing.status_file | --status-file | REDDINGTON_LANDING_STATUS_FILE | STATUS.md | string | the status file the progress tool checks |
+| landing.target | --target | REDDINGTON_LANDING_TARGET | empty | string | the program the project matches, a 32-bit PE file, read to prove that a tail is linker fill; without it no tail is called padding |
+| landing.timeout | --timeout | REDDINGTON_LANDING_TIMEOUT | 45m | duration | how long to wait for one commit's check before the pull request is left open |
+| landing.token_env | --token-env | REDDINGTON_LANDING_TOKEN_ENV | empty | string | the NAME of the environment variable that holds the bot's forge token (the token itself is never a setting) |
+| landing.token_file | --token-file | REDDINGTON_LANDING_TOKEN_FILE | empty | string | path of a mode 600 file that holds the bot's forge token (the token itself is never a setting) |
+| landing.tool_timeout | --tool-timeout | REDDINGTON_LANDING_TOOL_TIMEOUT | 10m | duration | the longest one project tool or git command may run |
+| landing.user_agent | --user-agent | REDDINGTON_LANDING_USER_AGENT | reddington-landing | string | the User-Agent sent to the forge |
+| landing.verifier_seed_file | --verifier-seed-file | REDDINGTON_LANDING_VERIFIER_SEED_FILE | empty | string | a mode 600 file holding the project's trusted verifier's base64 Ed25519 seed, which signs refusals (required with --real) |
+| landing.workdir | --workdir | REDDINGTON_LANDING_WORKDIR | empty | string | the bot's own working copy: an absent or empty directory, or the clone an earlier run made; it is reset on every run (required) |
+| landing.write_command | --write-command | REDDINGTON_LANDING_WRITE_COMMANDS | python3 -I tools/function_list.py --write | list | a command that regenerates a generated file from the sources, run in the working copy in the order given and split on white space (repeat it; for example the open list) |
 
 ## reddington-mcp
 

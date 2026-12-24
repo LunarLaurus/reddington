@@ -30,6 +30,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /bands", s.handleBands)
 	mux.HandleFunc("POST /giveup", s.handleGiveup)
 	mux.HandleFunc("POST /verified", s.handleVerified)
+	mux.HandleFunc("POST /refused", s.handleRefused)
 	mux.HandleFunc("POST /connect", s.handleConnect)
 	mux.HandleFunc("POST /connect/poll", s.handleConnectPoll)
 	mux.HandleFunc("GET /packet", s.handlePacket)

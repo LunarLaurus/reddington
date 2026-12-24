@@ -37,6 +37,9 @@ there:
 - The PR token comes from the file named by --pr-token-file (mode 600), else the environment variable named by
   --pr-token-env, else, only with --pr-use-keyring, from the OS keyring. The token never appears in a setting dump, --help,
   a log, an error, a PR body or a result.
+- The landing bot's forge token comes from the mode 600 file named by --token-file, else the environment variable named by
+  --token-env. It reaches only the forge and git, through the environment, and never a project tool, a command line, a log, a
+  pull request or the ledger. The verifier's seed for refusals comes from the mode 600 file named by --verifier-seed-file.
 - The submission key comes from --submission-key, REDDINGTON_SUBMISSION_KEY or a mode 600 --submission-key-file, the
   contributor key from --contributor-key-file (or the default key file), and the verifier seed from
   REDDINGTON_VERIFIER_SEED. The OS keyring is read only with --use-keyring. reddington-worker keygen --seed-file FILE

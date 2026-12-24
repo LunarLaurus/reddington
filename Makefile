@@ -16,6 +16,7 @@ build:
 	$(GO) build ./cmd/reddington-mcp
 	$(GO) build ./cmd/reddington-config-check
 	$(GO) build ./cmd/reddington-worker
+	$(GO) build ./cmd/reddington-landing
 
 fmt:
 	$(GO) fmt ./...

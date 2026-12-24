@@ -60,3 +60,14 @@ type VerifiedClaim struct {
 	// function list does not hold. Omitted when zero, so a claim without it signs the same bytes as before.
 	Size int `json:"size,omitempty"`
 }
+
+// RefusedClaim is what the trusted verifier signs when landing a function has failed: the function broke the project's own
+// checks and was left out of the pull request. Unlike a VerifiedClaim it needs no earlier claim, because fleet work that
+// lands from a batch was never claimed through a lease. The reason is public (the ledger is served as it is), so it names
+// no path, host or tool output.
+type RefusedClaim struct {
+	Project  string `json:"project"`
+	Hash     string `json:"hash"`
+	Function string `json:"function"`
+	Reason   string `json:"reason"`
+}

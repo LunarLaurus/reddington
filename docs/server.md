@@ -115,6 +115,7 @@ rejected by the router.
 | GET | `/packet?project=&function=` | The briefing for one function (address, size, switches, source path, gate command shape, rules, `untrusted_hints`: other contributors' giveup reasons, cleaned to one plain line without backticks or angle brackets); never bytes |
 | POST | `/giveup` | Hand a leased function back: `project`, `hash`, `function`, `lease_id`, `reason` (at most 200 characters, one line), optional `closest_source_sha256`; recorded as a `giveup` ledger event |
 | POST | `/verified` | The trusted verifier confirms a claimed match: `{"claim": {project, hash, function, row_key, optional size}, "signature"}` signed with the verifier key; needs an earlier `match` event for that row; recorded once as a `verified` ledger event (the optional `size`, 1 to 1048576, is the declared size of an open function and is added to the event detail; the page counts it as verified bytes when it lies within the function's gap) |
+| POST | `/refused` | The trusted verifier records that a function was left out of a landing because it broke the project's checks: `{"claim": {project, hash, function, reason}, "signature"}` signed with the verifier key; needs no earlier `match` event; `reason` is one public line of at most 200 characters; recorded once as a `refused` ledger event, detail `<function> <reason>` |
 | POST | `/connect` | An agent asks for a contributor identity: `project`, `public_key` (base64 Ed25519), `label` (printable ASCII, at most 64 characters). Returns an 8-character `code`, a `poll_token` (shown once) and `expires_in` (600). Held in memory only, at most 5 waiting per source address |
 | POST | `/connect/poll` | `{"poll_token"}`: 202 waiting, 403 denied, 410 expired or already collected, 200 `{contributor_id, project, fingerprint}` once, 404 unknown |
 | GET | `/metrics?project=&hash=` | Signed public aggregates |
@@ -317,6 +318,9 @@ new commit and carry on.
   stale they are refreshed, by the client or prompted by the heartbeat reply. The required `check` of each decomp repo stays
   strict.
 - A red bot pull request is bisected and retried, and the function that breaks it is recorded as refused in the ledger.
+- Built for fleet batches: `reddington-landing` does the four lines above (one pull request per project per run, at most 25
+  functions, the regenerated files on the branch, merge when green, bisect and refuse). See [Landing](LANDING.md). The
+  verifier, outside contributors' pull requests and the hot registration of a new generation are not built.
 - Trailing bytes: a SAME function lands as MATCH at its own size and its tail is never counted by that landing. A tail that
   the server proves is linker fill up to the next start is recorded as padding, in its own class. Any other tail gets its own
   start and open entry. (Today `open_short` counts such a MATCH as OPEN and `openlist.Build` drops the tail.)
