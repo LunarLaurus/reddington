@@ -142,47 +142,6 @@ grep -q 'ww_nosrc' "$tmp/calls" || fail "seeds was not run on a function with no
 grep -q 'ww_escape' "$tmp/calls" && fail "seeds was run on a source path that leaves the checkout"
 cp "$tmp/cursor.saved" "$tmp/data/open-cursor"
 
-# The order the list is walked in. The open list is largest gap first; the seeds generator starts with the smallest, where its
-# readers take the functions, and flags keeps the list order. REDDINGTON_OPEN_ORDER (largest or smallest) overrides either.
-# Equal gaps go by name, so the walk is the same every time; each order keeps its own cursor.
-mkdir -p "$tmp/tree2/.reddington" "$tmp/tree2/src" "$tmp/data2"
-for f in a m b c; do echo "void f() {}" > "$tmp/tree2/src/$f.cpp"; done
-printf '[[function]]\nname = "ww_a"\nsource = "src/a.cpp"\naddress = "0x00401000"\ngap = 100\n\n' > "$tmp/tree2/.reddington/open.toml"
-printf '[[function]]\nname = "ww_m"\nsource = "src/m.cpp"\naddress = "0x00402000"\ngap = 50\n\n' >> "$tmp/tree2/.reddington/open.toml"
-printf '[[function]]\nname = "ww_b"\nsource = "src/b.cpp"\naddress = "0x00403000"\ngap = 10\n\n' >> "$tmp/tree2/.reddington/open.toml"
-printf '[[function]]\nname = "ww_c"\nsource = "src/c.cpp"\naddress = "0x00404000"\ngap = 10\n' >> "$tmp/tree2/.reddington/open.toml"
-worked_names() { sed -n 's/.*--function \([A-Za-z0-9_]*\) .*/\1/p' "$tmp/calls" | tr '\n' ' '; }
-(
-    export TREE="$tmp/tree2" DATA="$tmp/data2"
-    : > "$tmp/calls"
-    REDDINGTON_GENERATOR=seeds REDDINGTON_FUNCTION_BATCH=2 run_open_cycle >/dev/null
-    [ "$(worked_names)" = "ww_b ww_c " ] || fail "seeds did not start with the smallest gaps, ties by name: $(worked_names)"
-    : > "$tmp/calls"
-    REDDINGTON_GENERATOR=seeds REDDINGTON_FUNCTION_BATCH=2 run_open_cycle >/dev/null
-    [ "$(worked_names)" = "ww_m ww_a " ] || fail "the smallest-first cursor did not resume: $(worked_names)"
-    : > "$tmp/calls"
-    REDDINGTON_GENERATOR=seeds REDDINGTON_FUNCTION_BATCH=1 run_open_cycle >/dev/null
-    [ "$(worked_names)" = "ww_b " ] || fail "the smallest-first walk did not wrap: $(worked_names)"
-    [ ! -f "$tmp/data2/open-cursor" ] || fail "the smallest-first walk wrote the list-order cursor"
-
-    : > "$tmp/calls"
-    REDDINGTON_GENERATOR=seeds REDDINGTON_OPEN_ORDER=largest REDDINGTON_FUNCTION_BATCH=2 run_open_cycle >/dev/null
-    [ "$(worked_names)" = "ww_a ww_m " ] || fail "REDDINGTON_OPEN_ORDER=largest did not give the list order: $(worked_names)"
-    : > "$tmp/calls"
-    REDDINGTON_GENERATOR=seeds REDDINGTON_OPEN_ORDER=largest REDDINGTON_FUNCTION_BATCH=2 run_open_cycle >/dev/null
-    [ "$(worked_names)" = "ww_b ww_c " ] || fail "the list-order cursor did not resume: $(worked_names)"
-
-    rm -f "$tmp/data2/open-cursor" "$tmp/data2/open-cursor-smallest"
-    : > "$tmp/calls"
-    REDDINGTON_FUNCTION_BATCH=2 run_open_cycle >/dev/null
-    [ "$(worked_names)" = "ww_a ww_m " ] || fail "flags did not keep the list order by default: $(worked_names)"
-    : > "$tmp/calls"
-    REDDINGTON_OPEN_ORDER=smallest REDDINGTON_FUNCTION_BATCH=2 run_open_cycle >/dev/null
-    [ "$(worked_names)" = "ww_b ww_c " ] || fail "REDDINGTON_OPEN_ORDER=smallest did not apply to flags: $(worked_names)"
-    REDDINGTON_OPEN_ORDER=biggest run_open_cycle >/dev/null 2>&1 && fail "a bad REDDINGTON_OPEN_ORDER was accepted"
-    true
-) || exit 1
-
 # Bad settings are refused.
 REDDINGTON_FUNCTION_BATCH=abc run_open_cycle >/dev/null 2>&1 && fail "a bad batch was accepted"
 REDDINGTON_GENERATOR=author run_open_cycle >/dev/null 2>&1 && fail "the author generator was accepted"

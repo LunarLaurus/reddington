@@ -15,7 +15,6 @@ const GeneratorKind = "seeds"
 // the function, in the fixed order For gives them (forms, then switch sets).
 type Generator struct {
 	candidates []engine.Candidate
-	why        string
 }
 
 // NewGenerator reads the open function at address, whose gap bytes in the target are gapCode, and builds its candidates
@@ -30,17 +29,14 @@ func NewGenerator(base map[string][]byte, source string, address uint32, gapCode
 	}
 	g := &Generator{}
 	if text, ok := base[source]; ok && gate.HeaderState(text) == "MATCH" {
-		g.why = "the source already has a MATCH header"
 		return g, nil // already matched: a reader source would only reopen a closed question
 	}
 	size, ok := Extent(gapCode)
 	if !ok {
-		g.why = "the code in the gap has no straight-line end"
 		return g, nil
 	}
 	kind, cands, ok := For(gapCode[:size], address, img, sets)
 	if !ok {
-		g.why = "no reader takes it: " + kind // For gives the wrapper reader's reason in place of a kind
 		return g, nil
 	}
 	for _, c := range cands {
@@ -53,15 +49,8 @@ func NewGenerator(base map[string][]byte, source string, address uint32, gapCode
 			Files: map[string][]byte{source: []byte(c.Render(address, size))},
 		})
 	}
-	if len(g.candidates) == 0 {
-		g.why = fmt.Sprintf("a %s reader takes it, but its sources need symbols or more functions (the rounds command's)", kind)
-	}
 	return g, nil
 }
-
-// Why says in a few words why the generator has no candidates, such as "no reader takes it: a second call"; it is empty
-// when there are candidates.
-func (g *Generator) Why() string { return g.why }
 
 // Kind implements engine.Generator.
 func (g *Generator) Kind() string { return GeneratorKind }

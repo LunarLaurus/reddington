@@ -197,12 +197,7 @@ a function the trusted verifier confirmed answers 404) it runs `reddington-worke
 gate command and submits the signed rows. This mode needs `REDDINGTON_PROJECT_ID` (the id the coordinator registered the project
 under, which can differ from the id in the config), the target staged as `/data/target`, and the compiler as `/data/compiler`.
 Extra settings: `REDDINGTON_GENERATOR` (`flags` by default, or `seeds`, which writes the readers' source for an open function's code and needs no agent; `permute` and the solve kinds are refused for an x86 project, and the `author` generator needs an agent) and
-`REDDINGTON_FUNCTION_BATCH` (most functions per cycle, default 20) and `REDDINGTON_OPEN_ORDER` (`largest` walks the open list as it is
-written, largest gap first; `smallest` walks it smallest gap first, equal gaps by name; the default is `smallest` when
-`REDDINGTON_GENERATOR` is `seeds`, because the readers take small functions and the largest are where they never match, and
-`largest` otherwise; each order keeps its own cursor file in the volume). A function the generator has no candidate for claims no
-lease and submits nothing: the worker generates first and its line says why, for example `no candidates for this function, no
-lease claimed (no reader takes it: a second call)`. `reddington-x86gate` is on the image's `PATH`
+`REDDINGTON_FUNCTION_BATCH` (most functions per cycle, default 20). `reddington-x86gate` is on the image's `PATH`
 (`/usr/local/bin`, built by the Dockerfile from `cmd/reddington-x86gate`). The loop has a stub-based test:
 `sh docker/worker-x86/test-open-loop.sh`. The entrypoint's own loop (`loop.sh`) stops on a cycle that ends with status 64, a wrong setting or a pinned file that is missing or changed, instead of sleeping and repeating it; `sh docker/worker-x86/test-loop.sh`.
 

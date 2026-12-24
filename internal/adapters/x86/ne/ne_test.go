@@ -101,21 +101,3 @@ func TestAChainThatLoopsIsRefused(t *testing.T) {
 		t.Error("a looping chain must fail")
 	}
 }
-
-func TestReadAtTakesALinearSegmentOffsetAddress(t *testing.T) {
-	img, err := Parse(program())
-	if err != nil {
-		t.Fatal(err)
-	}
-	// 2:0002 is segment 2, offset 2: xor ax,ax; retf.
-	got, err := img.ReadAt(2<<16|2, 3)
-	if err != nil || len(got) != 3 || got[0] != 0x33 || got[2] != 0xcb {
-		t.Fatalf("ReadAt(2:0002, 3) = % x, %v", got, err)
-	}
-	if !img.Contains(2<<16|4) || img.Contains(2<<16|5) || img.Contains(9<<16) || img.Contains(0) {
-		t.Error("Contains is wrong at the end of segment 2, past the last segment or at segment 0")
-	}
-	if _, err := img.ReadAt(2<<16|4, 2); err == nil {
-		t.Error("a read across the end of the segment was accepted")
-	}
-}

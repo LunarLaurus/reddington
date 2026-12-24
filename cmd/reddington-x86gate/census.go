@@ -10,6 +10,7 @@ import (
 
 	"reddington/internal/adapters/x86/census"
 	"reddington/internal/adapters/x86/gate"
+	"reddington/internal/adapters/x86/pe"
 	"reddington/internal/settings"
 )
 
@@ -34,7 +35,7 @@ func runCensus(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return usageError(stderr, "census: "+err.Error())
 	}
-	read, err := readerOf(data)
+	img, err := pe.Parse(data)
 	if err != nil {
 		return usageError(stderr, "census: "+err.Error())
 	}
@@ -56,7 +57,7 @@ func runCensus(args []string, stdout, stderr io.Writer) int {
 			matched[f.Address] = true
 		}
 	}
-	res, err := census.Count(rows, matched, read)
+	res, err := census.Count(rows, matched, img.ReadAt)
 	if err != nil {
 		return usageError(stderr, "census: "+err.Error())
 	}

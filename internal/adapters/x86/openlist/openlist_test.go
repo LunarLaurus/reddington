@@ -111,7 +111,7 @@ func TestGenerateIsDeterministicWhateverTheInputOrder(t *testing.T) {
 
 func TestGenerateBreaksTiesByAddress(t *testing.T) {
 	o := Options{Prefix: "ab", End: 0x401070, Header: "# h\n", Starts: []Start{
-		{Address: 0x401060, Program: true}, {Address: 0x401040, Program: true}, {Address: 0x401000, Program: true}, {Address: 0x401050, Program: true}}}
+		{0x401060, true}, {0x401040, true}, {0x401000, true}, {0x401050, true}}}
 	text, _, err := Generate(o)
 	if err != nil {
 		t.Fatal(err)
@@ -145,7 +145,7 @@ func TestGenerateWithAPlainStartListTakesEveryStartBelowTheEnd(t *testing.T) {
 }
 
 func TestGenerateDefaultHeaderNamesTheCommand(t *testing.T) {
-	text, _, err := Generate(Options{Prefix: "ab", End: 0x401100, Starts: []Start{{Address: 0x401000, Program: true}}})
+	text, _, err := Generate(Options{Prefix: "ab", End: 0x401100, Starts: []Start{{0x401000, true}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,10 +156,10 @@ func TestGenerateDefaultHeaderNamesTheCommand(t *testing.T) {
 
 func TestGenerateRefusesWhatItCannotWriteAsAValidList(t *testing.T) {
 	cases := map[string]Options{
-		"no prefix":      {End: 0x401100, Starts: []Start{{Address: 0x401000, Program: true}}},
-		"a bad prefix":   {Prefix: "../x", End: 0x401100, Starts: []Start{{Address: 0x401000, Program: true}}},
-		"no code end":    {Prefix: "ab", Starts: []Start{{Address: 0x401000, Program: true}}},
-		"a gap too wide": {Prefix: "ab", End: 0x600000, Starts: []Start{{Address: 0x401000, Program: true}}},
+		"no prefix":      {End: 0x401100, Starts: []Start{{0x401000, true}}},
+		"a bad prefix":   {Prefix: "../x", End: 0x401100, Starts: []Start{{0x401000, true}}},
+		"no code end":    {Prefix: "ab", Starts: []Start{{0x401000, true}}},
+		"a gap too wide": {Prefix: "ab", End: 0x600000, Starts: []Start{{0x401000, true}}},
 	}
 	for name, o := range cases {
 		if _, _, err := Generate(o); err == nil {
@@ -173,7 +173,7 @@ func TestReadTableKeepsEveryKindAndRefusesABadAddress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []Start{{Address: 0x401000, Program: true}, {Address: 0x401010, Program: false}, {Address: 0x401020, Program: false}}
+	want := []Start{{0x401000, true}, {0x401010, false}, {0x401020, false}}
 	if len(starts) != 3 || starts[0] != want[0] || starts[1] != want[1] || starts[2] != want[2] {
 		t.Errorf("starts = %v", starts)
 	}

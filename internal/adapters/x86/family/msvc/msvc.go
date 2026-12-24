@@ -42,34 +42,8 @@ func (Family) CheckSwitches(flags []string) error { return family.CheckSwitches(
 // Parse reads an i386 COFF object.
 func (Family) Parse(raw []byte) (*object.Object, error) { return coff.Parse(raw) }
 
-// AddressFromName reads the address a name spells, by the shared rule after Microsoft's special-member prefix is
-// reduced to the single ? an ordinary name starts with: a constructor, destructor, operator new or delete of a class named
-// after an address is ??0, ??1, ??2 or ??3 (and ??_G, ??_E and the like) followed by the class name.
-func (Family) AddressFromName(name string) (uint32, bool) {
-	return family.AddressFromName(withoutSpecialPrefix(name))
-}
-
-// withoutSpecialPrefix turns "??0Name@@..." into "?Name@@...": the two question marks and the one-character code (a digit or
-// a capital letter, or an underscore and one such character) become one question mark. Any other name is returned as it is.
-func withoutSpecialPrefix(name string) string {
-	rest, ok := strings.CutPrefix(name, "??")
-	if !ok || rest == "" {
-		return name
-	}
-	code := 1
-	if rest[0] == '_' {
-		code = 2
-	}
-	if len(rest) <= code {
-		return name
-	}
-	for _, c := range []byte(rest[:code]) {
-		if c != '_' && (c < '0' || c > '9') && (c < 'A' || c > 'Z') {
-			return name
-		}
-	}
-	return "?" + rest[code:]
-}
+// AddressFromName reads the address a name spells. MSVC's own decoration is not learnt yet, so this is the shared rule.
+func (Family) AddressFromName(name string) (uint32, bool) { return family.AddressFromName(name) }
 
 // AbsoluteSymbol returns the value of a symbol the run-time library defines as an absolute number, the same in every
 // program: __except_list, the offset 0 of the exception list in the thread information block (fs:[__except_list]).

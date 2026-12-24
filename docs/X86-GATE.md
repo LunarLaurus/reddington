@@ -185,8 +185,7 @@ With `--symbols-from-names`, a fixup target whose name contains `fn_` or `g_` fo
 resolved to that address, as if the symbol map listed it. A project can name every extern after the address it
 claims (`fn_0043f799`, `g_00494af4`), so the gate checks that claim against the original bytes. Borland decorates the
 names, and the compiler's own spellings are matched: `@fn_0043f799$qv` for a function, `_g_00494af4` for a global,
-`@S@fn_00433706$qv` for a member. Visual C++ decorates the special members of a class named after an address as `??0fn_00444f55@@QAE@XZ` (constructor, `??1` destructor,
-`??2` operator new, `??3` operator delete, `??_G` and the like), and the gate reads the address from those too. A name part counts only when it stands alone: `xfn_0043f799`, `fn_0043f79` (seven
+`@S@fn_00433706$qv` for a member. A name part counts only when it stands alone: `xfn_0043f799`, `fn_0043f79` (seven
 digits), `fn_0043f7999` (nine) and a name that spells two different addresses stay unresolved and are masked like any
 other unmapped symbol. An entry in `--symbols` wins over a name. The option is off by default, and the `SAME` line format
 does not change (`SAME 6 bytes at 0x0044081d (resolved 1, masked 0)`).
@@ -206,16 +205,8 @@ checks two kinds against the target and counts them in the `SAME` line, for exam
   must hold the same bytes at the address the function uses. A string that differs, or an address outside the image, is a
   difference. The line never prints the target's bytes.
 
-- **Exception code (Visual C++).** A function with an exception frame pushes the address of its handler, which the object keeps
-  in `.text$x` after the function's unwind funclets. The gate compares the rest of that segment with the target at the address
-  the function uses: the bytes, a call or jump to a symbol the map places (it must land on it), the table the handler loads
-  (by content, as a data table is), and the unwind funclets that table names, which must sit where the handler's own base puts
-  them. A byte that differs, a base the references do not agree on, or a handler that is not there is a difference and the
-  line says where. A call to a symbol the map does not place (the run-time library's frame handler, `operator delete`) stays
-  masked, so `--max-masked 0` fails until the project's symbol map holds it. The bytes it checks count as data-table bytes.
-
 Everything else stays masked and counts against `--max-masked`: a reference to the BSS or to initialised data that is not a
-string, to other code of the module (but see exception code above), past the end of the function, to an empty string or one that is not text, any relative
+string, to other code of the module, past the end of the function, to an empty string or one that is not text, any relative
 reference, and any that is not 4 bytes wide. So a function that uses a static variable or an initialised table must name it as
 an address-named extern (`g_XXXXXXXX`), as the packet rules say.
 

@@ -17,7 +17,6 @@
 #   REDDINGTON_LOOP_SLEEP      seconds to wait between worker runs; 0 runs once and exits (default 60)
 #   REDDINGTON_GENERATOR       generator for open functions: flags (the default) or seeds (permute and solve kinds are not allowed for a func-bytes project)
 #   REDDINGTON_FUNCTION_BATCH  most open functions to work on per cycle (default 20)
-#   REDDINGTON_OPEN_ORDER      largest or smallest gap first (default: smallest for seeds, largest otherwise; see open-loop.sh)
 #   REDDINGTON_CONTRIBUTOR_KEY_FILE  where the contributor key and id live (default /data/contributor.key); needed only when the
 #                              project requires contributor keys (see contributor.sh). Exit 64 if it is required and missing
 #   REDDINGTON_NICE            niceness the whole loop runs at (default 19, the lowest priority; 0 turns it off)

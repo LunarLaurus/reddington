@@ -422,19 +422,9 @@ func keysToProcess(res worker.Result) []string {
 // says MATCH.
 func describeRun(res worker.Result, function string) string {
 	head := fmt.Sprintf("project %s config %s lease %s job %s: ", res.ProjectID, res.ConfigHash, res.Lease.ID, res.Lease.JobKey)
-	if res.Lease.ID == "" {
-		head = fmt.Sprintf("project %s config %s: ", res.ProjectID, res.ConfigHash)
-	}
 	if !res.Submitted && len(res.Candidates) == 0 {
 		if function != "" {
-			line := head + "no candidates for this function"
-			if res.Lease.ID == "" {
-				line += ", no lease claimed"
-			}
-			if res.Why != "" {
-				line += " (" + res.Why + ")"
-			}
-			return line
+			return head + "no candidates for this function"
 		}
 		return head + "no candidates in this shard"
 	}

@@ -1,5 +1,4 @@
-// Package census sorts the unmatched functions of an x86 program by shape (32-bit, or 16-bit when the table writes
-// segment:offset addresses), so a project can see where small,
+// Package census sorts the unmatched functions of a 32-bit x86 program by shape, so a project can see where small,
 // regular functions wait to be matched and which rows are not functions a person would write at all. It reads the
 // target's bytes and decodes them; it never compiles and never judges a match.
 //
@@ -45,45 +44,29 @@ const (
 var Order = []Shape{ShapeLeaf, ShapeOneCall, ShapeCalls, ShapeThunk, ShapeFragment, ShapeNoReturn, ShapeUndecoded}
 
 // Classify decodes code, the whole declared extent of one function, and returns its shape.
-func Classify(code []byte) Shape { return classify(code, 32) }
-
-// Classify16 is Classify for the code of a 16-bit program: operands are read as 16 bits, and a far call counts as a call
-// and a far jmp as a jmp.
-func Classify16(code []byte) Shape { return classify(code, 16) }
-
-func classify(code []byte, bits int) Shape {
+func Classify(code []byte) Shape {
 	if len(code) == 0 {
 		return ShapeUndecoded
 	}
 	calls, rets := 0, 0
 	var last x86asm.Op
 	for at := 0; at < len(code); {
-		inst, err := x86asm.Decode(code[at:], bits)
+		inst, err := x86asm.Decode(code[at:], 32)
 		// x86asm answers some bytes it cannot decode (a lone 0x0f, an instruction cut off by the end) with no error and
 		// op 0, so that is undecoded too.
 		if err != nil || inst.Len == 0 || inst.Op == 0 {
 			return ShapeUndecoded
 		}
-		op := inst.Op
-		if bits == 16 {
-			// A 16-bit program's far call and far jmp are the same shapes as the near ones.
-			switch op {
-			case x86asm.LCALL:
-				op = x86asm.CALL
-			case x86asm.LJMP:
-				op = x86asm.JMP
-			}
-		}
-		if at == 0 && op == x86asm.JMP {
+		if at == 0 && inst.Op == x86asm.JMP {
 			return ShapeThunk
 		}
-		switch op {
+		switch inst.Op {
 		case x86asm.CALL:
 			calls++
 		case x86asm.RET, x86asm.LRET:
 			rets++
 		}
-		last = op
+		last = inst.Op
 		at += inst.Len
 	}
 	switch {
@@ -102,34 +85,8 @@ func classify(code []byte, bits int) Shape {
 
 // Row is one program function of a project's function table.
 type Row struct {
-	// Address is the virtual address of a 32-bit program, or segment<<16 | offset when Segmented.
 	Address uint32
 	Size    int
-	// Segmented marks a row of a 16-bit program, whose address the table wrote as segment:offset ("1:552a").
-	Segmented bool
-}
-
-// parseAddress reads a table address: hexadecimal with an optional 0x, or segment:offset of a 16-bit program with the
-// segment numbered from 1.
-func parseAddress(text string) (addr uint32, segmented bool, err error) {
-	if seg, off, ok := strings.Cut(text, ":"); ok {
-		s, serr := strconv.ParseUint(strings.TrimPrefix(strings.ToLower(seg), "0x"), 16, 16)
-		o, oerr := strconv.ParseUint(strings.TrimPrefix(strings.ToLower(off), "0x"), 16, 16)
-		if serr != nil || oerr != nil || s == 0 {
-			return 0, false, fmt.Errorf("%q is not a segment:offset with a segment from 1", text)
-		}
-		return uint32(s)<<16 | uint32(o), true, nil
-	}
-	v, err := strconv.ParseUint(strings.TrimPrefix(text, "0x"), 16, 32)
-	return uint32(v), false, err
-}
-
-// formatAddress writes an address as parseAddress reads it.
-func formatAddress(addr uint32, segmented bool) string {
-	if segmented {
-		return fmt.Sprintf("%x:%04x", addr>>16, addr&0xffff)
-	}
-	return fmt.Sprintf("0x%08x", addr)
 }
 
 // ReadTable reads a function table as `reddington-x86gate map` writes it (tables/functions.csv) and keeps the rows of
@@ -164,7 +121,7 @@ func ReadTable(r io.Reader) ([]Row, error) {
 		if k := rec[col["kind"]]; k != "program" && k != "game" {
 			continue
 		}
-		addr, segmented, err := parseAddress(rec[col["address"]])
+		addr, err := strconv.ParseUint(strings.TrimPrefix(rec[col["address"]], "0x"), 16, 32)
 		if err != nil {
 			return nil, fmt.Errorf("address %q: %w", rec[col["address"]], err)
 		}
@@ -172,17 +129,16 @@ func ReadTable(r io.Reader) ([]Row, error) {
 		if err != nil || size < 0 {
 			return nil, fmt.Errorf("size %q of %s: not a size", rec[col["size"]], rec[col["address"]])
 		}
-		rows = append(rows, Row{Address: addr, Size: size, Segmented: segmented})
+		rows = append(rows, Row{Address: uint32(addr), Size: size})
 	}
 	return rows, nil
 }
 
 // Entry is one unmatched function and its shape.
 type Entry struct {
-	Address   uint32
-	Size      int
-	Shape     Shape
-	Segmented bool
+	Address uint32
+	Size    int
+	Shape   Shape
 }
 
 // Total is how many functions, and bytes, a shape holds.
@@ -212,13 +168,10 @@ func Count(rows []Row, matched map[uint32]bool, read Reader) (Result, error) {
 		}
 		code, err := read(r.Address, r.Size)
 		if err != nil {
-			return Result{}, fmt.Errorf("read %s: %w", formatAddress(r.Address, r.Segmented), err)
+			return Result{}, fmt.Errorf("read 0x%08x: %w", r.Address, err)
 		}
 		s := Classify(code)
-		if r.Segmented {
-			s = Classify16(code)
-		}
-		res.Entries = append(res.Entries, Entry{Address: r.Address, Size: r.Size, Shape: s, Segmented: r.Segmented})
+		res.Entries = append(res.Entries, Entry{Address: r.Address, Size: r.Size, Shape: s})
 		t := res.Totals[s]
 		t.Functions++
 		t.Bytes += r.Size
@@ -248,7 +201,7 @@ func (r Result) WriteCSV(w io.Writer) error {
 		return err
 	}
 	for _, e := range r.Entries {
-		if _, err := fmt.Fprintf(w, "%s,%d,%s\n", formatAddress(e.Address, e.Segmented), e.Size, e.Shape); err != nil {
+		if _, err := fmt.Fprintf(w, "0x%08x,%d,%s\n", e.Address, e.Size, e.Shape); err != nil {
 			return err
 		}
 	}
