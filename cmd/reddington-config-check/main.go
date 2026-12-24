@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"reddington/internal/config"
 	"reddington/internal/settings"
@@ -41,5 +42,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	_, _ = fmt.Fprintf(stdout, "project_id: %s\nconfig_hash: %s\n", id, hash)
+	if c.Landing != nil {
+		_, _ = fmt.Fprintf(stdout, "pr_labels: %s\n", strings.Join(c.Landing.PRLabels, ", "))
+	}
 	return 0
 }

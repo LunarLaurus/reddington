@@ -93,6 +93,9 @@ func validateConfig(c *Config) error {
 	if err := validateAgent(c.Agent); err != nil {
 		return err
 	}
+	if err := validateLanding(c.Landing); err != nil {
+		return err
+	}
 	return validateGateConsistency(c)
 }
 
@@ -140,6 +143,43 @@ func validateAgent(a *Agent) error {
 	}
 	if !containsString(AllowedAgentMCP, a.MCP) {
 		return fmt.Errorf("agent.mcp: %q must be one of %v", a.MCP, AllowedAgentMCP)
+	}
+	return nil
+}
+
+// maxPRLabels and maxPRLabelLength bound landing.pr_labels.
+const (
+	maxPRLabels      = 16
+	maxPRLabelLength = 100
+)
+
+// validateLanding checks the label names: each is a plain name without surrounding white space or control characters, and
+// no two differ only in case (GitHub does not tell them apart).
+func validateLanding(l *Landing) error {
+	if l == nil {
+		return nil
+	}
+	if len(l.PRLabels) == 0 {
+		return fmt.Errorf("landing.pr_labels: at least one label is required when [landing] is declared")
+	}
+	if len(l.PRLabels) > maxPRLabels {
+		return fmt.Errorf("landing.pr_labels: at most %d labels", maxPRLabels)
+	}
+	seen := make(map[string]bool, len(l.PRLabels))
+	for _, name := range l.PRLabels {
+		if name == "" || strings.TrimSpace(name) != name || len(name) > maxPRLabelLength {
+			return fmt.Errorf("landing.pr_labels: %q must be 1 to %d characters with no surrounding white space", name, maxPRLabelLength)
+		}
+		for _, r := range name {
+			if r < 0x20 || r == 0x7f {
+				return fmt.Errorf("landing.pr_labels: a label holds a control character")
+			}
+		}
+		key := strings.ToLower(name)
+		if seen[key] {
+			return fmt.Errorf("landing.pr_labels: duplicate label %q", name)
+		}
+		seen[key] = true
 	}
 	return nil
 }

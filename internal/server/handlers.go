@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"sort"
 
 	"reddington/internal/protocol"
@@ -124,6 +125,7 @@ func (s *Server) handleManifest(w http.ResponseWriter, r *http.Request) {
 		ShardCount:        reg.ShardCount,
 		AssetManifestURL:  reg.AssetManifestURL,
 		ServerPublicKey:   base64.StdEncoding.EncodeToString(pub),
+		PRLabels:          slices.Clone(reg.PRLabels),
 	}
 	payload, err := canonicalJSON(manifest)
 	if err != nil {

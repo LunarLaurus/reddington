@@ -112,6 +112,19 @@ Every listed kind is implemented and end-to-end tested; see
 redundant with `permute`), as are `mine-diffs`, `nm-sweep` and any unknown
 generator.
 
+### `[landing]`
+
+*Optional.* Without it the project declares no pull request labels. When the table is present it must name at least one.
+`reddington-config-check` prints the labels as `pr_labels:` after the hash.
+
+| Field | Type | Rule |
+|---|---|---|
+| `pr_labels` | array of string | *Optional.* At most 16 labels, each 1 to 100 characters with no surrounding white space or control character, and no two that differ only in case. These are put on every pull request `reddington-landing` opens, for example a version label (`patch`, `minor` or `major`) and a `type/*` label. Each must be defined in the project's repository on the forge (on Gitea, the organization's labels count). A real landing refuses to run when the list is empty. |
+
+The labels are part of the canonical bytes, so changing them changes the config hash. The coordinator reads them from the
+project's config file (`config_path`, which must hash to `config_hash`) and serves them in the signed manifest as
+`pr_labels`; `reddington-landing` reads them there for its `--project` and `--config-hash`.
+
 ## Canonical bytes, config hash and project id
 
 - `Canonical(c)` re-serialises the parsed struct with `toml.Marshal`. Field and

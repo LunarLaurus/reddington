@@ -44,8 +44,11 @@ The folder is read as data, not trusted:
    `STATUS.md` (below), commits as the bot, then runs the check commands. A unit that turns the check red is found by
    bisecting the plan in address order and left out; every function in it is recorded as refused.
 5. Without `--real` it stops here. The report says what would land. Nothing outside the working directory changed.
-6. With `--real`: pushes one branch (never forced, and a branch that exists already stops the run), opens the pull request
-   through prbot's creator, and waits for the forge's required check on the head commit.
+6. With `--real`: first reads the project's pull request labels from the coordinator's manifest (none is a refusal) and asks
+   the forge whether the repository defines each (see Labels, below); a missing one stops the run, named, before anything is
+   pushed. Then pushes one branch (never forced, and a branch that exists already stops the
+   run), opens the pull request through prbot's creator, puts the labels on it, and waits for the forge's required check on
+   the head commit. A forge that refuses the labels stops the run before the merge; the pull request stays open.
 7. When the check is green it merges with a merge commit, tied to the checked head commit.
 8. When the check is red it bisects on the forge: each trial is a new commit on the same branch with the tree set to the base
    plus the trial's units, pushed, and waited for. The history only grows. The units that fail alone are left out and recorded
@@ -105,6 +108,27 @@ The project's tools are settings too, because projects differ. The defaults are 
 
 Repeat `--write-command` and `--check-command` for a project that has more steps, in the order its check workflow runs them (the
 open list is one). Commands are split on white space and run without a shell.
+
+## Labels
+
+A fleet pull request carries a version label (`patch`, `minor` or `major`) and a `type/*` label. Landing has no flag, variable
+or default for them: they are the project's own, declared in its config as `[landing] pr_labels = ["minor", "type/feature"]`
+(see [config schema](config-schema.md#landing)), and so part of the config hash. The coordinator reads them from the project's
+`config_path` and serves them in the signed manifest; a real run fetches the manifest for its `--project` and `--config-hash`
+and takes the labels from it. A project that declares none is refused before anything is pushed. The labels are applied right
+after the pull request is opened, so none is ever merged without them.
+
+- GitHub: `GET /repos/{owner}/{repo}/labels` to check, then `POST /repos/{owner}/{repo}/issues/{number}/labels` with the names.
+  The check comes first so that a name the repository does not define is never sent; names are matched without regard to case
+  and sent as the repository spells them.
+- Gitea: labels are applied by id. The names are looked up in the repository's labels and then, when the owner is an
+  organization, in `GET /orgs/{org}/labels`; a repository label hides an organization label of the same name. The ids go to
+  `POST /repos/{owner}/{repo}/issues/{index}/labels`.
+
+The bot's token therefore needs to read the repository's labels and, on Gitea, the organization's, and to label pull requests.
+A label that neither the repository nor its organization defines stops a real run before the push, with the name in the error.
+A dry run needs no labels and asks the coordinator and the forge nothing. The manifest is signed with the key it carries, as for
+the worker, so the labels are as trustworthy as the coordinator's address.
 
 ## Credentials
 

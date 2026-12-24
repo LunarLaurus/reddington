@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -37,6 +38,8 @@ type Registration struct {
 	ShardCount             int
 	GeneratorVersions      map[string]string
 	AssetManifestURL       string
+	// PRLabels are the labels the project's config declares for the pull requests of its landings, served in the manifest.
+	PRLabels []string
 }
 
 func (r Registration) key() registrationKey {
@@ -107,6 +110,7 @@ func sameRegistration(a, b Registration) bool {
 		a.ShardCount == b.ShardCount &&
 		a.AssetManifestURL == b.AssetManifestURL &&
 		a.RequireContributorKeys == b.RequireContributorKeys &&
+		slices.Equal(a.PRLabels, b.PRLabels) &&
 		equalStringMap(a.GeneratorVersions, b.GeneratorVersions)
 }
 

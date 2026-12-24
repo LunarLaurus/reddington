@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -94,6 +95,41 @@ type fakeForge struct {
 	comments []string
 	stuck    bool
 	mergeErr error
+	// defined are the labels the repository holds; nil means every label exists.
+	defined []string
+	checked [][]string
+	// added holds what AddLabels was given, with the pull request number first.
+	added    [][]string
+	addedErr error
+}
+
+func (f *fakeForge) CheckLabels(_ context.Context, _ string, names []string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.checked = append(f.checked, names)
+	if f.defined == nil {
+		return nil
+	}
+	var missing []string
+	for _, n := range names {
+		if !slices.Contains(f.defined, n) {
+			missing = append(missing, n)
+		}
+	}
+	if len(missing) > 0 {
+		return &prbot.MissingLabelsError{Names: missing}
+	}
+	return nil
+}
+
+func (f *fakeForge) AddLabels(_ context.Context, _ string, number int, names []string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.addedErr != nil {
+		return f.addedErr
+	}
+	f.added = append(f.added, append([]string{fmt.Sprint(number)}, names...))
+	return nil
 }
 
 func (f *fakeForge) CheckState(_ context.Context, _, sha, _ string) (prbot.CheckState, error) {
@@ -209,6 +245,7 @@ func newLandFixture(t *testing.T) *landFixture {
 		BranchPrefix: "reddington/landing",
 		Limit:        DefaultLimit,
 		Real:         true,
+		Labels:       []string{"minor", "type/feature"},
 		Poll:         time.Second,
 		Timeout:      time.Minute,
 	}
@@ -539,6 +576,77 @@ func TestAMergeThatTheForgeRefusesIsAnErrorAndNotMerged(t *testing.T) {
 	var status *prbot.StatusError
 	if !errors.As(err, &status) || rep.Merged {
 		t.Fatalf("error = %v, merged %v", err, rep.Merged)
+	}
+}
+
+func TestThePullRequestIsOpenedWithTheConfiguredLabelsBeforeAnyMerge(t *testing.T) {
+	f := newLandFixture(t)
+	f.opts.Labels = []string{"minor", "type/feature"}
+	f.forge.defined = []string{"minor", "type/feature", "patch"}
+	rep, err := Land(context.Background(), f.opts, f.deps, f.batch(2, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !rep.Merged || len(f.forge.added) != 1 || strings.Join(f.forge.added[0], " ") != "9 minor type/feature" {
+		t.Fatalf("merged %v, labels added = %v", rep.Merged, f.forge.added)
+	}
+	if len(f.forge.checked) != 1 {
+		t.Fatalf("labels checked = %v", f.forge.checked)
+	}
+}
+
+func TestARealRunStopsBeforeThePushWhenALabelIsNotDefined(t *testing.T) {
+	f := newLandFixture(t)
+	f.opts.Labels = []string{"minor", "type/feature"}
+	f.forge.defined = []string{"minor"}
+	rep, err := Land(context.Background(), f.opts, f.deps, f.batch(2, nil))
+	var missing *prbot.MissingLabelsError
+	if !errors.As(err, &missing) || strings.Join(missing.Names, ",") != "type/feature" {
+		t.Fatalf("error = %v", err)
+	}
+	if rep.PRNumber != 0 || len(f.creator.opts) != 0 || len(f.forge.added) != 0 || len(f.forge.merges) != 0 {
+		t.Fatalf("something was done: report %+v, creator %v, labels %v", rep, f.creator.opts, f.forge.added)
+	}
+	if branches := git(t, f.remote, "branch", "--list", "reddington/*"); strings.TrimSpace(branches) != "" {
+		t.Fatalf("the remote holds %q", branches)
+	}
+}
+
+func TestARealRunWithoutLabelsStopsBeforeAnyEffect(t *testing.T) {
+	f := newLandFixture(t)
+	f.opts.Labels = nil
+	rep, err := Land(context.Background(), f.opts, f.deps, f.batch(1, nil))
+	if err == nil || rep.Branch != "" || len(f.creator.opts) != 0 {
+		t.Fatalf("error = %v, report %+v", err, rep)
+	}
+}
+
+func TestADryRunNeedsNoLabelsAndNeverAsksTheForge(t *testing.T) {
+	f := newLandFixture(t)
+	f.opts.Labels = nil
+	f.opts.Real = false
+	f.deps.Creator, f.deps.Forge, f.deps.Ledger = nil, nil, nil
+	if _, err := Land(context.Background(), f.opts, f.deps, f.batch(1, nil)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestALabelFailureAfterTheOpeningStopsTheRunBeforeTheMerge(t *testing.T) {
+	f := newLandFixture(t)
+	f.opts.Labels = []string{"minor"}
+	f.forge.addedErr = &prbot.StatusError{Op: "add labels to pull request", Status: 403}
+	rep, err := Land(context.Background(), f.opts, f.deps, f.batch(1, nil))
+	var status *prbot.StatusError
+	if !errors.As(err, &status) || rep.Merged || len(f.forge.merges) != 0 || rep.PRNumber != 9 {
+		t.Fatalf("error = %v, report %+v", err, rep)
+	}
+}
+
+func TestABlankLabelIsRefused(t *testing.T) {
+	f := newLandFixture(t)
+	f.opts.Labels = []string{"minor", " "}
+	if _, err := Land(context.Background(), f.opts, f.deps, f.batch(1, nil)); err == nil {
+		t.Fatal("a blank label was accepted")
 	}
 }
 

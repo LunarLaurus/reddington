@@ -5,12 +5,16 @@ import (
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
+	"reddington/internal/config"
 	"reddington/internal/platform"
 	"reddington/internal/protocol"
 )
@@ -134,7 +138,12 @@ func New(cfg Config, opts ...Option) (*Server, error) {
 			}
 			verifierKey = ed25519.PublicKey(vk)
 		}
+		labels, err := prLabelsOf(pc, cfg.AllowHTTP)
+		if err != nil {
+			return nil, fmt.Errorf("project %q: %w", pc.ProjectID, err)
+		}
 		if err := srv.RegisterFull(Registration{
+			PRLabels:               labels,
 			ProjectID:              pc.ProjectID,
 			ConfigHash:             pc.ConfigHash,
 			Repo:                   pc.Repo,
@@ -150,6 +159,29 @@ func New(cfg Config, opts ...Option) (*Server, error) {
 		}
 	}
 	return srv, nil
+}
+
+// prLabelsOf reads the pull request labels a project's config declares. A project with no config_path declares none. The
+// file must hash to the registered config_hash, so the labels served are the ones the registration is for.
+func prLabelsOf(pc ProjectConfig, allowHTTP bool) ([]string, error) {
+	if pc.ConfigPath == "" {
+		return nil, nil
+	}
+	cfg, err := config.LoadWith(pc.ConfigPath, config.Options{AllowHTTP: allowHTTP})
+	if err != nil {
+		return nil, fmt.Errorf("config_path: %w", err)
+	}
+	hash, err := config.ConfigHash(cfg)
+	if err != nil {
+		return nil, fmt.Errorf("config_path: %w", err)
+	}
+	if !strings.EqualFold(hash, pc.ConfigHash) {
+		return nil, errors.New("config_path: the file does not hash to config_hash")
+	}
+	if cfg.Landing == nil {
+		return nil, nil
+	}
+	return slices.Clone(cfg.Landing.PRLabels), nil
 }
 
 func loadLedger(path string) ([]protocol.LedgerEvent, error) {

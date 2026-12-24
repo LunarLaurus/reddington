@@ -66,7 +66,9 @@ Rules:
   signed with it can close a function (`POST /verified`); a project without it can never show a function as confirmed.
 - `projects[].config_path` (optional) is the project's `.reddington/config.toml` on this machine. With it the command serves
   the project's agent kit. The file must hash to `config_hash`, and a function list it names is read from the same folder and
-  checked against its pin; anything else stops the start. Without it the project has no kit.
+  checked against its pin; anything else stops the start. Without it the project has no kit and declares no pull request
+  labels. The server also reads `[landing] pr_labels` from this file and serves them in the signed manifest, which is where
+  `reddington-landing` learns the labels of its pull requests (see [Landing](LANDING.md#labels)).
 - `SaveConfig` writes atomically with owner-only permissions. Config files never
   contain private keys, contributor PATs or tokens.
 

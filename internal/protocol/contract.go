@@ -15,6 +15,9 @@ type Manifest struct {
 	ShardCount        int               `json:"shard_count"`
 	AssetManifestURL  string            `json:"asset_manifest_url"`
 	ServerPublicKey   string            `json:"server_public_key"`
+	// PRLabels are the labels the project's config declares for the pull requests of its landings. It is omitted when
+	// empty, so the manifest of a project that declares none keeps its bytes.
+	PRLabels []string `json:"pr_labels,omitempty"`
 }
 
 // Lease is a time-limited claim on one shard.

@@ -179,6 +179,16 @@ func (a *app) landing(ctx context.Context, v values, note func(string)) (landing
 		if client == nil {
 			client = &http.Client{Timeout: v.toolTimeout}
 		}
+		// The labels are the project's own, read from the coordinator's signed manifest for this registration; no flag
+		// or variable can name them. A project that declares none is refused here, before anything is pushed.
+		manifest, err := worker.FetchManifest(ctx, client, strings.TrimRight(v.serverURL, "/"), v.project, v.configHash)
+		if err != nil {
+			return landing.Report{}, err
+		}
+		if len(manifest.PRLabels) == 0 {
+			return landing.Report{}, errors.New("the project's config declares no [landing] pr_labels, so a real landing has no labels to put on the pull request")
+		}
+		opts.Labels = manifest.PRLabels
 		creator, err := prbot.NewHTTPCreator(v.apiURL, token)
 		if err != nil {
 			return landing.Report{}, err

@@ -76,6 +76,21 @@ func TestRunPrintsProjectIDAndHash(t *testing.T) {
 	}
 }
 
+func TestRunShowsThePRLabelsOfTheConfig(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	text := validConfigTOML + "\n[landing]\npr_labels = [\"minor\", \"type/feature\"]\n"
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out, errOut bytes.Buffer
+	if code := run([]string{path}, &out, &errOut); code != 0 {
+		t.Fatalf("run exit = %d, stderr = %q", code, errOut.String())
+	}
+	if !strings.HasSuffix(out.String(), "\npr_labels: minor, type/feature\n") {
+		t.Fatalf("output = %q", out.String())
+	}
+}
+
 func TestRunNeedsExactlyOnePath(t *testing.T) {
 	for _, args := range [][]string{{}, {"a", "b"}} {
 		var out, errOut bytes.Buffer

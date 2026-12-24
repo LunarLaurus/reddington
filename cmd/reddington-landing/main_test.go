@@ -3,7 +3,13 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,6 +17,7 @@ import (
 	"testing"
 
 	"reddington/internal/landing"
+	"reddington/internal/server"
 )
 
 // quiet is a tool runner under which every project tool passes.
@@ -185,5 +192,81 @@ func TestAnUnknownForgeIsRefused(t *testing.T) {
 	args := append(baseArgs(remote, batch, filepath.Join(t.TempDir(), "w")), "--forge", "svn")
 	if code, _, _ := runApp(&app{Lookup: env(), Tools: quiet{}}, args...); code != 2 {
 		t.Fatalf("exit %d, want 2", code)
+	}
+}
+
+// coordinator serves a registration with the given labels and returns its URL, project id and config hash.
+func coordinator(t *testing.T, labels []string) (url, projectID, hash string) {
+	t.Helper()
+	signer, err := server.GenerateSigner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv, err := server.New(server.Config{ListenAddress: server.DefaultListenAddr, StateDir: t.TempDir(), LeaseTTLSeconds: 60},
+		server.WithSigner(signer))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	projectID, hash = "demo", strings.Repeat("a", 64)
+	if err := srv.RegisterFull(server.Registration{ProjectID: projectID, ConfigHash: hash, Repo: "https://example.invalid/o/r",
+		BaseCommit: strings.Repeat("b", 40), PublicKey: pub, ShardCount: 4, PRLabels: labels}); err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(srv.Handler())
+	t.Cleanup(ts.Close)
+	return ts.URL, projectID, hash
+}
+
+// realArgs are the arguments of a real run against a coordinator and a forge at the given URLs.
+func realArgs(t *testing.T, remote, batch, coordinatorURL, hash, forgeURL string) []string {
+	t.Helper()
+	_, seed, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seedFile := filepath.Join(t.TempDir(), "seed")
+	if err := os.WriteFile(seedFile, []byte(base64.StdEncoding.EncodeToString(seed.Seed())), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return append(baseArgs(remote, batch, filepath.Join(t.TempDir(), "w")), "--real", "--forge", "gitea", "--api-url", forgeURL,
+		"--server-url", coordinatorURL, "--config-hash", hash, "--verifier-seed-file", seedFile, "--token-env", "FORGE_TOKEN")
+}
+
+func TestARealRunWithNoLabelsInTheProjectsConfigStopsBeforeThePush(t *testing.T) {
+	remote, batch := project(t)
+	url, _, hash := coordinator(t, nil)
+	args := realArgs(t, remote, batch, url, hash, "http://127.0.0.1:1")
+	code, _, errText := runApp(&app{Lookup: env("FORGE_TOKEN", "tok-secret-value"), Tools: quiet{}}, args...)
+	if code != 1 || !strings.Contains(errText, "pr_labels") || strings.Contains(errText, "tok-secret-value") {
+		t.Fatalf("exit %d: %s", code, errText)
+	}
+	if got := gitIn(t, remote, "branch", "--list"); strings.Contains(got, "landing") {
+		t.Fatalf("something was pushed: %q", got)
+	}
+}
+
+func TestARealRunStopsBeforeThePushWhenTheForgeLacksALabelOfTheConfig(t *testing.T) {
+	remote, batch := project(t)
+	url, _, hash := coordinator(t, []string{"minor", "type/feature"})
+	forge := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/repos/o/r/labels":
+			_, _ = fmt.Fprint(w, `[{"id":1,"name":"minor"}]`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(forge.Close)
+	args := realArgs(t, remote, batch, url, hash, forge.URL)
+	code, _, errText := runApp(&app{Lookup: env("FORGE_TOKEN", "tok-secret-value"), Tools: quiet{}}, args...)
+	if code != 1 || !strings.Contains(errText, "type/feature") || strings.Contains(errText, "tok-secret-value") {
+		t.Fatalf("exit %d: %s", code, errText)
+	}
+	if got := gitIn(t, remote, "branch", "--list"); strings.Contains(got, "landing") {
+		t.Fatalf("something was pushed: %q", got)
 	}
 }

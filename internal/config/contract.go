@@ -67,6 +67,13 @@ type Agent struct {
 	MCP string `toml:"mcp" json:"mcp"`
 }
 
+// Landing declares how the project's landings present themselves on the forge.
+type Landing struct {
+	// PRLabels are put on every pull request a landing opens, for example a version label and a type/* label. They
+	// must be defined in the project's repository on the forge. A real landing refuses to run without at least one.
+	PRLabels []string `toml:"pr_labels,omitempty" json:"pr_labels,omitempty"`
+}
+
 // Assets points at the project's pinned asset manifest.
 type Assets struct {
 	Manifest string `toml:"manifest" json:"manifest"`
@@ -109,6 +116,7 @@ type Config struct {
 	Build     Build     `toml:"build" json:"build"`
 	Work      Work      `toml:"work" json:"work"`
 	Agent     *Agent    `toml:"agent,omitempty" json:"agent,omitempty"`
+	Landing   *Landing  `toml:"landing,omitempty" json:"landing,omitempty"`
 
 	// allowHTTP is the option the config was read with (see Options). It is not part of the document: it is never
 	// encoded, so it cannot change the hash.

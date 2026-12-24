@@ -396,6 +396,14 @@ func validateOptions(opts Options) error {
 	return nil
 }
 
+// FetchManifest reads and verifies the coordinator's signed manifest for one project and config hash. It is the read-only
+// path the worker uses before it claims work, exported for tools that need what the registration declares, such as the
+// labels of a landing's pull request.
+func FetchManifest(ctx context.Context, client *http.Client, serverURL, projectID, configHash string) (protocol.Manifest, error) {
+	manifest, _, err := fetchManifest(ctx, client, serverURL, projectID, configHash)
+	return manifest, err
+}
+
 func fetchManifest(ctx context.Context, client *http.Client, serverURL, projectID, configHash string) (protocol.Manifest, ed25519.PublicKey, error) {
 	endpoint := serverURL + "/manifest?project=" + url.QueryEscape(projectID) + "&hash=" + url.QueryEscape(configHash)
 	var env protocol.SignedEnvelope

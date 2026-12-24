@@ -53,3 +53,7 @@ open_sha256 = "<OPEN_SHA256>"
 
 [agent]
 mcp = "suggested"
+
+[landing]
+# Put on every pull request reddington-landing opens; each must be a label of the repository on the forge.
+pr_labels = ["minor", "type/feature"]
