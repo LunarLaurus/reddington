@@ -1,9 +1,13 @@
 'use strict';
 
 // Draws the progress page from progress.json. It makes no other request and builds every element with textContent,
-// so nothing in the data can become markup.
+// so nothing in the data can become markup. Every section of the page is always drawn: one without data keeps its
+// heading and shows "N/A: " and the reason, so nothing is left out.
 (function () {
   var CELL = 4096;
+  // The sections in the order of the page. Each has section#NAME-section, p#NAME-na for the N/A line and div#NAME-data
+  // for what it shows; the summary is only section#summary, which always has figures.
+  var SECTIONS = ['summary', 'programs', 'parts', 'help', 'files', 'bands', 'history', 'map', 'flags', 'documents'];
 
   function el(tag, text, className) {
     var node = document.createElement(tag);
@@ -14,6 +18,24 @@
 
   function number(n) { return Number(n).toLocaleString('en-GB'); }
   function percent(x) { return Number(x).toFixed(2) + '%'; }
+  function missing(value) { return value === undefined || value === null || value === ''; }
+  // What a figure or cell shows when its data is missing: "N/A: " and one line saying why.
+  function notAvailable(reason) { return 'N/A: ' + reason; }
+
+  // Marks a section as having no data: its line says why, and its (empty) data element is hidden.
+  function unavailable(name, reason) {
+    var note = document.getElementById(name + '-na');
+    note.textContent = notAvailable(reason);
+    note.hidden = false;
+    document.getElementById(name + '-data').hidden = true;
+  }
+
+  // Marks a section as having some data and a gap: the data stays, and its line says what is missing.
+  function partlyAvailable(name, reason) {
+    var note = document.getElementById(name + '-na');
+    note.textContent = notAvailable(reason);
+    note.hidden = false;
+  }
 
   function tile(value, label) {
     var box = el('div', null, 'tile');
@@ -44,6 +66,8 @@
     if (others.length) {
       out.push([percent(p.with_optional.matched_pct_bytes), 'with the other makers\' programs (' + others.join(', ') +
         '), which are counted apart from the game']);
+    } else {
+      out.push(['N/A', 'with the other makers\' programs: the game has none, so there is nothing to count apart from it']);
     }
     return out;
   }
@@ -51,22 +75,29 @@
   var KINDS = {'game': 'the game\'s', 'third-party': 'another maker\'s', 'launcher': 'another maker\'s launcher',
     'system': 'part of Windows', 'unknown': 'not known'};
 
-  // One table row per program, as text cells: program, kind, maker, code, matched, own code, built in.
+  // One table row per program, as text cells: program, kind, maker, code, matched, own code, built in. A cell whose
+  // data is missing says N/A and why.
   function programRows(data) {
     return data.programs.rows.map(function (r) {
-      var kind = (KINDS[r.kind] || r.kind) + (r.confirmed ? '' : ' (proposed)');
+      var kind = missing(r.kind) ? notAvailable('the module file gives no kind') :
+        (KINDS[r.kind] || r.kind) + (r.confirmed ? '' : ' (proposed)');
       var open = r.open ? ', ' + number(r.open) + ' open' : '';
       var when = r.gate ? (r.gate.run.split(', ')[1] || r.gate.run) : '';
       var gate = r.gate ? '; the gate confirms ' + number(r.gate.confirmed) + ' (' + when + ')' : '';
       var matched = !r.counted ? 'not counted' :
         plural(r.matched, 'function') + ', ' + number(r.matched_bytes) + ' bytes' + open + gate;
       var share = percent(r.own_bytes ? 100 * r.matched_bytes / r.own_bytes : 0);
-      var own = !r.counted ? '' : r.own_bytes === null ? 'not separated yet' :
+      var own = !r.counted ? notAvailable('not counted, so its own code is not measured') :
+        r.own_bytes === null || r.own_bytes === undefined ?
+          notAvailable('its libraries are not separated yet, so its own code is not known') :
         number(r.own_bytes) + ' bytes (' + share + ' matched)' +
         (r.own_from === 'library ranges' ? ', the code less the libraries a person marked' : '');
       var inside = r.library_bytes ? number(r.library_bytes) + ' bytes of libraries' : '';
       if (r.notices && r.notices.length) { inside += (inside ? '; ' : '') + 'notices of ' + r.notices.join(', '); }
-      return [r.file, kind, r.maker || 'not stated', number(r.code_bytes), matched, own, inside];
+      if (!inside) { inside = notAvailable('no library or notice is recorded for it'); }
+      return [r.file, kind, r.maker || notAvailable('the module file states no maker'),
+        missing(r.code_bytes) ? notAvailable('the module file gives no code size') : number(r.code_bytes), matched, own,
+        inside];
     });
   }
 
@@ -92,20 +123,30 @@
   }
 
   function renderPrograms(data) {
-    if (!data.programs) { return; }
+    if (!data.programs || !data.programs.rows.length) {
+      unavailable('programs', 'this project has no .reddington/modules.toml listing the game\'s programs, so they are not listed');
+      return;
+    }
     var body = document.querySelector('#programs tbody');
     var rows = data.programs.rows;
     programRows(data).forEach(function (values, i) {
       body.appendChild(cells(el('tr'), values));
       segmentRows(rows[i]).forEach(function (seg) {
-        body.appendChild(cells(el('tr', null, 'segment'), ['', seg[0], '', seg[1], seg[2], '', '']));
+        // A segment is a part of its program: its name spans the first three columns, its figure the last three.
+        var row = el('tr', null, 'segment');
+        var name = row.appendChild(el('td', seg[0]));
+        name.colSpan = 3;
+        row.appendChild(el('td', seg[1], 'num'));
+        var matched = row.appendChild(el('td', seg[2]));
+        matched.colSpan = 3;
+        body.appendChild(row);
       });
     });
     var p = data.programs;
-    document.getElementById('programs-note').textContent = 'The game is ' + p.target + ' and the programs it uses. ' +
+    document.getElementById('programs-note').textContent = 'The game is ' + (p.target || 'not named') +
+      ' and the programs it uses. ' +
       'Another maker\'s program is counted on its own and never in the game\'s total. A kind marked proposed comes ' +
       'from fixed rules over what each file says about itself; the others a person confirmed.';
-    reveal('programs-section');
   }
 
   function bar(share, className) {
@@ -118,7 +159,6 @@
 
   function hex(address) { return '0x' + ('0000000' + address.toString(16)).slice(-8); }
   function plural(n, word) { return number(n) + ' ' + word + (n === 1 ? '' : 's'); }
-  function reveal(id) { document.getElementById(id).hidden = false; }
   function repository(path) { return document.getElementById('repo').href + '/blob/main/' + path; }
 
   function link(text, path) {
@@ -127,9 +167,25 @@
     return node;
   }
 
-  // The parts below need the tables of the repository. A report without them leaves these sections hidden.
+  // The label the project records for its compiler's run-time library.
+  function runtimeLabel(data) {
+    return (data.site && data.site.runtime_label) || 'run-time library';
+  }
+
+  // The parts need the tables of the repository. A report without them says so, and says what the function starts alone
+  // tell of the run-time library and the import thunks.
   function renderParts(data) {
-    if (!data.parts) { return; }
+    if (!data.parts) {
+      var r = data.regions;
+      var apart = r.library.functions + r.thunks.functions > 0;
+      unavailable('parts', 'this project has no tables/functions.csv, so the program is not divided into its own code, ' +
+        'a framework, the run-time library and the import thunks. ' + (apart ? 'By the function starts alone, the ' +
+        runtimeLabel(data) + ' holds ' + plural(r.library.functions, 'function') + ' and the import thunks ' +
+        plural(r.thunks.functions, 'function') + ', which are left out of the totals above.' :
+        'The ' + runtimeLabel(data) + ' and the import thunks are not separated from the program\'s own code yet, so ' +
+        'every function counts as the program\'s own.'));
+      return;
+    }
     var part = {};
     data.parts.forEach(function (p) { part[p.key] = p; });
     var body = document.querySelector('#parts tbody');
@@ -161,7 +217,6 @@
       number(own.matched) + ' functions and ' + number(own.matched_bytes) + ' bytes of it are matched, ' +
       percent(own.bytes ? 100 * own.matched_bytes / own.bytes : 0) + ', the files with several functions included.' +
       passed;
-    reveal('parts-section');
   }
 
   function fileName(file) { return file.name || 'Not assigned to a file'; }
@@ -198,7 +253,14 @@
   }
 
   function renderFiles(data) {
-    if (!data.modules) { return; }
+    if (!data.modules || !data.modules.length) {
+      unavailable('files', 'this project has no tables/functions.csv, so there is no list of source files');
+      return;
+    }
+    if (!data.modules.some(function (m) { return m.name; })) {
+      partlyAvailable('files', 'this project has no source-unit table yet (tables/modules.csv), so its functions are ' +
+        'grouped by part only and no source file has a name');
+    }
     var target = document.getElementById('files');
     var blocks = [];
     var groups = [];
@@ -245,47 +307,65 @@
     document.getElementById('file-close').addEventListener('click', function () { dialog.close(); });
     dialog.addEventListener('click', function (event) { if (event.target === dialog) { dialog.close(); } });
     dialog.addEventListener('close', function () { window.history.replaceState(null, '', window.location.pathname); });
-    reveal('files-section');
 
     var asked = /^#file=(.+)$/.exec(window.location.hash);
     var name = asked && decodeURIComponent(asked[1]);
     data.modules.filter(function (m) { return name && m.name === name; }).slice(0, 1).forEach(openFile);
   }
 
+  // The source files to work on next, from the work queue or by the least code left.
   function renderHelp(data) {
-    if (data.help && data.help.order.length) {
-      document.getElementById('help-note').textContent = (data.help.from_queue ?
-        'These source files come first in the work queue.' :
-        'These source files have the least code left, so they are the quickest to finish.') +
-        ' Open one to see its functions.';
-      var list = document.getElementById('help');
-      data.help.order.slice(0, 12).forEach(function (index) {
-        var file = data.modules[index];
-        var item = el('li');
-        var button = el('button', file.name, 'link');
-        button.type = 'button';
-        button.addEventListener('click', function () { openFile(file); });
-        item.appendChild(button);
-        item.appendChild(el('span', plural(file.count - file.matched, 'function') + ' left, ' +
-          number(file.bytes - file.matched_bytes) + ' bytes', 'note'));
-        list.appendChild(item);
-      });
-      reveal('help-section');
+    if (!data.modules || !data.modules.length) {
+      unavailable('help', 'this project has no tables/functions.csv, so there is no source-unit table yet and no source ' +
+        'files to queue');
+      return;
     }
-    if (data.documents && data.documents.length) {
-      var line = document.getElementById('documents');
-      line.appendChild(document.createTextNode('More to read: '));
-      data.documents.forEach(function (d, i) {
-        if (i) { line.appendChild(document.createTextNode(', ')); }
-        line.appendChild(link(d[1], d[0]));
-      });
-      reveal('documents');
+    if (!data.modules.some(function (m) { return m.name; })) {
+      unavailable('help', 'this project has no source-unit table yet (tables/modules.csv), so there are no named source ' +
+        'files to queue');
+      return;
     }
+    if (!data.help || !data.help.order.length) {
+      unavailable('help', 'every named source file is matched, so none is left to queue');
+      return;
+    }
+    document.getElementById('help-note').textContent = (data.help.from_queue ?
+      'These source files come first in the work queue.' :
+      'These source files have the least code left, so they are the quickest to finish.') +
+      ' Open one to see its functions.';
+    var list = document.getElementById('help');
+    data.help.order.slice(0, 12).forEach(function (index) {
+      var file = data.modules[index];
+      var item = el('li');
+      var button = el('button', file.name, 'link');
+      button.type = 'button';
+      button.addEventListener('click', function () { openFile(file); });
+      item.appendChild(button);
+      item.appendChild(el('span', plural(file.count - file.matched, 'function') + ' left, ' +
+        number(file.bytes - file.matched_bytes) + ' bytes', 'note'));
+      list.appendChild(item);
+    });
+  }
+
+  function renderDocuments(data) {
+    if (!data.documents || !data.documents.length) {
+      unavailable('documents', 'this project has no .md file in docs/');
+      return;
+    }
+    var line = document.getElementById('documents');
+    line.appendChild(document.createTextNode('More to read: '));
+    data.documents.forEach(function (d, i) {
+      if (i) { line.appendChild(document.createTextNode(', ')); }
+      line.appendChild(link(d[1], d[0]));
+    });
   }
 
   function renderHistory(data) {
     var points = data.history || [];
-    if (points.length < 2) { return; }
+    if (points.length < 2) {
+      unavailable('history', 'fewer than two commits have changed src/ so far, so there is no curve yet');
+      return;
+    }
     var times = points.map(function (p) { return Date.parse(p[0]); });
     var first = times[0];
     var span = (times[times.length - 1] - first) || 1;
@@ -306,10 +386,13 @@
     ends.appendChild(el('span', when(last[0]) + ': ' + number(last[2]) + ' bytes'));
     document.getElementById('history-note').textContent = 'The count at the top, from the commits of the repository: ' +
       plural(last[1], 'function') + ', ' + number(last[2]) + ' bytes at the last one.';
-    reveal('history-section');
   }
 
   function renderBands(data) {
+    if (!data.bands.some(function (band) { return band.total > 0; })) {
+      unavailable('bands', 'the program has no function start yet, so there are no sizes to put in bands');
+      return;
+    }
     var body = document.querySelector('#bands tbody');
     data.bands.forEach(function (band) {
       var row = el('tr');
@@ -328,6 +411,10 @@
   }
 
   function renderFlags(data) {
+    if (!data.flags.length) {
+      unavailable('flags', 'no function is matched yet, so no switch set is recorded');
+      return;
+    }
     var list = document.getElementById('flags');
     data.flags.forEach(function (item) {
       var li = el('li');
@@ -337,22 +424,16 @@
     });
   }
 
-  function renderRegions(data) {
-    if (data.parts) { return; } // the table of parts says it
-    var r = data.regions;
-    var section = document.getElementById('regions');
-    section.appendChild(el('h2', 'What is not counted'));
-    section.appendChild(el('p', 'The Borland run-time library (' + number(r.library.functions) + ' functions) and ' +
-      'the import thunks (' + number(r.thunks.functions) + ' functions) are not the program\'s own code, so they ' +
-      'are left out of the ' +
-      'totals above. The program\'s own code is ' + number(r.program.functions) + ' functions.'));
-  }
-
   function renderMap(data) {
-    var canvas = document.getElementById('map');
-    var context = canvas.getContext('2d');
     var start = data.regions.program.start;
     var cells = Math.ceil((data.regions.program.end - start) / CELL);
+    if (!data.ranges.length || !(cells > 0)) {
+      unavailable('map', data.ranges.length ? 'the program has no function start, so there is no code to map' :
+        'no function is matched yet, so the map has nothing to show');
+      return;
+    }
+    var canvas = document.getElementById('map');
+    var context = canvas.getContext('2d');
     var filled = new Array(cells).fill(0);
     data.ranges.forEach(function (range) {
       var from = range[0] - start;
@@ -401,7 +482,22 @@
     node.hidden = false;
   }
 
-  var api = {headline: headline, programRows: programRows, segmentRows: segmentRows};
+  // Draws every section of the page from a report.
+  function render(data) {
+    renderSummary(data);
+    renderPrograms(data);
+    renderParts(data);
+    renderHelp(data);
+    renderFiles(data);
+    renderBands(data);
+    renderHistory(data);
+    renderMap(data);
+    renderFlags(data);
+    renderDocuments(data);
+    renderMeta(data);
+  }
+
+  var api = {headline: headline, programRows: programRows, segmentRows: segmentRows, render: render, SECTIONS: SECTIONS};
   if (typeof module !== 'undefined' && module.exports) { module.exports = api; return; } // a test, not a browser
 
   fetch('progress.json')
@@ -409,18 +505,6 @@
       if (!response.ok) { throw new Error('progress.json returned ' + response.status); }
       return response.json();
     })
-    .then(function (data) {
-      renderSummary(data);
-      renderPrograms(data);
-      renderParts(data);
-      renderHelp(data);
-      renderBands(data);
-      renderHistory(data);
-      renderFlags(data);
-      renderRegions(data);
-      renderMap(data);
-      renderMeta(data);
-      renderFiles(data);
-    })
+    .then(render)
     .catch(function (error) { show('Could not load the progress data: ' + error.message); });
 }());

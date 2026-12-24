@@ -42,6 +42,9 @@ func runScaffold(args []string, stdout, stderr io.Writer) int {
 	if *refresh != "" {
 		return runRefresh(*refresh, *check, stdout, stderr)
 	}
+	if *check {
+		return usageError(stderr, "scaffold: --check goes with --refresh DIR: it compares the project's files with the template")
+	}
 	if *out == "" || *target == "" || *compiler == "" || *ghidra == "" {
 		return usageError(stderr, "scaffold needs --out, --target, --compiler and --ghidra")
 	}

@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -59,12 +60,51 @@ type record struct {
 	// SHA256 are the hashes of the game's files, the target's first, which tools/public_check.py refuses to see
 	// committed. A project with more than one game file lists each.
 	SHA256 []string `toml:"sha256"`
+	// RuntimeLabel is how the page names the compiler's run-time library; the generic label when empty.
+	RuntimeLabel string `toml:"runtime_label,omitempty"`
+	// ExtraChecks are commands the project's own check workflow runs after the template's, one step each.
+	ExtraChecks []string `toml:"extra_checks,omitempty"`
+	// Basis says who found each figure of the page: "reproduced" when the maintainer repeated it, else
+	// "contributor-claimed". The keys are main, program, made, mfc, runtime and imports. A table, so it comes last.
+	Basis map[string]string `toml:"basis,omitempty"`
 }
+
+// basisKeys are the figures a record can say the basis of.
+var basisKeys = []string{"main", "program", "made", "mfc", "runtime", "imports"}
 
 func recordOf(o Options) record {
 	return record{ID: o.ID, Title: o.Title, Publisher: o.Publisher, Build: o.Build, Rights: o.Rights, Owner: o.Owner,
 		Prefix: o.Prefix, Flags: o.Flags, Compiler: o.Profile.ID, Exe: o.Target.Name,
-		CodeEnd: fmt.Sprintf("0x%X", o.Target.CodeEnd), SHA256: []string{o.Target.SHA256}}
+		CodeEnd: fmt.Sprintf("0x%X", o.Target.CodeEnd), SHA256: []string{o.Target.SHA256},
+		RuntimeLabel: o.RuntimeLabel, ExtraChecks: o.ExtraChecks, Basis: o.Basis}
+}
+
+// validate refuses a recorded value that would break an owned file.
+func (r record) validate() error {
+	var bad []string
+	for _, v := range append([]string{r.RuntimeLabel}, r.ExtraChecks...) {
+		if strings.ContainsAny(v, "\r\n") || strings.Contains(v, "@@") {
+			bad = append(bad, fmt.Sprintf("%q holds a line break or @@", v))
+		}
+	}
+	for _, c := range r.ExtraChecks {
+		if strings.TrimSpace(c) == "" {
+			bad = append(bad, "an extra check is empty")
+		}
+	}
+	for k, v := range r.Basis {
+		if !slices.Contains(basisKeys, k) {
+			bad = append(bad, fmt.Sprintf("basis %q: use one of %s", k, strings.Join(basisKeys, ", ")))
+		}
+		if v != "reproduced" && v != "contributor-claimed" {
+			bad = append(bad, fmt.Sprintf("basis %s = %q: use reproduced or contributor-claimed", k, v))
+		}
+	}
+	sort.Strings(bad)
+	if len(bad) > 0 {
+		return fmt.Errorf("scaffold: %s: %s", RecordFile, strings.Join(bad, "; "))
+	}
+	return nil
 }
 
 func (r record) marshal() ([]byte, error) {
@@ -86,8 +126,12 @@ func (r record) options() (Options, error) {
 	if err != nil {
 		return Options{}, fmt.Errorf("scaffold: %s: code_end %q is not an address", RecordFile, r.CodeEnd)
 	}
+	if err := r.validate(); err != nil {
+		return Options{}, err
+	}
 	return Options{ID: r.ID, Title: r.Title, Publisher: r.Publisher, Build: r.Build, Rights: r.Rights, Owner: r.Owner,
-		Prefix: r.Prefix, Flags: r.Flags, Profile: p, Target: Target{Name: r.Exe, CodeEnd: uint32(end)}}, nil
+		Prefix: r.Prefix, Flags: r.Flags, Profile: p, Target: Target{Name: r.Exe, CodeEnd: uint32(end)},
+		RuntimeLabel: r.RuntimeLabel, ExtraChecks: r.ExtraChecks, Basis: r.Basis}, nil
 }
 
 // Refresh writes the template's own files of the project in dir again from its recorded values, and returns those that

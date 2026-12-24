@@ -17,6 +17,13 @@ upper bound which still holds MFC and the data between functions.
 Beside it, with `tables/functions.csv` (written by reddington-x86gate map), stand the parts of the exe with the exact sizes of
 their functions: the program's own code, MFC, run-time library, imports. Here files with several functions count too, and
 tables/check_fail.csv (written by tools/check.py --all --write-fails) says how many of the MATCH lines check.py does not pass.
+The parts also count the inline functions in tables/inline.csv (written by `reddington-x86gate regress --inline-csv`): an
+inline function the compiler wrote for a file whose function the gate found SAME, compared whole with the exe and with no
+masked byte. It counts once, when no MATCH line holds it; check.py does not check it, so it is not in that column.
+
+The values the page text needs come from `.reddington/scaffold.toml`: the report holds them as `site`, with `schema`, the
+version of the report's layout. A project records the label of its run-time library (`runtime_label`) and who found each
+figure (`[basis]`) there; without them the labels are the generic ones.
 
 With `.reddington/modules.toml` (written by reddington-x86gate survey, kinds confirmed by a person), the report also
 holds `programs`: each program of the game (exe, its DLLs, a launcher, others' DLLs) with its matched functions and
@@ -121,6 +128,7 @@ class CodeMap(NamedTuple):
     functions: List[Function]
     modules: Dict[str, Module]
     fails: Optional[set] = None  # (address, file name) of the MATCH lines that tools/check.py does not pass
+    inline: Optional[Dict[int, int]] = None  # address -> size of the inline functions the gate proves, none masked
 
 
 PARTS = {
@@ -134,6 +142,34 @@ MAIN = "All code below the run-time library (main line)"
 # Who found a figure. Write "reproduced" here when the maintainer has repeated it.
 BASIS = {"main": "contributor-claimed", "program": "contributor-claimed", "made": "contributor-claimed", "mfc": "contributor-claimed",
          "runtime": "contributor-claimed", "imports": "contributor-claimed"}
+
+# What the project recorded when it was scaffolded, and since. The report's `site`, and the labels above, come from it.
+RECORD = ROOT / ".reddington" / "scaffold.toml"
+SCHEMA = 1  # the version of the report's layout; a key is added with a new number only when a reader must tell
+SITE_KEYS = ("id", "title", "publisher", "build", "rights", "owner", "prefix", "flags", "compiler", "exe")
+
+
+def load_record(path: Path = RECORD) -> dict:
+    """The recorded values of the project, or an empty dict when it has none."""
+    if not path.is_file():
+        return {}
+    try:
+        import tomllib  # Python 3.11 and later
+    except ImportError:
+        sys.exit("tools/progress.py: Python 3.11 or later is needed to read .reddington/scaffold.toml")
+    return tomllib.loads(path.read_text(encoding="utf-8"))
+
+
+def apply_record(record: dict) -> dict:
+    """Set the run-time label and the figures' basis from the record; return `site`, the values the page text needs."""
+    PARTS["runtime"] = record.get("runtime_label") or PARTS["runtime"]
+    BASIS.update({k: v for k, v in record.get("basis", {}).items() if k in BASIS})
+    site = {k: record[k] for k in SITE_KEYS if record.get(k)}
+    site["runtime_label"] = PARTS["runtime"]
+    return site
+
+
+SITE = apply_record(load_record())
 
 
 def parse_header(line: str) -> Optional[Header]:
@@ -218,7 +254,9 @@ def load_tables(tables: Path, library_start: int = LIBRARY_START, library_end: i
                                   row.get("detail", "").startswith("static ") or "made by the compiler" in row.get("detail", "")))
     fails = tables / "check_fail.csv"
     failed = {(int(r["address"], 16), Path(r["file"]).name) for r in _rows(fails) if r.get("address")} if fails.is_file() else None
-    return CodeMap(sorted(functions), modules, failed)
+    proved = {int(r["address"], 16): int(r["size"]) for r in _rows(tables / "inline.csv")
+              if r.get("address") and r.get("size") and r.get("masked") == "0"}
+    return CodeMap(sorted(functions), modules, failed, proved or None)
 
 
 def _part_of_kind(kind: str) -> str:
@@ -305,9 +343,18 @@ def summarise(entries: List[Entry], ghidra: List[int], library_start: int = LIBR
                     failed.add(header.va)
         else:
             open_count += own
+    unchecked = set()  # inline functions the gate proves: check.py does not check them
+    for va, size in sorted((code.inline or {}).items()) if code else ():
+        function = known.get(va)
+        if va in done or not function or function.part != "program" or size != function.size:
+            continue
+        done[va] = size
+        unchecked.add(va)
+        matched += 1
+        matched_bytes += size
     percent = 100.0 * matched_bytes / program_bytes if program_bytes else 0.0
     return Summary(matched, matched_bytes, open_count, len(program), program_bytes, len(library), len(thunks),
-                   percent, problems, _parts(code, done, failed) if code else None)
+                   percent, problems, _parts(code, done, failed | unchecked) if code else None)
 
 
 def _part(members: List[Function], done: Dict[int, int], failed: Optional[set]) -> Part:
@@ -348,7 +395,24 @@ def own_code(entries: List[Entry], ghidra: List[int], library_start: int, code: 
     entries, old = drop_superseded(entries)
     entries, notes = open_short(entries, code)
     notes = [f"{e.path.name} is not counted here, because a file with several functions holds 0x{e.header.va:08x} too" for e in old] + notes
-    return entries, summarise(entries, ghidra, library_start, code=code), notes
+    return entries, summarise(entries, ghidra, library_start, code=code), notes + inline_notes(code)
+
+
+def inline_notes(code: CodeMap) -> List[str]:
+    """Why a function of tables/inline.csv is not counted, for each that is not. The table also holds the type records the
+    compiler wrote (@$xt$...), which the gate compares the same way; they are data, not function starts, and need no note."""
+    known = {f.va: f for f in code.functions}
+    notes = []
+    for va, size in sorted((code.inline or {}).items()):
+        function = known.get(va)
+        if not function:
+            continue
+        if function.part != "program":
+            notes.append(f"tables/inline.csv: 0x{va:08x} is not the program's own code, so it is not counted")
+        elif size != function.size:
+            notes.append(f"tables/inline.csv: 0x{va:08x} was proved over {size} bytes, the function has {function.size}, "
+                         "so it is not counted")
+    return notes
 
 
 def table_rows(top: Summary, top_entries: List[Entry], own: Summary, code: CodeMap) -> List[str]:
@@ -357,7 +421,8 @@ def table_rows(top: Summary, top_entries: List[Entry], own: Summary, code: CodeM
     good = None if code.fails is None else [e for e in lines if (e.header.va, e.path.name) not in code.fails]
     first = Part(top.program_functions, top.program_bytes, top.matched, top.matched_bytes,
                  None if good is None else len(good), None if good is None else sum(e.header.size or 0 for e in good))
-    out = ["| part | functions | bytes | MATCH in a header line | of these `check.py` passes | figures |", "|---|---|---|---|---|---|"]
+    counted = "MATCH in a header line, or inline and proved by the gate" if code.inline else "MATCH in a header line"
+    out = [f"| part | functions | bytes | {counted} | of these `check.py` passes | figures |", "|---|---|---|---|---|---|"]
     for key, label, p in [("main", MAIN, first), ("program", PARTS["program"], own.parts["program"]), ("made", MADE, own.parts["made"]),
                           *((k, PARTS[k], own.parts[k]) for k in PARTS if k != "program")]:
         share = f" ({100 * p.matched_bytes / p.bytes:.2f} percent)" if p.bytes and p.matched else ""
@@ -375,7 +440,7 @@ def _band_label(low: int, high: Optional[int]) -> str:
 
 def report(entries: List[Entry], ghidra: List[int], library_start: int = LIBRARY_START,
            library_end: int = LIBRARY_END, commit: str = "", generated: str = "",
-           code: Optional[CodeMap] = None, queue: Optional[List[int]] = None) -> dict:
+           code: Optional[CodeMap] = None, queue: Optional[List[int]] = None, site: Optional[dict] = None) -> dict:
     """Build the public progress report: counts, addresses and sizes, and with the tables also names. Never bytes."""
     everything = entries
     entries, summary = main_line(entries, ghidra, library_start, code)
@@ -403,6 +468,8 @@ def report(entries: List[Entry], ghidra: List[int], library_start: int = LIBRARY
     thunks = [a for a in ghidra if a > library_end]
     program_functions = len(program)
     data = {
+        "schema": SCHEMA,
+        "site": site if site is not None else SITE,
         "generated": generated,
         "commit": commit,
         "overall": {

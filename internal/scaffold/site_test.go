@@ -77,7 +77,8 @@ func TestThePageLeadsWithTheGamesOwnCodeAndNamesWhatIsNotSeparated(t *testing.T)
 	for _, r := range p.Rows {
 		rows[r[0]] = r
 	}
-	if r := rows["ENGINE.DLL"]; r[1] != "the game's (proposed)" || r[5] != "not separated yet" || r[6] != "notices of MFC" {
+	if r := rows["ENGINE.DLL"]; r[1] != "the game's (proposed)" || !strings.HasPrefix(r[5], "N/A: ") ||
+		!strings.Contains(r[5], "not separated yet") || r[6] != "notices of MFC" {
 		t.Errorf("ENGINE.DLL row %q", r)
 	}
 	if r := rows["GAME.EXE"]; r[1] != "the game's" ||

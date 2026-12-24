@@ -18,28 +18,36 @@
   <noscript><p>This page needs JavaScript to draw its numbers. The data is in <a href="progress.json">progress.json</a>.</p></noscript>
   <p id="error" class="error" hidden></p>
 
+  <!-- Every section below is always shown. One without data keeps its heading and shows a line, "N/A: ..." and why, in
+       its -na paragraph; main.js fills it. What the section shows when it has data is in its -data element. -->
   <section id="summary" aria-label="Overall progress"></section>
 
-  <section id="programs-section" hidden>
+  <section id="programs-section">
     <h2>The game's programs</h2>
-    <p id="programs-note" class="note"></p>
-    <table id="programs">
-      <thead><tr><th scope="col">Program</th><th scope="col">Whose</th><th scope="col">Maker</th><th scope="col" class="num">Code bytes</th><th scope="col">Matched</th><th scope="col">Own code</th><th scope="col">Built in</th></tr></thead>
-      <tbody></tbody>
-    </table>
+    <p id="programs-na" class="note na" hidden></p>
+    <div id="programs-data">
+      <p id="programs-note" class="note"></p>
+      <table id="programs">
+        <thead><tr><th scope="col">Program</th><th scope="col">Whose</th><th scope="col">Maker</th><th scope="col" class="num">Code bytes</th><th scope="col">Matched</th><th scope="col">Own code</th><th scope="col">Built in</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
   </section>
 
-  <section id="parts-section" hidden>
+  <section id="parts-section">
     <h2>What the program consists of</h2>
-    <p id="counting" class="note"></p>
-    <p class="note">"Matched" counts functions whose header line in the source says MATCH. "Reproduced" figures were repeated by the maintainer; "contributor-claimed" ones were not yet.</p>
-    <table id="parts">
-      <thead><tr><th scope="col">Part</th><th scope="col" class="num">Functions</th><th scope="col" class="num">Bytes</th><th scope="col">Matched (by bytes)</th><th scope="col">Figures</th></tr></thead>
-      <tbody></tbody>
-    </table>
+    <p id="parts-na" class="note na" hidden></p>
+    <div id="parts-data">
+      <p id="counting" class="note"></p>
+      <p class="note">"Matched" counts functions whose header line in the source says MATCH. "Reproduced" figures were repeated by the maintainer; "contributor-claimed" ones were not yet.</p>
+      <table id="parts">
+        <thead><tr><th scope="col">Part</th><th scope="col" class="num">Functions</th><th scope="col" class="num">Bytes</th><th scope="col">Matched (by bytes)</th><th scope="col">Figures</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
   </section>
 
-  <section>
+  <section id="help-section">
     <h2>Where to help</h2>
     <ol class="steps">
       <li><a href="https://github.com/@@OWNER@@/@@ID@@#checking-a-function">Set up</a>: your own copy of the game,
@@ -49,55 +57,75 @@
       <li>Take one function, match it, and <a href="https://github.com/@@OWNER@@/@@ID@@/pulls">open a pull
         request</a>.</li>
     </ol>
-    <div id="help-section" hidden>
+    <p id="help-na" class="note na" hidden></p>
+    <div id="help-data">
       <p id="help-note" class="note"></p>
       <ol id="help"></ol>
     </div>
-    <p id="documents" class="note" hidden></p>
   </section>
 
-  <section id="files-section" hidden>
+  <section id="files-section">
     <h2>The program by source file</h2>
-    <p class="note">One block for each source file, in the order of the exe. A wider block holds more code. "2 of 6" means that
-      2 of its 6 functions are matched, and the bar shows the share of its bytes. Open a block to see its functions. File names are proposals, made from the class names in the
-      program's own type information. A "?" marks a file whose limits are only
-      probable, and "unit_" a file with no name yet.</p>
-    <p><label for="find">Find a class, function or address</label>
-      <input id="find" type="search" autocomplete="off" spellcheck="false" placeholder="cAndGate or 0x00441"></p>
-    <p id="found" class="note" role="status"></p>
-    <div id="files"></div>
+    <p id="files-na" class="note na" hidden></p>
+    <div id="files-data">
+      <p class="note">One block for each source file, in the order of the exe. A wider block holds more code. "2 of 6" means that
+        2 of its 6 functions are matched, and the bar shows the share of its bytes. Open a block to see its functions. A "?" marks
+        a file whose limits are only probable, and "unit_" a file with no name yet.</p>
+      <p><label for="find">Find a class, function or address</label>
+        <input id="find" type="search" autocomplete="off" spellcheck="false" placeholder="a name or 0x00441"></p>
+      <p id="found" class="note" role="status"></p>
+      <div id="files"></div>
+    </div>
   </section>
 
-  <section>
+  <section id="bands-section">
     <h2>By function size</h2>
-    <p class="note">Small functions first. A bar shows the share of that size band already matched.</p>
-    <table id="bands">
-      <thead><tr><th scope="col">Bytes</th><th scope="col" class="num">Matched</th><th scope="col" class="num">Functions</th><th scope="col">Progress</th></tr></thead>
-      <tbody></tbody>
-    </table>
+    <p id="bands-na" class="note na" hidden></p>
+    <div id="bands-data">
+      <p class="note">Small functions first. A bar shows the share of that size band already matched.</p>
+      <table id="bands">
+        <thead><tr><th scope="col">Bytes</th><th scope="col" class="num">Matched</th><th scope="col" class="num">Functions</th><th scope="col">Progress</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
   </section>
 
-  <section id="history-section" hidden>
+  <section id="history-section">
     <h2>Matched bytes over time</h2>
-    <p id="history-note" class="note"></p>
-    <div id="history"><svg viewBox="0 0 1000 200" preserveAspectRatio="none" aria-hidden="true"><path id="history-line"></path></svg></div>
+    <p id="history-na" class="note na" hidden></p>
+    <div id="history-data">
+      <p id="history-note" class="note"></p>
+      <div id="history"><svg viewBox="0 0 1000 200" preserveAspectRatio="none" aria-hidden="true"><path id="history-line"></path></svg></div>
+    </div>
   </section>
 
-  <section>
+  <section id="map-section">
     <h2>Where the matches are</h2>
-    <p class="note">The program's own code, 4 KB per cell, from the first function to the end of the code section.
-      A darker cell holds more matched bytes.</p>
-    <canvas id="map" width="960" height="200" role="img" aria-label="Map of matched bytes across the program's code"></canvas>
-    <p id="map-caption" class="note"></p>
+    <p id="map-na" class="note na" hidden></p>
+    <div id="map-data">
+      <p class="note">The program's own code, 4 KB per cell, from the first function to the start of the run-time library, or to the
+        end of the code section where the project has not found the library yet. A darker cell holds more matched bytes.</p>
+      <canvas id="map" width="960" height="200" role="img" aria-label="Map of matched bytes across the program's code"></canvas>
+      <p id="map-caption" class="note"></p>
+    </div>
   </section>
 
-  <section>
+  <section id="flags-section">
     <h2>Compiler switches</h2>
-    <p class="note">The switch set each matched function was verified with.</p>
-    <ul id="flags"></ul>
+    <p id="flags-na" class="note na" hidden></p>
+    <div id="flags-data">
+      <p class="note">The switch set each matched function was verified with.</p>
+      <ul id="flags"></ul>
+    </div>
   </section>
 
-  <section id="regions"></section>
+  <section id="documents-section">
+    <h2>Documents</h2>
+    <p id="documents-na" class="note na" hidden></p>
+    <div id="documents-data">
+      <p id="documents" class="note"></p>
+    </div>
+  </section>
 </main>
 
 <footer>

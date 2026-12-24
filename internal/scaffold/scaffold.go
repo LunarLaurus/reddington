@@ -70,6 +70,11 @@ type Options struct {
 	// Ghidra are the function starts Ghidra found in the target (scripts/ghidra/export-functions.sh writes them). Required:
 	// progress is counted against them.
 	Ghidra []uint32
+	// RuntimeLabel, ExtraChecks and Basis are values a project records after it is scaffolded (see record): what the page
+	// calls the compiler's run-time library, the commands its check workflow adds, and who found each figure.
+	RuntimeLabel string
+	ExtraChecks  []string
+	Basis        map[string]string
 }
 
 // Target is what the scaffold reads from the target executable. The executable itself is never copied.
@@ -204,6 +209,9 @@ func Write(dir string, o Options) (Result, error) {
 	if err := o.check(); err != nil {
 		return Result{}, err
 	}
+	if err := recordOf(o).validate(); err != nil {
+		return Result{}, err
+	}
 	if entries, err := os.ReadDir(dir); err == nil && len(entries) > 0 {
 		return Result{}, fmt.Errorf("%s is not empty", dir)
 	} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -266,8 +274,18 @@ func values(o Options, codeBytes uint32) *strings.Replacer {
 		"@@COMPILER@@", o.Profile.ID, "@@PRODUCT@@", o.Profile.Product, "@@EXE@@", o.Target.Name,
 		"@@SHA256@@", o.Target.SHA256, "@@SIZE@@", thousands(size),
 		"@@CODE_END@@", fmt.Sprintf("0x%X", o.Target.CodeEnd), "@@CODE_BYTES@@", thousands(uint64(codeBytes)),
-		"@@GHIDRA_COUNT@@", strconv.Itoa(len(o.Ghidra)),
+		"@@GHIDRA_COUNT@@", strconv.Itoa(len(o.Ghidra)), "@@EXTRA_CHECKS@@", extraChecks(o.ExtraChecks),
 	)
+}
+
+// extraChecks writes a project's own commands as the steps of its check workflow, each a line that ends the step.
+func extraChecks(commands []string) string {
+	var b strings.Builder
+	for _, c := range commands {
+		// Always a single-quoted scalar: no command can then be read as anything but text, whatever it ends or starts with.
+		b.WriteString("      - run: '" + strings.ReplaceAll(c, "'", "''") + "'\n")
+	}
+	return b.String()
 }
 
 // fill puts the values into each template; a value left unfilled is an error.

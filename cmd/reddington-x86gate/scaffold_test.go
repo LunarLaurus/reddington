@@ -67,4 +67,10 @@ func TestScaffoldRefreshChecksAndRewritesTheTemplatesFiles(t *testing.T) {
 		t.Fatalf("refresh: exit %d, %q", code, stdout.String())
 	}
 	check(0, "PASS")
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"scaffold", "--check"}, &stdout, &stderr, gate.ExecRunner{}); code == 0 ||
+		!strings.Contains(stderr.String(), "--check goes with --refresh") {
+		t.Fatalf("--check alone must say what it needs: exit %d, %q", code, stderr.String())
+	}
 }
