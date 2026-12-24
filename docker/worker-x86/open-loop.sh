@@ -62,7 +62,20 @@ open_function_offered() {
 }
 
 run_open_cycle() {
-    list="$TREE/.reddington/open.toml"
+    # The open list is .reddington/open.toml unless the config names another (work.open), so one repository can hold the open
+    # lists of two programs. The name is one plain file name: the checkout's pin covers the file, not a path out of it.
+    open_name="open.toml"
+    open_config="${PROJECT_CONFIG:-$TREE/.reddington/config.toml}"
+    if [ -f "$open_config" ]; then
+        named=$(sed -n 's/^open[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' "$open_config" | head -n 1)
+        if [ -n "$named" ]; then
+            case "$named" in
+                */*|*[\\]*|.|..|*..*) echo "open-loop: error: work.open must be one plain file name, got '$named'" >&2; return 64 ;;
+            esac
+            open_name="$named"
+        fi
+    fi
+    list="$TREE/.reddington/$open_name"
     [ -f "$list" ] || { echo "open-loop: $list does not exist" >&2; return 2; }
     batch="${REDDINGTON_FUNCTION_BATCH:-20}"
     case "$batch" in ''|*[!0-9]*|0) echo "open-loop: REDDINGTON_FUNCTION_BATCH must be a positive whole number" >&2; return 2 ;; esac

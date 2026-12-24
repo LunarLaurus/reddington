@@ -19,6 +19,8 @@ const (
 	MatchGateFuncBytes = "func-bytes"
 
 	TargetKindPEExe = "pe-exe"
+	// TargetKindNEExe is a 16-bit Windows program (the New Executable format).
+	TargetKindNEExe = "ne-exe"
 
 	RunnerNative = "native"
 	RunnerWine   = "wine"
@@ -31,7 +33,7 @@ var (
 	AllowedToolchainModes = []string{ModeLocal, ModeServerVerify}
 	AllowedMatchGates     = []string{MatchGateROM, MatchGateServer, MatchGateFuncBytes}
 	AllowedRunners        = []string{RunnerNative, RunnerWine}
-	AllowedTargetKinds    = []string{TargetKindPEExe}
+	AllowedTargetKinds    = []string{TargetKindPEExe, TargetKindNEExe}
 	AllowedAgentMCP       = []string{MCPSuggested, MCPOff}
 	// Implemented generators. Each entry must have a bh.NewGenerator profile
 	// and an end-to-end proof in internal/e2e before it is added here.

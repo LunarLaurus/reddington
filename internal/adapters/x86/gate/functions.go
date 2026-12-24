@@ -13,6 +13,7 @@ import (
 	"github.com/pelletier/go-toml/v2"
 
 	"reddington/internal/adapters/x86/mapsym"
+	"reddington/internal/adapters/x86/ne"
 	"reddington/internal/adapters/x86/omf"
 	"reddington/internal/adapters/x86/pe"
 )
@@ -282,9 +283,17 @@ func ValidateSymbolsInImage(target string, syms map[string]uint32) error {
 	if err != nil {
 		return fmt.Errorf("symbol map: read the target: %w", err)
 	}
+	var contains func(uint32) bool
 	img, err := pe.Parse(raw)
-	if err != nil {
-		return fmt.Errorf("symbol map: %w", err)
+	if err == nil {
+		contains = img.Contains
+	} else {
+		// A 16-bit program's map holds segment<<16 | offset, and its address must lie inside a segment's data.
+		nimg, neErr := ne.Parse(raw)
+		if neErr != nil {
+			return fmt.Errorf("symbol map: %w", err)
+		}
+		contains = nimg.Contains
 	}
 	names := make([]string, 0, len(syms))
 	for name := range syms {
@@ -292,7 +301,7 @@ func ValidateSymbolsInImage(target string, syms map[string]uint32) error {
 	}
 	sort.Strings(names)
 	for _, name := range names {
-		if !img.Contains(syms[name]) {
+		if !contains(syms[name]) {
 			return fmt.Errorf("symbol map: %q is at 0x%08x, which is outside every section of the target", name, syms[name])
 		}
 	}

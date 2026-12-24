@@ -142,6 +142,36 @@ grep -q 'ww_nosrc' "$tmp/calls" || fail "seeds was not run on a function with no
 grep -q 'ww_escape' "$tmp/calls" && fail "seeds was run on a source path that leaves the checkout"
 cp "$tmp/cursor.saved" "$tmp/data/open-cursor"
 
+# A config that names its open list (work.open) is worked from that file, so one repository can hold the open lists of two
+# programs (a 32-bit launcher's open.toml and a 16-bit game's own). A named list that is missing stops the cycle with 2.
+printf '[work]\nopen = "open_win16.toml"\nopen_sha256 = "%s"\n' "$(printf 'x' | sha256sum | cut -d' ' -f1)" > "$tmp/cfg-open.toml"
+cat > "$tmp/tree/.reddington/open_win16.toml" <<'TOML'
+[[function]]
+name = "Done"
+source = "src/win16/Done.c"
+address = "1:0010"
+gap = 16
+symbol = "_Done"
+TOML
+mkdir -p "$tmp/tree/src/win16"
+echo "int Done(void);" > "$tmp/tree/src/win16/Done.c"
+: > "$tmp/calls"
+PROJECT_CONFIG="$tmp/cfg-open.toml" REDDINGTON_FUNCTION_BATCH=1 run_open_cycle >/dev/null
+grep -q -- "--function Done " "$tmp/calls" || fail "the named open list was not worked: $(cat "$tmp/calls")"
+grep -q -- "--functions $tmp/tree/.reddington/open_win16.toml" "$tmp/calls" || fail "the named open list was not passed: $(cat "$tmp/calls")"
+: > "$tmp/calls"
+PROJECT_CONFIG="$tmp/cfg-open.toml" REDDINGTON_GENERATOR=seeds REDDINGTON_FUNCTION_BATCH=1 run_open_cycle >/dev/null
+grep -q -- "--function Done " "$tmp/calls" || fail "the named open list was not worked by seeds: $(cat "$tmp/calls")"
+grep -q -- '--generator seeds' "$tmp/calls" || fail "seeds was not passed with the named open list"
+grep -q -- "--functions $tmp/tree/.reddington/open_win16.toml" "$tmp/calls" || fail "the named list was not passed to seeds"
+rm "$tmp/tree/.reddington/open_win16.toml"
+: > "$tmp/calls"
+status=0
+PROJECT_CONFIG="$tmp/cfg-open.toml" REDDINGTON_FUNCTION_BATCH=1 run_open_cycle >/dev/null 2>"$tmp/err" || status=$?
+[ "$status" -eq 2 ] || fail "a missing named open list ended with status $status, want 2"
+grep -q 'open_win16.toml' "$tmp/err" || fail "the missing open list is not named: $(cat "$tmp/err")"
+[ ! -s "$tmp/calls" ] || fail "the worker ran without the named open list"
+
 # The order the list is walked in. The open list is largest gap first; the seeds generator starts with the smallest, where its
 # readers take the functions, and flags keeps the list order. REDDINGTON_OPEN_ORDER (largest or smallest) overrides either.
 # Equal gaps go by name, so the walk is the same every time; each order keeps its own cursor.

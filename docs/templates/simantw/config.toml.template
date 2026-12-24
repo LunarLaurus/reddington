@@ -1,0 +1,67 @@
+# SimAnt's game, the 16-bit Windows program SIMANTW.EXE, on a Reddington host. A TEMPLATE: replace the six placeholders below and
+# nothing else, then keep the result on the host as /data/config.toml in the worker volume (REDDINGTON_CONFIG names another
+# file). Do NOT commit the filled file to the public project repository: <SERVER_URL> is a host name that does not belong there.
+# The operator registers the hash of the filled file with the coordinator. See docs/DEPLOYMENT-X86.md, section "A host for a
+# Visual C++ project", and docs/X86.md, section "The worker container", paragraph "A 16-bit Windows project".
+#
+# The 32-bit launcher SIMANT.EXE is a different target with a different compiler: docs/templates/simant/.
+#
+#   <SERVER_URL>            the coordinator's https URL
+#   <BASE_COMMIT>           the full 40-character commit of the project repository at which the pins below hold. The worker
+#                           container checks out exactly this commit (REDDINGTON_PROJECT_REF overrides it).
+#   <FUNCTIONS_SHA256>      sha256sum .reddington/functions_simantw.toml, the 16-bit matched list (functions.toml is the launcher's)
+#   <OPEN_SHA256>           sha256sum .reddington/open_simantw.toml, written by: reddington-x86gate open --target orig/SIMANTW.EXE
+#                           --symbols orig/SIMANTW.SYM --source-dir src/simantw --matched .reddington/functions_simantw.toml
+#                           --out .reddington/open_simantw.toml (open.toml is the launcher's)
+#   <SYMBOLS_SHA256>        sha256sum .reddington/symbols_simantw.toml: the program's public names and their segment<<16 | offset
+#                           addresses (0x0001552a for 1:552a), names and addresses only. The .SYM file is game data and stays
+#                           out of the repository; the gate reads either form.
+#   <COMPILER_DIR_SHA256>   the hash (verify.HashDir) of the folder the host stages: Anachron-R's msc7-r with its toolset, and the
+#                           Windows import library LIBW.LIB at lib/LIBW.LIB. Both are supplied by the maintainer and measured
+#                           by whoever stages them; nothing here says what they hash to.
+#
+# Everything else is real: the target hash is the second of the sha256 list of .reddington/scaffold.toml in the public repository.
+# Changing any value changes the config hash, so the coordinator must register the new hash.
+
+[project]
+id = "simant-decomp"
+repo = "https://github.com/LunarLaurus/simant-decomp"
+base_commit = "<BASE_COMMIT>"
+
+[target]
+kind = "ne-exe"
+name = "SIMANTW.EXE"
+sha256 = ["49264b2651754ed3884149e1764e41d9b91294d14ed0b88e0bf4737a63671cc4"]
+
+[server]
+url = "<SERVER_URL>"
+
+[toolchain]
+mode = "local"
+# msc7-r is a native recompilation of Microsoft C 7.0: no Wine.
+runner = "native"
+compiler_id = "msc-7.0"
+compiler_dir = ".reddington/tools/msc7"
+compiler_dir_sha256 = "<COMPILER_DIR_SHA256>"
+
+[build]
+command = "reddington-x86gate --target {target} --function {function} --compiler-dir {compiler_dir} --compiler msc-7.0 --symbols {symbols} --import-lib {compiler_dir}/lib/LIBW.LIB"
+verify_command = "reddington-x86gate --target {target} --function {function} --compiler-dir {compiler_dir} --compiler msc-7.0 --functions {functions} --functions-sha256 {functions_sha256} --symbols {symbols} --symbols-sha256 {symbols_sha256} --import-lib {compiler_dir}/lib/LIBW.LIB --runner {runner} --strict-paths --flags-from-header --max-masked 0"
+match_gate = "func-bytes"
+
+[work]
+# A func-bytes project may declare only the function-scoped generators. seeds is left out: its readers write 32-bit source and
+# read only 32-bit programs.
+generators = ["flags", "author"]
+# One shard: the function-scoped generators work on one function and have no use for shards.
+shard_count = 1
+salt = "7c4e19"
+functions = "functions_simantw.toml"
+functions_sha256 = "<FUNCTIONS_SHA256>"
+open = "open_simantw.toml"
+open_sha256 = "<OPEN_SHA256>"
+symbols = "symbols_simantw.toml"
+symbols_sha256 = "<SYMBOLS_SHA256>"
+
+[agent]
+mcp = "suggested"
