@@ -88,6 +88,7 @@ Files live in one OS-appropriate user-data folder:
 
 ```sh
 reddington-config-check path/to/config.toml       # prints project_id and config_hash
+reddington-config-check project path/to/checkout  # checks a project's committed files (its CI runs this)
 reddington --repo <decomp repo> --target <your copy>  # set up and show the status page
 reddington --tidy                                 # preview asset clean-up
 reddington-server --config path/to/server.json    # trusted coordinator (loopback)
@@ -98,6 +99,10 @@ reddington-landing --batch <rounds output> --release-tag v1.2.3 ...   # land fle
 
 `reddington-landing` is for the operator of a project: it lands functions that `reddington-x86gate rounds` proved, as one
 pull request that it merges when the project's check is green. See [Landing](docs/LANDING.md).
+
+A project commits `.reddington/config.toml` and the lists it names. `reddington-config-check project` checks them, and the
+coordinator runs the same check before it registers a project. See
+[Committed project files](docs/config-schema.md#committed-project-files).
 
 The worker takes its submission key at runtime from the environment or a key file, or from the OS keychain when you pass
 `--use-keyring`. With
@@ -179,7 +184,7 @@ The figures are measured by hand with `reddington-x86gate regress` (see
 | [Quickstart](docs/quickstart.md) | Contributor walkthrough: download, first run, tidy-up |
 | [Client](docs/client.md) | Flags, trust prompt, tidy-up, offline bundle |
 | [Server](docs/server.md) | Endpoints, keys, ledger and metrics |
-| [Architecture](docs/ARCHITECTURE.md) | Component diagram and invariants |
+| [Architecture](docs/ARCHITECTURE.md) | The components, how data flows through them, and the invariants |
 | [Protocol](docs/protocol.md) | Canonical JSON, signatures, sharding, rows |
 | [x86 projects](docs/X86.md) | How an executable project joins: config, assets, agents |
 | [x86 gate](docs/X86-GATE.md) | What the function gate compares and how it reports |

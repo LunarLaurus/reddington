@@ -16,6 +16,7 @@ import (
 
 	"reddington/internal/config"
 	"reddington/internal/platform"
+	"reddington/internal/projectcheck"
 	"reddington/internal/protocol"
 )
 
@@ -161,13 +162,16 @@ func New(cfg Config, opts ...Option) (*Server, error) {
 	return srv, nil
 }
 
-// prLabelsOf reads the pull request labels a project's config declares. A project with no config_path declares none. The
-// file must hash to the registered config_hash, so the labels served are the ones the registration is for.
+// prLabelsOf checks the project's committed files and reads the pull request labels its config declares. A project with no
+// config_path has no files to check and declares no labels. A project with one is registered only when the folder passes the
+// same check as the project's CI (reddington-config-check project): the config validates, the function list and the open
+// list are named, present and match their pins, and so does a symbol map the config names. The config must also hash to the
+// registered config_hash, so the labels served are the ones the registration is for.
 func prLabelsOf(pc ProjectConfig, allowHTTP bool) ([]string, error) {
 	if pc.ConfigPath == "" {
 		return nil, nil
 	}
-	cfg, err := config.LoadWith(pc.ConfigPath, config.Options{AllowHTTP: allowHTTP})
+	cfg, err := projectcheck.Config(pc.ConfigPath, config.Options{AllowHTTP: allowHTTP})
 	if err != nil {
 		return nil, fmt.Errorf("config_path: %w", err)
 	}

@@ -4,30 +4,23 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"reddington/internal/config"
+	"reddington/internal/projectcheck"
+	"reddington/internal/projectcheck/projecttest"
 	"reddington/internal/protocol"
 )
 
 // projectWithLabels writes a config that declares the labels (none when labels is empty) and returns its path and hash.
 func projectWithLabels(t *testing.T, labels string) (path, hash string) {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("..", "config", "testdata", "body-harvest.toml"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	text := string(raw)
+	extra := ""
 	if labels != "" {
-		text += "\n[landing]\npr_labels = " + labels + "\n"
+		extra = "[landing]\npr_labels = " + labels
 	}
-	path = filepath.Join(t.TempDir(), "config.toml")
-	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	path = projectcheck.ConfigPath(projecttest.Write(t, extra))
 	cfg, err := config.Load(path)
 	if err != nil {
 		t.Fatal(err)

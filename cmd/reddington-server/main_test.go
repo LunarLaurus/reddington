@@ -12,48 +12,16 @@ import (
 	"testing"
 
 	"reddington/internal/config"
+	"reddington/internal/projectcheck"
+	"reddington/internal/projectcheck/projecttest"
 	"reddington/internal/server"
 )
 
-const romConfig = `[project]
-id = "rom-project"
-repo = "https://github.com/example/rom-decomp"
-base_commit = "0123456789abcdef0123456789abcdef01234567"
-
-[rom]
-name = "game.rom"
-sha256 = ["1111111111111111111111111111111111111111111111111111111111111111"]
-
-[server]
-url = "https://coordinator.example.org"
-
-[toolchain]
-mode = "local"
-compiler_dir = "tools/cc"
-compiler_dir_sha256 = "2222222222222222222222222222222222222222222222222222222222222222"
-
-[assets]
-manifest = "assets.json"
-
-[build]
-command = "make"
-verify_command = "make verify"
-match_gate = "rom-sha1"
-
-[work]
-generators = ["permute"]
-shard_count = 4
-salt = "0123456789abcdef"
-`
-
-// serverConfig writes the project's config file and returns a server config that registers it (and a second project that
-// names no config file).
+// serverConfig writes a complete project checkout (config, function list, open list) and returns a server config that
+// registers it (and a second project that names no config file).
 func serverConfig(t *testing.T, hashOverride string) server.Config {
 	t.Helper()
-	cfgPath := filepath.Join(t.TempDir(), "config.toml")
-	if err := os.WriteFile(cfgPath, []byte(romConfig), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	cfgPath := projectcheck.ConfigPath(projecttest.Write(t, ""))
 	cfg, err := config.Load(cfgPath)
 	if err != nil {
 		t.Fatal(err)
@@ -67,7 +35,7 @@ func serverConfig(t *testing.T, hashOverride string) server.Config {
 	return server.Config{
 		ListenAddress: server.DefaultListenAddr, StateDir: t.TempDir(),
 		Projects: []server.ProjectConfig{
-			{ProjectID: "rom-project", ConfigHash: hash, Repo: cfg.Project.Repo, BaseCommit: cfg.Project.BaseCommit, PublicKey: key, ConfigPath: cfgPath},
+			{ProjectID: "rom-project", ConfigHash: hash, Repo: cfg.Project.Repo, BaseCommit: strings.Repeat("0", 40), PublicKey: key, ConfigPath: cfgPath},
 			{ProjectID: "no-kit", ConfigHash: strings.Repeat("c", 64), Repo: "https://github.com/example/x", BaseCommit: strings.Repeat("d", 40), PublicKey: key},
 		},
 	}
@@ -86,7 +54,7 @@ func TestTheServerServesTheKitOfAProjectThatNamesItsConfig(t *testing.T) {
 	}
 	h := srv.Handler()
 	page := fetch(h, "/agents.md?project=rom-project")
-	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "# Contribute to rom-project") {
+	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "# Contribute to test-project") {
 		t.Fatalf("GET /agents.md = %d %q", page.Code, page.Body.String())
 	}
 	if v := fetch(h, "/kit/version?project=rom-project"); v.Code != http.StatusOK || !strings.Contains(v.Body.String(), `"version"`) {
@@ -117,13 +85,33 @@ func TestTheServerRefusesAConfigThatIsNotTheRegisteredOne(t *testing.T) {
 	}
 }
 
-func TestTheFunctionViewsAreWiredButAProjectWithoutAListHasNone(t *testing.T) {
+func TestTheServerRefusesAProjectWhoseFilesFailTheProjectCheck(t *testing.T) {
+	for name, remove := range map[string]string{"function list": "functions.toml", "open list": "open.toml"} {
+		cfg := serverConfig(t, "")
+		if err := os.Remove(filepath.Join(filepath.Dir(cfg.Projects[0].ConfigPath), remove)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := newServer(cfg); err == nil || !strings.Contains(err.Error(), "projectcheck") {
+			t.Fatalf("a project with no %s: %v", name, err)
+		}
+	}
+	cfg := serverConfig(t, "")
+	list := filepath.Join(filepath.Dir(cfg.Projects[0].ConfigPath), "open.toml")
+	if err := os.WriteFile(list, []byte("# edited after the pin\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := newServer(cfg); err == nil || !strings.Contains(err.Error(), "pinned SHA-256") {
+		t.Fatalf("a list that no longer matches its pin: %v", err)
+	}
+}
+
+func TestTheFunctionViewsAreWired(t *testing.T) {
 	srv, err := newServer(serverConfig(t, ""))
 	if err != nil {
 		t.Fatal(err)
 	}
 	// The endpoints exist (an unknown project is a JSON error, not the router's plain 404 page) ...
-	for _, target := range []string{"/bands?project=rom-project", "/packet?project=rom-project&function=fn_a"} {
+	for _, target := range []string{"/bands?project=nobody", "/packet?project=nobody&function=fn_a"} {
 		rec := fetch(srv.Handler(), target)
 		if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), `"error"`) {
 			t.Errorf("GET %s = %d %q: want a JSON 404 from the wired endpoint", target, rec.Code, rec.Body.String())

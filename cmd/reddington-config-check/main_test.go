@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"reddington/internal/projectcheck/projecttest"
 )
 
 const validConfigTOML = `# PLACEHOLDER HASHES: synthetic digests, real repository URL.
@@ -88,6 +90,28 @@ func TestRunShowsThePRLabelsOfTheConfig(t *testing.T) {
 	}
 	if !strings.HasSuffix(out.String(), "\npr_labels: minor, type/feature\n") {
 		t.Fatalf("output = %q", out.String())
+	}
+}
+
+func TestProjectModeChecksTheFilesOfACheckout(t *testing.T) {
+	root := projecttest.Write(t, "")
+	var out, errOut bytes.Buffer
+	if code := run([]string{"project", root}, &out, &errOut); code != 0 {
+		t.Fatalf("exit = %d, stderr = %q", code, errOut.String())
+	}
+	if !strings.HasPrefix(out.String(), "project_id: ") || !strings.Contains(out.String(), "\nconfig_hash: ") {
+		t.Fatalf("output = %q", out.String())
+	}
+	if err := os.Remove(filepath.Join(root, ".reddington", "open.toml")); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	errOut.Reset()
+	if code := run([]string{"project", root}, &out, &errOut); code != 1 || !strings.Contains(errOut.String(), "work.open") {
+		t.Fatalf("a missing open list: exit = %d, stderr = %q", code, errOut.String())
+	}
+	if code := run([]string{"project", root, "extra"}, &out, &errOut); code != 2 {
+		t.Fatalf("too many arguments: exit = %d", code)
 	}
 }
 

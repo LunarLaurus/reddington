@@ -13,6 +13,12 @@ reddington-config-check <path-to-config.toml>
 which prints `project_id` and `config_hash`, and exits `0` on success, `1` on a
 parse/validation failure, or `2` on a wrong number of arguments.
 
+```
+reddington-config-check project <checkout>
+```
+
+checks a whole project checkout, which is what the project's CI runs (see "Committed project files").
+
 > **Placeholder warning.** The example in
 > `internal/config/testdata/body-harvest.toml` (an N64 project built with IDO 5.3)
 > uses a real public repository URL and its `tools/ido5.3_recomp` compiler directory, but every hex
@@ -124,6 +130,25 @@ generator.
 The labels are part of the canonical bytes, so changing them changes the config hash. The coordinator reads them from the
 project's config file (`config_path`, which must hash to `config_hash`) and serves them in the signed manifest as
 `pr_labels`; `reddington-landing` reads them there for its `--project` and `--config-hash`.
+
+## Committed project files
+
+A project repository commits `.reddington/config.toml` and the files it names. `reddington-config-check project <checkout>`
+(for the project's CI) and the coordinator (before it registers a project whose entry names a `config_path`) run the same
+check, `internal/projectcheck`:
+
+- the config exists and validates;
+- a project whose gate works one function at a time (`build.match_gate = "func-bytes"`) names, commits and pins `work.functions`
+  and `work.open`: each must exist next to the config, parse, and match its SHA-256. A project of another gate is not required
+  to have either, but a list it names is checked in the same way;
+- a symbol map the config names (`work.symbols`) exists and matches its pin;
+- in the project check only (`reddington-config-check project`): a committed `server.url` does not name a private, loopback
+  or link-local address or a one-label name. A committed config names the project's public coordinator; a machine on the LAN
+  sets its own with `--server` or `REDDINGTON_SERVER`. The coordinator does not apply this rule to its own `config_path`
+  copy, which names it by its LAN address.
+
+Every problem is named in one error. A project that fails is not registered, and the server does not start. A project entry
+without a `config_path` is not checked. The check changes nothing about the config hash or the project id.
 
 ## Canonical bytes, config hash and project id
 
