@@ -213,6 +213,11 @@ checks two kinds against the target and counts them in the `SAME` line, for exam
   them. A byte that differs, a base the references do not agree on, or a handler that is not there is a difference and the
   line says where. A call to a symbol the map does not place (the run-time library's frame handler, `operator delete`) stays
   masked, so `--max-masked 0` fails until the project's symbol map holds it. The bytes it checks count as data-table bytes.
+  A `SAME` with nothing masked also proves the pieces it compared: each unwind funclet the table names and the handler, from
+  where a reference puts it to where the next one does, are listed in the verdict like the inline functions of a Borland file
+  and `regress --inline-csv` writes them to `tables/inline.csv` (`name` is `.text$x+<offset>`, `via` the function that proved
+  them). A piece that is a function of the project's table counts as matched when its size is the table's, which is how a
+  function matched with its parent is counted (see `docs/X86.md`, "Functions matched with their parent").
 
 Everything else stays masked and counts against `--max-masked`: a reference to the BSS or to initialised data that is not a
 string, to other code of the module (but see exception code above), past the end of the function, to an empty string or one that is not text, any relative

@@ -3,6 +3,7 @@ package gate
 import (
 	"encoding/binary"
 	"fmt"
+	"sort"
 
 	"reddington/internal/adapters/x86/object"
 )
@@ -61,6 +62,10 @@ func walkExceptionCode(obj *object.Object, segIdx int, offset, address, site uin
 		return fmt.Sprintf("%s: it puts the segment at 0x%08x, but an earlier reference put it at 0x%08x", where, base, known)
 	}
 	dt.base[segIdx] = base
+	if dt.codeEntries[segIdx] == nil {
+		dt.codeEntries[segIdx] = map[uint32]bool{}
+	}
+	dt.codeEntries[segIdx][offset] = true
 	if !img.Contains(address) {
 		return fmt.Sprintf("%s: address 0x%08x is not inside the target", where, address)
 	}
@@ -170,4 +175,33 @@ func checkCodeFixup(obj *object.Object, segIdx int, fx object.Fixup, stored, fou
 func walkExceptionData(obj *object.Object, segIdx int, offset, address, site uint32, depth int, img imageReader,
 	syms symbolResolver, dt *dataTables, st *dataTableState) string {
 	return walkDataTable(obj, segIdx, offset, address, site, 1, img, syms, dt, st)
+}
+
+// exceptionProofs returns the pieces of the module's exception code that the comparison covered, one for each place a reference
+// put a piece at, from there to the next such place or the end of the segment, at the addresses the references fixed. It is
+// only called for a function the gate found SAME with nothing masked, so every byte of every piece was compared.
+func (dt *dataTables) exceptionProofs(obj *object.Object) []InlineProof {
+	var out []InlineProof
+	segs := make([]int, 0, len(dt.codeEntries))
+	for seg := range dt.codeEntries {
+		segs = append(segs, seg)
+	}
+	sort.Ints(segs)
+	for _, seg := range segs {
+		offsets := make([]uint32, 0, len(dt.codeEntries[seg]))
+		for off := range dt.codeEntries[seg] {
+			offsets = append(offsets, off)
+		}
+		sort.Slice(offsets, func(i, j int) bool { return offsets[i] < offsets[j] })
+		end := uint32(len(obj.Segments[seg].Data)) //nolint:gosec // G115: a segment the gate compared is at most maxCodeFragment bytes
+		for i, off := range offsets {
+			next := end
+			if i+1 < len(offsets) {
+				next = offsets[i+1]
+			}
+			out = append(out, InlineProof{Name: fmt.Sprintf("%s+%d", obj.Segments[seg].Name, off), Address: dt.base[seg] + off,
+				Size: int(next - off)})
+		}
+	}
+	return out
 }

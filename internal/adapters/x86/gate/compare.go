@@ -180,9 +180,14 @@ func compare(obj *object.Object, fn Function, img imageReader, target []byte, ma
 	if fn.Gap > fn.Size {
 		reason += fmt.Sprintf("; bytes %d..%d follow the function (not verified)", fn.Size, fn.Gap)
 	}
+	proofs := inline.proofs
+	if masked == 0 {
+		// Nothing was left masked, so every byte of the exception code the references reached was compared: its pieces are proved.
+		proofs = append(append([]InlineProof(nil), proofs...), tables.exceptionProofs(obj)...)
+	}
 	return Verdict{Same: true, Resolved: resolved, SelfSegment: selfSegment, DataBytes: dataBytes, ZeroBytes: zeroBytes,
 		ZeroBases: bases, Masked: masked, Reason: reason,
-		Inline: inline.proofs}, nil
+		Inline: proofs}, nil
 }
 
 // fixupValue is the 32-bit value the linker writes for fx when its target is at addr and the function is at address:

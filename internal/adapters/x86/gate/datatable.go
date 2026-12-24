@@ -30,10 +30,14 @@ type dataTables struct {
 	// inline is the walk through the inline code the object defines, shared with the function's own fixups so that a
 	// symbol reached both ways is compared and counted once.
 	inline *communalState
+	// codeEntries are the offsets in the module's exception code that a reference put a piece at: the handler the function
+	// pushes and the funclets an unwind table names. They bound the pieces a SAME verdict proves.
+	codeEntries map[int]map[uint32]bool
 }
 
 func newDataTables() *dataTables {
-	return &dataTables{base: map[int]uint32{}, seen: map[int][]bool{}, zeroFilled: map[int]bool{}, inline: newCommunalState()}
+	return &dataTables{base: map[int]uint32{}, seen: map[int][]bool{}, zeroFilled: map[int]bool{}, inline: newCommunalState(),
+		codeEntries: map[int]map[uint32]bool{}}
 }
 
 // dataTableState accumulates what one walk found.

@@ -131,3 +131,33 @@ func TestTheLibraryHandlerCallStaysMaskedWithoutAPlaceForItsSymbol(t *testing.T)
 		t.Fatalf("with four masked bytes allowed: %+v", v)
 	}
 }
+
+// A SAME function whose exception code was compared whole, with nothing masked, proves the pieces it holds: the unwind funclet
+// the table names and the handler, each from where a reference puts it to where the next one does. A progress count takes them
+// from the inline table, so the extents are the ones the references give.
+func TestAnExceptionHandlersPiecesAreProvedWhenNothingWasMasked(t *testing.T) {
+	v := ehCompare(t, goodTarget(), ehSyms, 0)
+	if !v.Same {
+		t.Fatalf("verdict = %+v", v)
+	}
+	want := map[uint32]int{ehFunclet: 4, ehHandler: 10}
+	if len(v.Inline) != len(want) {
+		t.Fatalf("proofs = %+v, want the funclet and the handler", v.Inline)
+	}
+	for _, p := range v.Inline {
+		if size, ok := want[p.Address]; !ok || p.Size != size || p.Masked != 0 || !strings.HasPrefix(p.Name, ".text$x+") {
+			t.Errorf("proof %+v, want sizes %v", p, want)
+		}
+	}
+	// With the library handler's symbol unplaced, four bytes stay masked even when the limit allows them: nothing is proved.
+	v = ehCompare(t, goodTarget(), nil, 4)
+	if !v.Same || len(v.Inline) != 0 {
+		t.Errorf("with masked bytes: same %v, proofs %+v", v.Same, v.Inline)
+	}
+	// A wrong target proves nothing.
+	bad := goodTarget()
+	bad.funclet = []byte{0x58, 0xc3, 0x90, 0x90}
+	if v = ehCompare(t, bad, ehSyms, 0); v.Same || len(v.Inline) != 0 {
+		t.Errorf("a wrong funclet: same %v, proofs %+v", v.Same, v.Inline)
+	}
+}
