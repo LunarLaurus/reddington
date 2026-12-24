@@ -5,6 +5,10 @@ var (
 	// WorkerGenerator picks the generator to claim.
 	WorkerGenerator = define(Spec{Key: "worker.generator", Command: "reddington-worker", Flag: "generator", Env: "REDDINGTON_GENERATOR",
 		Help: "generator to claim (default: permute for a ROM project, flags for a func-bytes project); a func-bytes project may use only flags or author"})
+	// WorkerKeygenSeedFile is where keygen writes a new seed.
+	WorkerKeygenSeedFile = define(Spec{Key: "worker.keygen_seed_file", Command: "reddington-worker keygen", Flag: "seed-file",
+		FlagOnly: "a per-run argument: each key gets its own file",
+		Help:     "keygen: the new file (mode 600) the Ed25519 seed is written to; an existing file is never replaced"})
 	// WorkerFunction names the function to work on.
 	WorkerFunction = define(Spec{Key: "worker.function", Command: "reddington-worker", Flag: "function", FlagOnly: "a per-run argument",
 		Help: "function to work on (func-bytes projects)"})
@@ -21,6 +25,10 @@ var (
 	// WorkerVerifierSeed is the trusted verifier's Ed25519 seed.
 	WorkerVerifierSeed = define(Spec{Key: "worker.verifier_seed", Command: "reddington-worker", Env: "REDDINGTON_VERIFIER_SEED",
 		Secret: true, Help: "the trusted verifier's base64 Ed25519 seed; with it --process tells the server which functions were confirmed"})
+	// WorkerVerifierSeedFile is a mode 600 file holding the verifier's seed, such as one keygen wrote.
+	WorkerVerifierSeedFile = define(Spec{Key: "worker.verifier_seed_file", Command: "reddington-worker",
+		Env:  "REDDINGTON_VERIFIER_SEED_FILE",
+		Help: "a mode 600 file holding the trusted verifier's base64 Ed25519 seed (instead of REDDINGTON_VERIFIER_SEED)"})
 	// WorkerProcess runs the trusted gate and publishes a PR.
 	WorkerProcess = define(Spec{Key: "worker.process", Command: "reddington-worker", Flag: "process", Kind: KindBool,
 		FlagOnly: "an explicit opt-in", Help: "after submitting, run the trusted gate and publish an attributed PR"})

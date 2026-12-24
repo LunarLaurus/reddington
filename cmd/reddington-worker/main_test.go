@@ -272,6 +272,34 @@ func TestTheVerifierSinkIsOnlyBuiltWhenTheVerifierSeedIsSet(t *testing.T) {
 	}
 }
 
+// The verifier's seed can also be a file, such as one keygen wrote: a host keeps it in a mode 600 file rather than in a
+// variable. A file that is named but missing is an error, and so is a seed given both ways.
+func TestTheVerifierSeedCanBeAFile(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "verifier.seed")
+	seed := base64.StdEncoding.EncodeToString(make([]byte, 32))
+	if err := os.WriteFile(path, []byte(seed+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	env := func(vars map[string]string) func(string) string { return func(k string) string { return vars[k] } }
+	sink, err := verifierSink("https://coordinator.example", env(map[string]string{"REDDINGTON_VERIFIER_SEED_FILE": path}), nil)
+	if err != nil {
+		t.Fatalf("seed file: %v", err)
+	}
+	if s, ok := sink.(*trusted.ServerVerifiedSink); !ok || len(s.Key) != 64 {
+		t.Fatalf("seed file: sink = %#v", sink)
+	}
+	missing := filepath.Join(dir, "absent.seed")
+	if _, err := verifierSink("https://coordinator.example",
+		env(map[string]string{"REDDINGTON_VERIFIER_SEED_FILE": missing}), nil); err == nil {
+		t.Fatal("a missing seed file was accepted")
+	}
+	both := env(map[string]string{"REDDINGTON_VERIFIER_SEED": seed, "REDDINGTON_VERIFIER_SEED_FILE": path})
+	if _, err := verifierSink("https://coordinator.example", both, nil); err == nil {
+		t.Fatal("a seed given both as a variable and as a file was accepted")
+	}
+}
+
 func TestOneFunctionIsVerifiedOnceWhateverNumberOfSetsMatch(t *testing.T) {
 	funcBytes := worker.Result{Config: &config.Config{}, MatchKeys: []string{"c3", "a1", "b2"}}
 	funcBytes.Config.Build.MatchGate = "func-bytes"

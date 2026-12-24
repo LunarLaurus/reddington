@@ -29,7 +29,10 @@ there:
 - The PR token comes from the file named by --pr-token-file (mode 600), else the environment variable named by
   --pr-token-env, else, only with --pr-use-keyring, from the OS keyring. The token never appears in a setting dump, --help,
   a log, an error, a PR body or a result.
-- The submission key, the contributor key and the verifier seed keep their existing sources (a variable or the OS keyring).
+- The submission key comes from --submission-key, REDDINGTON_SUBMISSION_KEY or a mode 600 --submission-key-file, the
+  contributor key from --contributor-key-file (or the default key file), and the verifier seed from
+  REDDINGTON_VERIFIER_SEED. The OS keyring is read only with --use-keyring. reddington-worker keygen --seed-file FILE
+  makes a new seed file and prints its public key.
   Those variables hold the key itself, as they always did, and are marked secret below.
 
 ## Variable families
@@ -163,6 +166,13 @@ changed on the way, but anyone on the network can read them. project.repo always
 | worker.process | --process | flag only: an explicit opt-in | empty | boolean | after submitting, run the trusted gate and publish an attributed PR |
 | worker.submission_key | --submission-key | REDDINGTON_SUBMISSION_KEY | none (secret) | string, secret | runtime base64 Ed25519 seed (tests and local use; prefer --submission-key-file) |
 | worker.verifier_seed | none | REDDINGTON_VERIFIER_SEED | none (secret) | string, secret | the trusted verifier's base64 Ed25519 seed; with it --process tells the server which functions were confirmed |
+| worker.verifier_seed_file | none | REDDINGTON_VERIFIER_SEED_FILE | empty | string | a mode 600 file holding the trusted verifier's base64 Ed25519 seed (instead of REDDINGTON_VERIFIER_SEED) |
+
+## reddington-worker keygen
+
+| Setting | Flag | Variable | Default | Type | Description |
+|---|---|---|---|---|---|
+| worker.keygen_seed_file | --seed-file | flag only: a per-run argument: each key gets its own file | empty | string | keygen: the new file (mode 600) the Ed25519 seed is written to; an existing file is never replaced |
 
 ## reddington-x86gate
 

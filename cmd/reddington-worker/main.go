@@ -175,6 +175,12 @@ func (a *app) Run(ctx context.Context, args []string, stdout, stderr io.Writer) 
 		}
 		return nil
 	}
+	if len(args) > 0 && args[0] == "keygen" {
+		if code := runKeygen(args[1:], stdout, stderr, a.lookup()); code != 0 {
+			return exitError{code: code}
+		}
+		return nil
+	}
 	lookup := a.lookup()
 	opts, err := parseOptionsEnv(args, stderr, lookup)
 	if err != nil {
@@ -361,6 +367,17 @@ func buildSubmission(res worker.Result, opts options, row protocol.ResultRow, ca
 // verifier has none, and the coordinator would refuse a confirmation they signed with any other key.
 func verifierSink(serverURL string, lookup func(string) string, client *http.Client) (trusted.Sink, error) {
 	seed := settings.FromEnv(lookup, settings.WorkerVerifierSeed)
+	if file := strings.TrimSpace(settings.FromEnv(lookup, settings.WorkerVerifierSeedFile)); file != "" {
+		if seed != "" {
+			return nil, errors.New("give the verifier's seed once: " + settings.WorkerVerifierSeed.Env + " or " +
+				settings.WorkerVerifierSeedFile.Env + ", not both")
+		}
+		fromFile, err := platform.FileKeyring{Path: file}.Get("", "")
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", settings.WorkerVerifierSeedFile.Env, err)
+		}
+		seed = fromFile
+	}
 	if seed == "" {
 		return nil, nil
 	}
