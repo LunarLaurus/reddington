@@ -148,6 +148,9 @@ var (
 	// X86OpenHeader is the comment that opens the open list.
 	X86OpenHeader = define(Spec{Key: "x86gate.header", Command: "reddington-x86gate", Flag: "header", FlagOnly: "a per-run argument",
 		Help: "open: a file with the comment that opens the list (default: a line naming this command)"})
+	// X86OpenSourceDir is the folder of a 16-bit program's sources.
+	X86OpenSourceDir = define(Spec{Key: "x86gate.source_dir", Command: "reddington-x86gate", Flag: "source-dir", FlagOnly: "a per-run argument",
+		Help: "open: for a 16-bit program, the repository folder its sources go in, such as src/simantw (default: src)"})
 	// X86Record is the scaffold record the open list reads its prefix and code end from.
 	X86Record = define(Spec{Key: "x86gate.record", Command: "reddington-x86gate", Flag: "record", Default: ".reddington/scaffold.toml",
 		FlagOnly: "a per-run argument", Help: "open: the scaffold record to read prefix and code_end from, when the flags are not given"})
