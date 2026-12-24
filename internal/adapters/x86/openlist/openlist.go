@@ -348,7 +348,7 @@ func ReadStarts(r io.Reader) ([]Start, error) {
 	if err != nil {
 		return nil, err
 	}
-	if bytes.Contains(raw, []byte(":")) {
+	if firstAddressIsSegmented(raw) {
 		return readSegmentedStarts(raw)
 	}
 	addrs, err := codemap.ParseStarts(bytes.NewReader(raw))
@@ -360,6 +360,19 @@ func ReadStarts(r io.Reader) ([]Start, error) {
 		out[i] = Start{Address: a, Program: true}
 	}
 	return out, nil
+}
+
+// firstAddressIsSegmented decides the form of a start list from its first line that is neither blank nor a # comment. A colon
+// in a comment says nothing: the header of a 32-bit list may hold one.
+func firstAddressIsSegmented(raw []byte) bool {
+	for _, line := range strings.Split(string(raw), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		return strings.Contains(line, ":")
+	}
+	return false
 }
 
 // readSegmentedStarts reads a plain list of a 16-bit program's starts, one segment:offset per line, # comments skipped.
