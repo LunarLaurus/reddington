@@ -72,22 +72,6 @@ changed on the way, but anyone on the network can read them. project.repo always
 | deploy.service | --service | REDDINGTON_TUNNEL_SERVICE | reddington-server:7071 | string | upstream service as host:port |
 | deploy.write_config | --write-config | flag only: a per-run argument | empty | string | path to write the tunnel config |
 
-## export
-
-| Setting | Flag | Variable | Default | Type | Description |
-|---|---|---|---|---|---|
-| export.author_email | --author-email | REDDINGTON_EXPORT_AUTHOR_EMAIL | empty | string | author and committer email of the release commit, a no-reply address (required to publish) |
-| export.author_name | --author-name | REDDINGTON_EXPORT_AUTHOR_NAME | empty | string | author and committer name of the release commit (required to publish) |
-| export.from | --from | flag only: a per-run argument | empty | string | the export directory to publish |
-| export.guard | --guard | REDDINGTON_EXPORT_GUARD (alias PRIVATE_GUARD) | <home>/.claude/hooks/private-guard.py | string | the private-text guard script run on the release commit before the push |
-| export.out | --out | flag only: a per-run argument | empty | string | an empty directory for the export |
-| export.private | --private | REDDINGTON_EXPORT_PRIVATE_PATTERNS (alias EXPORT_PRIVATE_PATTERNS) | <home>/.claude/private-patterns.txt | string | the private patterns file, or none |
-| export.ref | --ref | flag only: a per-run argument | empty | string | the tag or commit to export |
-| export.repo | --repo | REDDINGTON_EXPORT_REPO | . | string | the git repository to export from |
-| export.rules | --rules | REDDINGTON_EXPORT_RULES | release/github | string | the rules directory |
-| export.tag | --tag | flag only: a per-run argument | empty | string | the release tag vMAJOR.MINOR.PATCH |
-| export.target | --target | REDDINGTON_EXPORT_TARGET | empty | string | the git URL or path of the shared repository |
-
 ## reddington
 
 | Setting | Flag | Variable | Default | Type | Description |
