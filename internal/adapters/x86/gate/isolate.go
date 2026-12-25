@@ -84,8 +84,10 @@ func drivePath(mode, rel string) string {
 // linkEntry makes link refer to target. It is a variable so that a test on a host without symbolic links can replace it.
 var linkEntry = os.Symlink
 
-// linkTree links every top-level entry of the tree at root into dir, except the gate's own scratch directories and .git. When
-// one link fails it removes the ones it made, so the caller can fall back to the tree itself.
+// linkTree links every top-level entry of the tree at root into dir, except the gate's own scratch names and .git, in any
+// case: on a file system that folds case a tree entry named .X86GATE-OUT.OBJ would be the compile's own object, and a tree
+// entry is never to be read as compiler output. When one link fails it removes the ones it made, so the caller can fall
+// back to the tree itself.
 func linkTree(root, dir string) error {
 	entries, err := os.ReadDir(root)
 	if err != nil {
@@ -93,7 +95,7 @@ func linkTree(root, dir string) error {
 	}
 	var made []string
 	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), scratchPrefix) || e.Name() == ".git" {
+		if strings.HasPrefix(strings.ToLower(e.Name()), scratchPrefix) || strings.EqualFold(e.Name(), ".git") {
 			continue
 		}
 		link := filepath.Join(dir, e.Name())

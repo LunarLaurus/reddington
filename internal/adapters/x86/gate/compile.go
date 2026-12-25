@@ -134,12 +134,26 @@ func parseObject(format string, raw []byte) (*object.Object, error) {
 // readObject reads the object the compiler was told to write. A compiler recompiled as a native program creates it under
 // the DOS name, in capitals, which a case-sensitive file system keeps apart from the name asked for.
 func readObject(path string) ([]byte, error) {
-	b, err := os.ReadFile(path) //nolint:gosec // G304: path is made here, inside a private temporary directory
+	b, err := readRegular(path)
 	if errors.Is(err, os.ErrNotExist) {
 		upper := filepath.Join(filepath.Dir(path), strings.ToUpper(filepath.Base(path)))
-		if other, upperErr := os.ReadFile(upper); upperErr == nil { //nolint:gosec // G304: the same directory
+		if other, upperErr := readRegular(upper); upperErr == nil {
 			return other, nil
 		}
 	}
 	return b, err
+}
+
+// readRegular reads path only when it is a regular file, never through a link. The object is one the compiler wrote into
+// the scratch directory; a link there could only have come from the tree, and the gate must not read the tree's file, or
+// any file a link names, as compiler output.
+func readRegular(path string) ([]byte, error) {
+	st, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !st.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s is not a regular file", filepath.Base(path))
+	}
+	return os.ReadFile(path) //nolint:gosec // G304: path is made here, inside a private temporary directory
 }

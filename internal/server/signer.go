@@ -80,7 +80,7 @@ func LoadOrCreateSigner(path string) (Signer, error) {
 		return nil, fmt.Errorf("generate signing key: %w", err)
 	}
 	encoded := []byte(base64.StdEncoding.EncodeToString(priv.Seed()))
-	if err := platform.WriteFileAtomic(path, encoded, 0o600); err != nil {
+	if err := platform.WriteFileAtomicOwnerOnly(path, encoded); err != nil {
 		return nil, fmt.Errorf("persist signing key %q: %w", path, err)
 	}
 	return &ed25519Signer{priv: priv}, nil

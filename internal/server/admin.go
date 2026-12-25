@@ -160,7 +160,7 @@ func WriteAdminDescriptor(stateDir, address, token string) error {
 	if err != nil {
 		return err
 	}
-	return platform.WriteFileAtomic(filepath.Join(stateDir, "admin.json"), append(raw, '\n'), 0o600)
+	return platform.WriteFileAtomicOwnerOnly(filepath.Join(stateDir, "admin.json"), append(raw, '\n'))
 }
 
 // ReadAdminDescriptor returns the admin address and token the running server wrote.

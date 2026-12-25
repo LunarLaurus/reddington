@@ -9,6 +9,24 @@ import (
 	"testing"
 )
 
+// The object is read only as a regular file: a link in the scratch directory, under the name asked for or the DOS name, is
+// refused, so a link a tree brought in can never make the gate read another file as compiler output.
+func TestReadObjectRefusesALink(t *testing.T) {
+	hostFile := filepath.Join(t.TempDir(), "host-file")
+	if err := os.WriteFile(hostFile, []byte("host"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"out.obj", "OUT.OBJ"} {
+		dir := t.TempDir()
+		if err := os.Symlink(hostFile, filepath.Join(dir, name)); err != nil {
+			t.Skip("this host cannot make symbolic links")
+		}
+		if got, err := readObject(filepath.Join(dir, "out.obj")); err == nil {
+			t.Fatalf("%s: a link was read as the object: %q", name, got)
+		}
+	}
+}
+
 func TestReadObjectAcceptsTheDOSName(t *testing.T) {
 	for _, name := range []string{"out.obj", scratchObject} {
 		dir := t.TempDir()

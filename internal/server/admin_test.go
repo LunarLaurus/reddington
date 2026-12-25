@@ -9,6 +9,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"reddington/internal/platform"
 )
 
 const testAdminToken = "0123456789abcdef0123456789abcdef"
@@ -148,6 +150,10 @@ func TestTheAdminDescriptorIsPrivateAndRoundTrips(t *testing.T) {
 		if info.Mode().Perm() != 0o600 {
 			t.Fatalf("mode %v", info.Mode().Perm())
 		}
+	}
+	// Owner-only on every OS: on Windows a protected DACL for the current user alone.
+	if err := platform.CheckOwnerOnly(filepath.Join(dir, "admin.json")); err != nil {
+		t.Fatalf("admin.json is not owner-only: %v", err)
 	}
 	addr, got, err := ReadAdminDescriptor(dir)
 	if err != nil || addr != "127.0.0.1:41234" || got != token {

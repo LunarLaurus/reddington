@@ -92,6 +92,34 @@ func (s *dirStub) RunIn(_ context.Context, dir, _ string, args, env []string) ([
 }
 
 // copyEntry stands in for os.Symlink: it copies a file (the entries of the test tree are plain files).
+// A tree entry named like the gate's scratch files in another case, or like .git, is never linked into a compile's
+// directory: on a file system that folds case it would be the compile's own object, read as compiler output.
+func TestLinkTreeSkipsScratchNamesAndGitInAnyCase(t *testing.T) {
+	root, dir := t.TempDir(), t.TempDir()
+	for _, name := range []string{".X86GATE-OUT.OBJ", ".x86Gate-tmp", ".GIT", "src.cpp"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	saved := linkEntry
+	t.Cleanup(func() { linkEntry = saved })
+	linkEntry = copyEntry
+	if err := linkTree(root, dir); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != "src.cpp" {
+		var names []string
+		for _, e := range entries {
+			names = append(names, e.Name())
+		}
+		t.Fatalf("linked %v, want only src.cpp", names)
+	}
+}
+
 func copyEntry(target, link string) error {
 	data, err := os.ReadFile(target)
 	if err != nil {

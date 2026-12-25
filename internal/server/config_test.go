@@ -16,6 +16,7 @@ import (
 	"sync"
 	"testing"
 
+	"reddington/internal/platform"
 	"reddington/internal/protocol"
 )
 
@@ -59,6 +60,10 @@ func TestLoadOrCreateSigner(t *testing.T) {
 	// the parts that are meaningful on every platform.
 	if mode := info.Mode().Perm(); mode&0o200 == 0 || mode&0o111 != 0 {
 		t.Fatalf("key file mode %v does not grant owner-only access", mode)
+	}
+	// Owner-only on every OS: mode 0600, or on Windows a protected DACL for the current user alone.
+	if err := platform.CheckOwnerOnly(path); err != nil {
+		t.Fatalf("the signing key is not owner-only: %v", err)
 	}
 	second, err := LoadOrCreateSigner(path)
 	if err != nil {

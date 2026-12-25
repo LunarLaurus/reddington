@@ -16,7 +16,10 @@ Every setting below is also an environment variable. The full list, with default
 - A listen address (`listen_address`, flag `--listen`, variable `REDDINGTON_LISTEN_ADDRESS`). The default is
   `127.0.0.1:7071`, reachable only from the machine itself.
 
-The signing key is created on first start in the state directory when `signing_key_path` is empty.
+The signing key is created on first start in the state directory when `signing_key_path` is empty. The signing key and the
+admin descriptor (`admin.json`, which holds the admin token) are written owner-only: mode 0600 on Linux and macOS, and on
+Windows a protected DACL for the server's account alone (the folder must be on an NTFS volume). A file that cannot be made
+owner-only is removed and the write fails.
 
 ## Option A: a plain self-hosted run
 
