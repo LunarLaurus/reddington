@@ -77,6 +77,26 @@ func (l *lander) publish(ctx context.Context, good []Unit, refusals []Refusal) e
 		return err
 	}
 	l.report.Merged = true
+	return l.reportBase(ctx, head)
+}
+
+// reportBase tells the coordinator the merge commit of the landing, when the ledger can be told. The pull request is merged
+// whatever happens here, so a failure is an error of its own that says so. It is also not lost: the coordinator moves its base
+// to any later descendant of its current base, so the merge commit of the next landing carries this one with it.
+func (l *lander) reportBase(ctx context.Context, head string) error {
+	sink, ok := l.d.Ledger.(BaseSink)
+	if !ok {
+		return nil
+	}
+	commit, err := l.d.Repo.MergeCommit(ctx, l.base, head)
+	if err == nil {
+		l.report.MergeCommit = commit
+		err = sink.ReportBase(ctx, commit)
+	}
+	if err != nil {
+		l.report.BaseError = err.Error()
+		return fmt.Errorf("landing: the pull request is merged, but the coordinator's base commit was not moved: %w", err)
+	}
 	return nil
 }
 

@@ -50,11 +50,29 @@ The folder is read as data, not trusted:
    run), opens the pull request through prbot's creator, puts the labels on it, and waits for the forge's required check on
    the head commit. A forge that refuses the labels stops the run before the merge; the pull request stays open.
 7. When the check is green it merges with a merge commit, tied to the checked head commit.
+   After the merge, a real run finds the merge commit on the base branch (the commit whose second parent is the checked head)
+   and reports it to the coordinator with `POST /base`, signed with the verifier key (see [Server](server.md#the-base-commit-and-the-lists)).
+   The coordinator moves the project's base commit to it after its own checks, which include that the lists at the commit are
+   present and parse; it ignores the list pins and needs no pin change from a landing. If that report fails, the run exits with an
+   error that says the pull request is merged but the base was not moved, and the report holds `merge_commit` and `base_error`.
+   Nothing is lost: the coordinator moves the base to any descendant of its current base, so the next landing's report carries
+   the missed one with it.
 8. When the check is red it bisects on the forge: each trial is a new commit on the same branch with the tree set to the base
    plus the trial's units, pushed, and waited for. The history only grows. The units that fail alone are left out and recorded
    as refused, the branch ends on a commit that holds exactly the passing units, and the pull request is merged at that head
    with a title that says how many functions it holds. If the check is not green on the base, or no unit passes, nothing is
    refused and the pull request stays open.
+
+## Requirement: merge commits
+
+The project's repository must allow merge commits. `reddington-landing` merges with `merge_method: merge`, and the
+coordinator's base commit moves only when the base branch holds a commit whose second parent is the pull request's checked
+head. A squash merge or a rebase merge, by the forge or by a person who merges a landing pull request by hand, leaves no such
+commit. The run then exits with "the base branch holds no merge commit of the pull request's head", and the coordinator's base
+does not move until a later landing's merge commit, a descendant of the current base, is reported.
+
+What an operator checks: on GitHub, the repository setting "Allow merge commits" (`allow_merge_commit`) is on, and no ruleset
+requires linear history on the default branch. On Gitea, the repository's pull request settings allow the "Merge" style.
 
 ## STATUS.md
 

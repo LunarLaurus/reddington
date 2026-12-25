@@ -93,6 +93,77 @@ func (s *ServerLedger) Refused(ctx context.Context) (map[string]bool, error) {
 	}
 }
 
+// BaseSink is what a landing tells the coordinator after its pull request is merged: the merge commit, which the coordinator
+// takes as the project's new base commit once its own checks pass. A ledger that is also a BaseSink is told; one that is not is
+// not (a test's ledger, say). The call may be repeated.
+type BaseSink interface {
+	ReportBase(ctx context.Context, commit string) error
+}
+
+// ReportBase implements BaseSink through POST /base, signed with the project's verifier key like a refusal. The reply is the
+// coordinator's own answer to its checks (the commit is on the default branch, the old base is its ancestor, the lists at it are
+// present and parse); a refusal is returned as an error that names its code and, for a list that fails, its reason.
+func (s *ServerLedger) ReportBase(ctx context.Context, commit string) error {
+	if err := s.ready(); err != nil {
+		return err
+	}
+	claim := protocol.BaseClaim{Project: s.Project, Hash: s.ConfigHash, Commit: commit}
+	payload, err := protocol.CanonicalJSON(claim)
+	if err != nil {
+		return fmt.Errorf("landing: canonicalise base claim: %w", err)
+	}
+	body, err := json.Marshal(struct {
+		Claim     protocol.BaseClaim `json:"claim"`
+		Signature []byte             `json:"signature"`
+	}{claim, ed25519.Sign(s.Key, payload)})
+	if err != nil {
+		return err
+	}
+	client := s.Client
+	if client == nil {
+		client = &http.Client{Timeout: 5 * time.Minute}
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(s.URL, "/")+"/base", bytes.NewReader(body))
+	if err != nil {
+		return errors.New("landing: build base request")
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := client.Do(req)
+	if err != nil {
+		return errors.New("landing: POST /base: the coordinator could not be reached")
+	}
+	defer func() { _ = resp.Body.Close() }()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		return nil
+	}
+	var refusal struct {
+		Error  string `json:"error"`
+		Reason string `json:"reason"`
+	}
+	_ = json.Unmarshal(raw, &refusal)
+	text := fmt.Sprintf("landing: POST /base: status %d", resp.StatusCode)
+	if code := printable(refusal.Error, 40); code != "" {
+		text += ": " + code
+	}
+	if reason := printable(refusal.Reason, 300); reason != "" {
+		text += " (" + reason + ")"
+	}
+	return errors.New(text)
+}
+
+// printable keeps the printable ASCII of text, at most max characters, so a reply cannot put control characters or a long
+// text into a report.
+func printable(text string, max int) string {
+	var b strings.Builder
+	for _, r := range text {
+		if r >= 0x20 && r < 0x7f && b.Len() < max {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
 // Refuse implements RefusalSink.
 func (s *ServerLedger) Refuse(ctx context.Context, function, reason string) error {
 	if err := s.ready(); err != nil {

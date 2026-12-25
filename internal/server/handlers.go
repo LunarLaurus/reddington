@@ -32,6 +32,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /giveup", s.handleGiveup)
 	mux.HandleFunc("POST /verified", s.handleVerified)
 	mux.HandleFunc("POST /refused", s.handleRefused)
+	mux.HandleFunc("POST /base", s.handleBase)
 	mux.HandleFunc("POST /connect", s.handleConnect)
 	mux.HandleFunc("POST /connect/poll", s.handleConnectPoll)
 	mux.HandleFunc("GET /packet", s.handlePacket)
@@ -77,7 +78,7 @@ func (s *Server) handleProjects(w http.ResponseWriter, _ *http.Request) {
 			ConfigHash:             reg.ConfigHash,
 			HashVersion:            reg.HashVersion,
 			Repo:                   reg.Repo,
-			BaseCommit:             reg.BaseCommit,
+			BaseCommit:             s.baseLocked(reg),
 			RequireContributorKeys: reg.RequireContributorKeys,
 		})
 	}
@@ -106,6 +107,11 @@ func (s *Server) handleManifest(w http.ResponseWriter, r *http.Request) {
 	s.mu.RLock()
 	reg, ok := s.registrations[registrationKey{ProjectID: project, ConfigHash: hash}]
 	pub := s.signer.PublicKey()
+	base := reg.BaseCommit
+	var hashes listHashes
+	if ok {
+		base, hashes = s.baseLocked(reg), s.hashesLocked(reg)
+	}
 	s.mu.RUnlock()
 	if !ok {
 		writeError(w, http.StatusNotFound, "unregistered_project")
@@ -121,13 +127,16 @@ func (s *Server) handleManifest(w http.ResponseWriter, r *http.Request) {
 		ConfigHash:        reg.ConfigHash,
 		HashVersion:       reg.HashVersion,
 		Repo:              reg.Repo,
-		BaseCommit:        reg.BaseCommit,
+		BaseCommit:        base,
 		CompilerID:        reg.CompilerID,
 		GeneratorVersions: versions,
 		ShardCount:        reg.ShardCount,
 		AssetManifestURL:  reg.AssetManifestURL,
 		ServerPublicKey:   base64.StdEncoding.EncodeToString(pub),
 		PRLabels:          slices.Clone(reg.PRLabels),
+		FunctionsSHA256:   hashes.functions,
+		OpenSHA256:        hashes.open,
+		SymbolsSHA256:     hashes.symbols,
 	}
 	payload, err := canonicalJSON(manifest)
 	if err != nil {

@@ -71,3 +71,14 @@ type RefusedClaim struct {
 	Function string `json:"function"`
 	Reason   string `json:"reason"`
 }
+
+// BaseClaim is what the project's landing signs, with the verifier key, when a landing pull request has been merged: the
+// merge commit on the project's default branch. The coordinator moves the project's base commit to it after its own checks. The
+// claim carries no time, so a copy replayed later is harmless: the commit is then the base already, or an ancestor of it, and
+// the coordinator refuses to move the base backwards.
+type BaseClaim struct {
+	Project string `json:"project"`
+	Hash    string `json:"hash"`
+	// Commit is the full 40-digit lower-case id of the merge commit.
+	Commit string `json:"commit"`
+}

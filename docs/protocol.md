@@ -48,12 +48,18 @@ Golden fixture: `internal/protocol/testdata/canonical.golden` pins the encoded
 
 | Type | Purpose | Key fields |
 |---|---|---|
-| `Manifest` | signed, public job description | `project_id`, `config_hash`, `hash_version`, `generator_versions`, `shard_count`, `asset_manifest_url`, `server_public_key` |
+| `Manifest` | signed, public job description | `project_id`, `config_hash`, `hash_version`, `base_commit` (the coordinator's current base for the project), `functions_sha256`, `open_sha256`, `symbols_sha256` (digests of the lists at that base, computed by the coordinator; each omitted when the project has no such list), `generator_versions`, `shard_count`, `asset_manifest_url`, `server_public_key` |
 | `Lease` | time-limited shard claim | `id`, `job_key`, `shard_index`, `shard_count`, `expires_at_unix` |
 | `ResultRow` | compact outcome (no file bodies) | `name`, `key`, `outcome`, `score`, `shape`, `build_error`, `regression`, `cached`, `elapsed_ms`, `toolchain_hash` |
 | `Result` | one idempotent submission | `lease_id`, `job_key`, `rows`, `contributor_id` |
 | `LedgerEvent` | one authoritative JSONL line | `ts_unix`, `kind`, `project_id`, `config_hash`, `hash_version` (omitted on rows written before version 2, which means version 1), `job_key`, `contributor_id`, `detail` |
 | `SignedEnvelope` | canonical bytes + Ed25519 signature | `payload`, `signature` |
+| `BaseClaim` | what the project's landing signs with the verifier key after a merge, sent to `POST /base` | `project`, `hash`, `commit` (the 40-digit merge commit) |
+
+The coordinator writes one more kind of ledger event, `base`, when a project's base commit moves. Its `detail` is
+`<old commit> <new commit> <cause>`, with the cause `landing` (a signed `BaseClaim` was accepted) or `config` (the operator set
+a newer `base_commit` in the server's config file). The event has no field of its own, so every row written before it stays
+byte-identical. See [Server](server.md#the-base-commit-and-the-lists).
 
 `Result` submissions are keyed by `(job_key, row.key)`; every row's key comes
 from `CandidateKey` below, so re-submitting the same result is idempotent.

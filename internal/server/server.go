@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
@@ -37,6 +38,14 @@ type Server struct {
 	connections  *connections
 	// leaseOwners maps a lease id to the contributor it was issued to, so a result or a giveup for it can be tied to that contributor.
 	leaseOwners map[string]string
+
+	// git is set by WithGit. With it, bases holds the base state of each registration and persistedBases mirrors basePath;
+	// onBase is told when a base moves. Without it all three stay empty and the registered base_commit is served.
+	git            *GitOptions
+	basePath       string
+	persistedBases map[registrationKey]string
+	bases          map[registrationKey]*projectBase
+	onBase         func(projectID, configHash string, lists projectcheck.Lists) error
 
 	registrations map[registrationKey]Registration
 	leases        map[string]protocol.Lease
@@ -93,6 +102,8 @@ func New(cfg Config, opts ...Option) (*Server, error) {
 		connections:   newConnections(),
 		leaseOwners:   map[string]string{},
 		ledgerPath:    filepath.Join(stateDir, "ledger.jsonl"),
+		basePath:      filepath.Join(stateDir, baseFileName),
+		bases:         make(map[registrationKey]*projectBase),
 		registrations: make(map[registrationKey]Registration),
 		leases:        make(map[string]protocol.Lease),
 		nextShard:     make(map[string]int),
@@ -122,6 +133,12 @@ func New(cfg Config, opts ...Option) (*Server, error) {
 	if err := srv.loadContributors(); err != nil {
 		return nil, err
 	}
+	srv.persistedBases = map[registrationKey]string{}
+	if srv.git != nil {
+		if srv.persistedBases, err = loadBaseFile(srv.basePath); err != nil {
+			return nil, err
+		}
+	}
 
 	for _, pc := range cfg.Projects {
 		pub, err := base64.StdEncoding.DecodeString(pc.PublicKey)
@@ -139,11 +156,15 @@ func New(cfg Config, opts ...Option) (*Server, error) {
 			}
 			verifierKey = ed25519.PublicKey(vk)
 		}
-		labels, err := prLabelsOf(pc, cfg.AllowHTTP)
+		hostCfg, err := hostConfigOf(pc, cfg.AllowHTTP, srv.git == nil)
 		if err != nil {
 			return nil, fmt.Errorf("project %q: %w", pc.ProjectID, err)
 		}
-		if err := srv.RegisterFull(Registration{
+		var labels []string
+		if hostCfg != nil && hostCfg.Landing != nil {
+			labels = slices.Clone(hostCfg.Landing.PRLabels)
+		}
+		reg := Registration{
 			PRLabels:               labels,
 			ProjectID:              pc.ProjectID,
 			ConfigHash:             pc.ConfigHash,
@@ -156,25 +177,36 @@ func New(cfg Config, opts ...Option) (*Server, error) {
 			RequireContributorKeys: pc.RequireContributorKeys,
 			ShardCount:             DefaultShardCount,
 			GeneratorVersions:      map[string]string{},
-		}); err != nil {
+		}
+		if err := srv.RegisterFull(reg); err != nil {
 			return nil, fmt.Errorf("project %q: %w", pc.ProjectID, err)
+		}
+		if srv.git != nil {
+			if err := srv.initBase(context.Background(), pc, reg, hostCfg); err != nil {
+				return nil, fmt.Errorf("project %q: %w", pc.ProjectID, err)
+			}
 		}
 	}
 	return srv, nil
 }
 
-// prLabelsOf checks the project's committed files and reads the pull request labels its config declares. A project with no
-// config_path has no files to check and declares no labels. A project with one is registered only when the folder passes the
-// same check as the project's CI (reddington-config-check project): the config validates, the function list and the open
-// list are named, present and match their pins, and so does a symbol map the config names. The config must also hash to the
-// registered config_hash (hash version 2: the identity fields only) and name the registered project_id, so the file is the
-// one the registration is for. The labels are not part of that hash: they are read from the file as it is when the server
-// starts.
-func prLabelsOf(pc ProjectConfig, allowHTTP bool) ([]string, error) {
+// hostConfigOf checks the host copy of a project's config (config_path) and returns it. A project with no config_path has
+// no files to check and returns nil. The config must pass projectcheck, hash to the registered config_hash (hash version 2:
+// the identity fields only) and name the registered project_id, so the file is the one the registration is for. The labels
+// are not part of that hash: they are read from the file as it is when the server starts.
+//
+// With lists true (the coordinator keeps no clone) the folder of config_path must also hold the lists the config names, and
+// they must match their pins, as the project's CI requires (reddington-config-check project). With lists false the lists are
+// the clone's business (see projectBase.listsAt) and only the config file is checked here.
+func hostConfigOf(pc ProjectConfig, allowHTTP, lists bool) (*config.Config, error) {
 	if pc.ConfigPath == "" {
 		return nil, nil
 	}
-	cfg, err := projectcheck.Config(pc.ConfigPath, config.Options{AllowHTTP: allowHTTP})
+	check := projectcheck.ConfigOnly
+	if lists {
+		check = projectcheck.Config
+	}
+	cfg, err := check(pc.ConfigPath, config.Options{AllowHTTP: allowHTTP})
 	if err != nil {
 		return nil, fmt.Errorf("config_path: %w", err)
 	}
@@ -189,10 +221,7 @@ func prLabelsOf(pc ProjectConfig, allowHTTP bool) ([]string, error) {
 	if !strings.EqualFold(hash, pc.ConfigHash) {
 		return nil, errors.New("config_path: the file does not hash to config_hash")
 	}
-	if cfg.Landing == nil {
-		return nil, nil
-	}
-	return slices.Clone(cfg.Landing.PRLabels), nil
+	return cfg, nil
 }
 
 func loadLedger(path string) ([]protocol.LedgerEvent, error) {

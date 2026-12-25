@@ -207,6 +207,88 @@ func TestAllProblemsAreReportedTogether(t *testing.T) {
 	}
 }
 
+// mapReader reads the files of a map, the way a git commit is read.
+func mapReader(files map[string]string) ReadFunc {
+	return func(name string) ([]byte, error) {
+		text, ok := files[name]
+		if !ok {
+			return nil, fmt.Errorf("no %s", name)
+		}
+		return []byte(text), nil
+	}
+}
+
+func TestCheckListsReturnsTheCheckedTextOfEveryNamedList(t *testing.T) {
+	p := complete()
+	p.work += fmt.Sprintf("symbols = \"symbols.toml\"\nsymbols_sha256 = %q\n", pin(symbolsText))
+	p.files["symbols.toml"] = symbolsText
+	cfg, err := config.Load(ConfigPath(p.write(t)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lists, err := CheckLists(cfg, mapReader(p.files))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(lists.Functions) != functionsText || string(lists.Open) != openText || string(lists.Symbols) != symbolsText {
+		t.Fatalf("lists = %+v", lists)
+	}
+}
+
+func TestCheckListsNamesEveryProblemAndKeepsNoListOfAFailedCheck(t *testing.T) {
+	p := complete()
+	cfg, err := config.Load(ConfigPath(p.write(t)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lists, err := CheckLists(cfg, mapReader(map[string]string{"functions.toml": functionsText + "# edited\n"}))
+	if err == nil || !strings.Contains(err.Error(), "work.functions") || !strings.Contains(err.Error(), "does not match its pinned SHA-256") ||
+		!strings.Contains(err.Error(), "work.open") {
+		t.Fatalf("error = %v", err)
+	}
+	if lists.Functions != nil || lists.Open != nil {
+		t.Fatalf("a failed check returned lists: %+v", lists)
+	}
+}
+
+func TestReadListsIgnoresThePinsButStillRequiresAndParsesTheLists(t *testing.T) {
+	p := complete()
+	cfg, err := config.Load(ConfigPath(p.write(t)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	edited := functionsText + "\n[[function]]\nname = \"fn_c\"\nsource = \"src/c.cpp\"\naddress = \"0x00403000\"\nsize = 4\nflags = \"-3\"\n"
+	files := map[string]string{"functions.toml": edited, "open.toml": openText}
+	if _, err := CheckLists(cfg, mapReader(files)); err == nil {
+		t.Fatal("CheckLists accepted a list that does not match its pin")
+	}
+	lists, err := ReadLists(cfg, mapReader(files))
+	if err != nil || string(lists.Functions) != edited {
+		t.Fatalf("ReadLists = %+v, %v", lists, err)
+	}
+	if _, err := ReadLists(cfg, mapReader(map[string]string{"functions.toml": "not toml [", "open.toml": openText})); err == nil ||
+		!strings.Contains(err.Error(), "work.functions") {
+		t.Fatalf("a list that does not parse: %v", err)
+	}
+	if _, err := ReadLists(cfg, mapReader(map[string]string{"functions.toml": functionsText})); err == nil ||
+		!strings.Contains(err.Error(), "work.open") {
+		t.Fatalf("a missing list: %v", err)
+	}
+}
+
+func TestConfigOnlyReadsNoList(t *testing.T) {
+	p := complete()
+	delete(p.files, "functions.toml")
+	delete(p.files, "open.toml")
+	root := p.write(t)
+	if _, err := ConfigOnly(ConfigPath(root), config.Options{}); err != nil {
+		t.Fatalf("a config whose lists are elsewhere: %v", err)
+	}
+	if _, err := Config(ConfigPath(root), config.Options{}); err == nil {
+		t.Fatal("Config did not read the lists")
+	}
+}
+
 func TestAMissingOrInvalidConfigIsRefused(t *testing.T) {
 	if _, err := Checkout(t.TempDir(), config.Options{}); err == nil || !strings.Contains(err.Error(), ConfigFileName) {
 		t.Fatalf("a checkout with no config: %v", err)

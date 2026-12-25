@@ -14,6 +14,7 @@ import (
 	"syscall"
 
 	"reddington/internal/kit"
+	"reddington/internal/projectcheck"
 	"reddington/internal/server"
 	"reddington/internal/settings"
 )
@@ -27,7 +28,7 @@ func main() {
 		log.Fatalf("load config: %v", err)
 	}
 	cfg := opts.Config
-	srv, err := newServer(*cfg)
+	srv, err := newServer(*cfg, server.WithGit(server.GitOptions{}))
 	if err != nil {
 		log.Fatalf("initialise server: %v", err)
 	}
@@ -64,10 +65,16 @@ func main() {
 // newServer builds the server and, for every project that names a config_path, serves that project's agent kit. The kit
 // reads the project's config and the ledger, so a project's config file must hash to the config_hash it is registered with;
 // anything else stops the start. A project with no config_path has no kit (its /agents.md answers 404).
-func newServer(cfg server.Config) (*server.Server, error) {
+//
+// With server.WithGit among extra (the server binary passes it) the coordinator keeps its own clone of each project's
+// repository: the lists the kit serves are the ones at the project's base commit, read with git (the pins of the config are
+// ignored; the coordinator hashes the lists itself), and the kit is given the new lists when the base moves. Without it the lists are read from
+// the folder of config_path.
+func newServer(cfg server.Config, extra ...server.Option) (*server.Server, error) {
 	source := kit.NewSource(nil)
 	source.AllowHTTP = cfg.AllowHTTP
-	srv, err := server.New(cfg, server.WithKit(source), server.WithFunctions(source))
+	opts := append([]server.Option{server.WithKit(source), server.WithFunctions(source)}, extra...)
+	srv, err := server.New(cfg, opts...)
 	if err != nil {
 		return nil, err
 	}
@@ -77,9 +84,15 @@ func newServer(cfg server.Config) (*server.Server, error) {
 		if project.ConfigPath == "" {
 			continue
 		}
-		if err := source.Add(project.ProjectID, project.ConfigPath, project.ConfigHash); err != nil {
+		if lists, ok := srv.BaseLists(project.ProjectID, project.ConfigHash); ok {
+			err = source.AddLists(project.ProjectID, project.ConfigPath, project.ConfigHash, lists)
+		} else {
+			err = source.Add(project.ProjectID, project.ConfigPath, project.ConfigHash)
+		}
+		if err != nil {
 			return nil, fmt.Errorf("project %q: %w", project.ProjectID, err)
 		}
 	}
+	srv.OnBaseChange(func(projectID, _ string, lists projectcheck.Lists) error { return source.SetLists(projectID, lists) })
 	return srv, nil
 }

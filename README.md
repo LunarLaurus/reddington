@@ -106,7 +106,8 @@ reddington-landing --batch <rounds output> --release-tag v1.2.3 ...   # land fle
 ```
 
 `reddington-landing` is for the operator of a project: it lands functions that `reddington-x86gate rounds` proved, as one
-pull request that it merges when the project's check is green. See [Landing](docs/LANDING.md).
+pull request that it merges when the project's check is green. The project's repository must allow merge commits (see
+[Landing](docs/LANDING.md#requirement-merge-commits)). See [Landing](docs/LANDING.md).
 
 A project commits `.reddington/config.toml` and the lists it names. `reddington-config-check project` checks them, and the
 coordinator runs the same check before it registers a project. See
@@ -162,8 +163,10 @@ Nothing in this section works yet. It records the maintainer's decisions of 2026
   pull request, lands it and keeps the progress files, and the operator gets a web UI. See
   [Server](docs/server.md#planned-server-management-not-built).
 - **Config.** The config hash covers the identity fields only and the project id is `[project] id` (built, hash version 2; see
-  [Config schema](docs/config-schema.md#canonical-bytes-config-hash-and-project-id)). Still planned: the server URL becomes
-  optional, the coordinator owns the base commit, and clients take the base commit and list hashes from the server. See
+  [Config schema](docs/config-schema.md#canonical-bytes-config-hash-and-project-id)), and the coordinator owns the base commit
+  (built: it keeps a clone of each project, reads the lists at the base and moves the base when a landing merges; see
+  [Server](docs/server.md#the-base-commit-and-the-lists)). Still planned: the server URL becomes
+  optional, and clients take the base commit and list hashes from the server. See
   [Config schema](docs/config-schema.md#planned-three-groups-and-an-optional-server-url-not-built).
 - **Native compilers.** Anachron-R `-r` programs run on every OS with no Wine, and the server cross-checks them against the
   original compiler under Wine. See [x86 projects](docs/X86.md#planned-native-compilers-and-the-wine-cross-check-not-built).

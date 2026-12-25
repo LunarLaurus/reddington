@@ -40,7 +40,7 @@ the file does not exist. `SIGINT`/`SIGTERM` trigger a graceful shutdown.
       "config_hash": "<64 hex chars: the config_hash that reddington-config-check prints>",
       "hash_version": 2,
       "repo": "https://github.com/example/some-decomp",
-      "base_commit": "<40 or 64 hex chars>",
+      "base_commit": "<40 hex chars: the commit the project starts from>",
       "public_key": "<base64 32-byte Ed25519 public key>"
     }
   ]
@@ -56,10 +56,11 @@ Rules:
   `connect_ttl_seconds`, `max_pending_per_ip`, `max_pending_total`, `signature_window_seconds`
   and `allow_http`. A zero or empty value takes the built-in default, and a default is never
   written back to the file.
-- `state_dir` holds `ledger.jsonl` and the default signing key. An empty value
+- `state_dir` holds `ledger.jsonl`, the default signing key, `bases.json` and the clones in `repos/` (see
+  [The base commit and the lists](#the-base-commit-and-the-lists)). An empty value
   resolves through `platform.StateDir("reddington")`.
-- `projects[].config_hash` is a SHA-256 hex digest; `base_commit` is a hex git
-  SHA; `project_id` is URL-safe (`[A-Za-z0-9][A-Za-z0-9._-]{0,127}`) and is the config's `[project] id`.
+- `projects[].config_hash` is a SHA-256 hex digest; `base_commit` is the full 40-digit git
+  SHA the project starts from (the server binary refuses an abbreviated one); `project_id` is URL-safe (`[A-Za-z0-9][A-Za-z0-9._-]{0,127}`) and is the config's `[project] id`.
 - `projects[].hash_version` is the version of `config_hash` and must be `2` (see the config schema, "Canonical bytes, config
   hash and project id"). An entry without it, or with another number, is refused with a message to register the project
   again. A `config_path` that names another `[project] id` than the entry's `project_id` is refused too.
@@ -68,13 +69,16 @@ Rules:
   is what keeps submissions isolated between projects.
 - `projects[].verifier_public_key` (optional, base64 Ed25519) is the key of the project's trusted verifier. Only a claim
   signed with it can close a function (`POST /verified`); a project without it can never show a function as confirmed.
-- `projects[].config_path` (optional) is the project's `.reddington/config.toml` on this machine. With it the command serves
-  the project's agent kit. The folder must pass the project check (`reddington-config-check project`, the same code the project's CI runs; see
-  [Committed project files](config-schema.md#committed-project-files)), or the project is not registered and the start stops.
-  The file must hash to `config_hash`, and a function list it names is read from the same folder and
-  checked against its pin; anything else stops the start. Without it the project has no kit and declares no pull request
-  labels. The server also reads `[landing] pr_labels` from this file and serves them in the signed manifest, which is where
-  `reddington-landing` learns the labels of its pull requests (see [Landing](LANDING.md#labels)).
+- `projects[].config_path` (optional) is the project's `.reddington/config.toml` on this machine: the host copy of the
+  config. With it the command serves the project's agent kit. The file must pass the config check, hash to `config_hash` and
+  name the project's `[project] id`, or the project is not registered and the start stops. The lists the config names are not
+  read from its folder: the server reads them from its own clone, at the project's base commit (see
+  [The base commit and the lists](#the-base-commit-and-the-lists)). Without `config_path` the project has no kit, no lists
+  and declares no pull request labels. The server also reads `[landing] pr_labels` from this file and serves them in the signed
+  manifest, which is where `reddington-landing` learns the labels of its pull requests (see [Landing](LANDING.md#labels)).
+  A server built without the clone (the library default, used by tests) still reads the lists from the folder of
+  `config_path` and checks them as the project's CI does (`reddington-config-check project`, see
+  [Committed project files](config-schema.md#committed-project-files)).
 - `SaveConfig` writes atomically with owner-only permissions. Config files never
   contain private keys, contributor PATs or tokens.
 
@@ -111,8 +115,8 @@ rejected by the router.
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/health` | `{"status":"ok"}` |
-| GET | `/projects` | Sorted public directory: `project_id`, `config_hash`, `hash_version`, `repo`, `base_commit` |
-| GET | `/manifest?project=&hash=` | Signed manifest for a registered generation |
+| GET | `/projects` | Sorted public directory: `project_id`, `config_hash`, `hash_version`, `repo`, `base_commit` (the current base, from the coordinator's state) |
+| GET | `/manifest?project=&hash=` | Signed manifest for a registered generation; its `base_commit` is the current base, and `functions_sha256`, `open_sha256` and `symbols_sha256` are the digests of the lists at it |
 | POST | `/lease` | Claim a deterministic shard, returns a signed lease |
 | POST | `/renew` | Extend a live lease |
 | POST | `/result` | Idempotent result intake (a match row of a function lease also writes a `match` ledger event: `<function> <row key>`) |
@@ -124,6 +128,7 @@ rejected by the router.
 | POST | `/giveup` | Hand a leased function back: `project`, `hash`, `function`, `lease_id`, `reason` (at most 200 characters, one line), optional `closest_source_sha256`; recorded as a `giveup` ledger event |
 | POST | `/verified` | The trusted verifier confirms a claimed match: `{"claim": {project, hash, function, row_key, optional size}, "signature"}` signed with the verifier key; needs an earlier `match` event for that row; recorded once as a `verified` ledger event (the optional `size`, 1 to 1048576, is the declared size of an open function and is added to the event detail; the page counts it as verified bytes when it lies within the function's gap) |
 | POST | `/refused` | The trusted verifier records that a function was left out of a landing because it broke the project's checks: `{"claim": {project, hash, function, reason}, "signature"}` signed with the verifier key; needs no earlier `match` event; `reason` is one public line of at most 200 characters; recorded once as a `refused` ledger event, detail `<function> <reason>` |
+| POST | `/base` | The project's landing reports the merge commit of a landing: `{"claim": {project, hash, commit}, "signature"}` signed with the verifier key; the coordinator checks the commit and moves the project's base to it (see [The base commit and the lists](#the-base-commit-and-the-lists)); recorded as a `base` ledger event, detail `<old commit> <new commit> landing` |
 | POST | `/connect` | An agent asks for a contributor identity: `project`, `public_key` (base64 Ed25519), `label` (printable ASCII, at most 64 characters). Returns an 8-character `code`, a `poll_token` (shown once) and `expires_in` (600). Held in memory only, at most 5 waiting per source address |
 | POST | `/connect/poll` | `{"poll_token"}`: 202 waiting, 403 denied, 410 expired or already collected, 200 `{contributor_id, project, fingerprint}` once, 404 unknown |
 | GET | `/metrics?project=&hash=` | Signed public aggregates |
@@ -218,7 +223,7 @@ Returns newline-delimited `protocol.LedgerEvent` JSON objects. With no filters
 it returns all events; `project` and `hash` restrict the view. This is how
 two-project isolation is observed: an event for project A never appears in a
 project B query. Events record `register`, `lease`, `renew` and `result`
-activity. The authoritative copy is
+activity, and `base` when a project's base commit moves. The authoritative copy is
 `<state_dir>/ledger.jsonl`, rewritten atomically on every mutation and reloaded
 at startup.
 
@@ -238,6 +243,65 @@ Returns a signed `SignedEnvelope` whose payload is:
 Only counts and public identifiers are exposed: no private paths, no state or
 signing-key locations, no contributor identities and no tokens. `project` and
 `hash` filters scope the feed to one generation.
+
+## The base commit and the lists
+
+The base commit of a project is state of the coordinator, not a line of its config. It is the commit that the manifest and
+`GET /projects` serve and whose lists the coordinator works from. The server binary keeps, for every registered project, its
+own clone of the project's repository, and reads the lists from the clone. The library default (`server.New` without
+`server.WithGit`) keeps no clone: it serves the registered `base_commit` and reads the lists from the folder of `config_path`.
+
+**State.** `<state_dir>/bases.json` holds the current base of each registration (`project_id`, `config_hash`,
+`base_commit`), written atomically as the ledger is. `<state_dir>/repos/<project_id>-<12 hex of the config hash>/` is a bare
+repository. The coordinator fetches it from the registration's `repo` URL with no credential (the projects are public) and
+never writes to the project. Git runs through an argument list, never a shell, with no prompt, no user configuration and only
+the http and https transports; every commit id (40 hex digits) and path is validated first. The server image installs `git`
+for this, and the state volume must hold the clones.
+
+**At start.** The coordinator takes `base_commit` of the config file as the initial base, then compares it with the persisted
+base, if there is one. It fetches only when a commit it needs is not in the clone yet.
+
+| Case | Result |
+|---|---|
+| no persisted base | the config's `base_commit` is the base and is persisted |
+| the config's commit is an ancestor of the persisted base (a stale config file) | the persisted base wins |
+| the persisted base is an ancestor of the config's commit (the operator moved it forward) | the config's commit wins, is persisted and is written to the ledger as a `base` event with the cause `config` |
+| neither is an ancestor of the other | the start stops with a message; remove `bases.json` after choosing the commit to start from |
+
+A commit the repository does not hold, or one that is not a full 40-digit id, stops the start too.
+
+**The lists.** The coordinator reads `.reddington/<list>` with `git show <base>:.reddington/<list>`: the function list, the
+open list and the symbol map that the config (the host copy at `config_path`) names. A list the config names that is missing at
+the commit, or a function list that does not parse (the symbol map must be present; it is not parsed), stops the start and
+refuses a move of the base. The coordinator ignores the `functions_sha256`,
+`open_sha256` and `symbols_sha256` pins of the config: it computes the SHA-256 of each list it read and serves the digests in
+the signed manifest, as `functions_sha256`, `open_sha256` and `symbols_sha256` beside `base_commit` (a field is left out when
+the project names no such list). A landing therefore needs no pin change to move the base, and the manifest then serves the
+new digest. The pin fields stay in the config schema, and the loader still requires a pin beside every list the config names
+(both or neither); the coordinator does not read their values. Slice 4 removes them and moves the worker to the served hashes. The host copy of the config stays what it was: the coordinator reads the
+labels, the kit and the identity from it.
+
+**Moving the base: POST /base.** When a landing merges, `reddington-landing` reports the merge commit. The body is
+`{"claim": {"project", "hash", "commit"}, "signature"}`; the signature is Ed25519 over the canonical JSON of the claim (the
+same form as the other claims), made with the project's verifier key, the key `POST /refused` uses. The claim has no time. A
+copy sent later is harmless, since the commit is then the base or an older commit, which is refused. The coordinator, with the
+signature checked first, does this, under a lock of its own per project:
+
+1. A commit that is the base already answers `200 {"recorded":false,"base":"<commit>"}` and changes nothing.
+2. It fetches the clone, and asks the remote for its default branch (never taken from the request).
+3. It requires that the commit exists, is reachable from `origin/<default branch>`, and descends from the current base
+   (`git merge-base --is-ancestor`; exit status 1 is a "no", any other failure is an error and not a "no").
+4. It reads the lists at the commit, which must be present and parse, and computes their digests.
+5. Only then does it write `bases.json`, append the `base` event to the ledger, switch to the new base and hand the new lists
+   to the kit. A failed write puts everything back.
+
+Any refusal changes nothing and returns `{"error":"<code>"}` (`lists_invalid` also carries a one-line `reason`): `400
+missing_parameters`, `bad_hash`, `bad_commit`; `404 unregistered_project`; `403 no_verifier`; `401 bad_signature`; `501
+base_unmanaged` (the server runs without the clone); `422 unknown_commit`, `422 lists_invalid`; `409 not_on_default_branch`,
+`409 not_a_descendant`; `502 git_unavailable`; `500 persist_error`, `500 reload_error`. The base moves forward only. A report
+that failed may be repeated, and a later landing's merge commit, a descendant of the one that was missed, moves the base the
+same way. The landing's report needs a merge commit: see [Requirement: merge commits](LANDING.md#requirement-merge-commits).
+The heartbeat is not built, so the base is served in the manifest and `GET /projects` and not in a heartbeat reply.
 
 ## Contributor identities
 

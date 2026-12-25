@@ -2,7 +2,9 @@
 #
 # Reddington coordinator server. Built and published by CI; hosts only pull it.
 # The image holds the server binary and a tiny entrypoint, and no secret, project config or key.
-# State (config, ledger, signing key) lives in the /var/lib/reddington volume.
+# State (config, ledger, signing key, base commits and the coordinator's clones of the project repositories) lives in the
+# /var/lib/reddington volume. git is installed because the coordinator fetches each project's public repository and reads its
+# lists with `git show`; it holds no credential.
 #
 # Build context is the repository root:
 #   docker build -f docker/server/Dockerfile .
@@ -24,7 +26,7 @@ ARG SERVER_UID=10002
 
 RUN set -eu; \
     apt-get update; \
-    apt-get install -y --no-install-recommends ca-certificates tini; \
+    apt-get install -y --no-install-recommends ca-certificates git tini; \
     rm -rf /var/lib/apt/lists/*; \
     useradd --uid "${SERVER_UID}" --no-create-home --home-dir /var/lib/reddington --shell /usr/sbin/nologin reddington; \
     install -d -o reddington -g reddington -m 0700 /var/lib/reddington /var/lib/reddington/state

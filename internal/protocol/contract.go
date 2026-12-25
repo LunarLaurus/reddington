@@ -21,6 +21,12 @@ type Manifest struct {
 	// PRLabels are the labels the project's config declares for the pull requests of its landings. It is omitted when
 	// empty, so the manifest of a project that declares none keeps its bytes.
 	PRLabels []string `json:"pr_labels,omitempty"`
+	// FunctionsSHA256, OpenSHA256 and SymbolsSHA256 are the SHA-256 of the function list, the open list and the symbol map at
+	// BaseCommit, computed by the coordinator from its own clone. Each is omitted when the project names no such list, so a
+	// manifest of a project without them keeps its bytes.
+	FunctionsSHA256 string `json:"functions_sha256,omitempty"`
+	OpenSHA256      string `json:"open_sha256,omitempty"`
+	SymbolsSHA256   string `json:"symbols_sha256,omitempty"`
 }
 
 // Lease is a time-limited claim on one shard.

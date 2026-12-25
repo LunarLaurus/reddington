@@ -126,15 +126,19 @@ type Refusal struct {
 
 // Report is the public result of a run. It holds no path, host or token.
 type Report struct {
-	Project     string           `json:"project"`
-	ReleaseTag  string           `json:"release_tag"`
-	Real        bool             `json:"real"`
-	BaseSHA     string           `json:"base_sha,omitempty"`
-	Branch      string           `json:"branch,omitempty"`
-	HeadSHA     string           `json:"head_sha,omitempty"`
-	PRNumber    int              `json:"pr_number,omitempty"`
-	PRURL       string           `json:"pr_url,omitempty"`
-	Merged      bool             `json:"merged"`
+	Project    string `json:"project"`
+	ReleaseTag string `json:"release_tag"`
+	Real       bool   `json:"real"`
+	BaseSHA    string `json:"base_sha,omitempty"`
+	Branch     string `json:"branch,omitempty"`
+	HeadSHA    string `json:"head_sha,omitempty"`
+	PRNumber   int    `json:"pr_number,omitempty"`
+	PRURL      string `json:"pr_url,omitempty"`
+	Merged     bool   `json:"merged"`
+	// MergeCommit is the merge commit of the pull request on the base branch, found after the merge when the ledger takes the
+	// base commit (BaseSink). BaseError is why the coordinator's base commit was not moved to it.
+	MergeCommit string           `json:"merge_commit,omitempty"`
+	BaseError   string           `json:"base_error,omitempty"`
 	Landed      []ReportFunction `json:"landed"`
 	Refused     []Refusal        `json:"refused"`
 	Deferred    int              `json:"deferred_functions"`

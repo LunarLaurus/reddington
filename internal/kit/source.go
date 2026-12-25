@@ -9,6 +9,7 @@ import (
 
 	"reddington/internal/adapters/x86/gate"
 	"reddington/internal/config"
+	"reddington/internal/projectcheck"
 	"reddington/internal/protocol"
 )
 
@@ -80,9 +81,61 @@ func (s *Source) Add(projectID, configPath, wantHash string) error {
 	if !strings.EqualFold(hash, wantHash) {
 		return fmt.Errorf("kit: %s has config hash %s, but the project is registered with hash %s", configPath, hash, wantHash)
 	}
-	p := &project{cfg: cfg, hash: hash, sizes: map[string]int{}}
+	var lists projectcheck.Lists
 	if cfg.Work.Functions != "" {
-		list, err := gate.LoadFunctions(filepath.Join(filepath.Dir(configPath), cfg.Work.Functions), cfg.Work.FunctionsSHA256)
+		raw, err := gate.ReadPinned(filepath.Join(filepath.Dir(configPath), cfg.Work.Functions), cfg.Work.FunctionsSHA256)
+		if err != nil {
+			return fmt.Errorf("kit: function list: %w", err)
+		}
+		lists.Functions = raw
+	}
+	if cfg.Work.Open != "" {
+		raw, err := gate.ReadPinned(filepath.Join(filepath.Dir(configPath), cfg.Work.Open), cfg.Work.OpenSHA256)
+		if err != nil {
+			return fmt.Errorf("kit: open list: function list: %w", err)
+		}
+		lists.Open = raw
+	}
+	return s.install(projectID, cfg, hash, lists)
+}
+
+// AddLists serves the project like Add, with the lists given as text instead of read from the config's folder. The caller has
+// already read them (projectcheck.ReadLists); this method parses them and checks no pin. The config at configPath is still loaded and must be the registered one.
+func (s *Source) AddLists(projectID, configPath, wantHash string, lists projectcheck.Lists) error {
+	cfg, err := config.LoadWith(configPath, config.Options{AllowHTTP: s.AllowHTTP})
+	if err != nil {
+		return fmt.Errorf("kit: load %s: %w", configPath, err)
+	}
+	if cfg.Project.ID != projectID {
+		return fmt.Errorf("kit: %s names project %q, but the project is registered as %q", configPath, cfg.Project.ID, projectID)
+	}
+	hash, err := config.ConfigHash(cfg)
+	if err != nil {
+		return fmt.Errorf("kit: hash %s: %w", configPath, err)
+	}
+	if !strings.EqualFold(hash, wantHash) {
+		return fmt.Errorf("kit: %s has config hash %s, but the project is registered with hash %s", configPath, hash, wantHash)
+	}
+	return s.install(projectID, cfg, hash, lists)
+}
+
+// SetLists replaces the lists of a project already added, for example after the coordinator's base commit moved. The old
+// lists stay in place when the new ones do not parse or the project is unknown.
+func (s *Source) SetLists(projectID string, lists projectcheck.Lists) error {
+	s.mu.RLock()
+	old, ok := s.projects[projectID]
+	s.mu.RUnlock()
+	if !ok {
+		return fmt.Errorf("kit: project %q is not served", projectID)
+	}
+	return s.install(projectID, old.cfg, old.hash, lists)
+}
+
+// install parses the lists and makes them the project's. A list that is nil is not named.
+func (s *Source) install(projectID string, cfg *config.Config, hash string, lists projectcheck.Lists) error {
+	p := &project{cfg: cfg, hash: hash, sizes: map[string]int{}}
+	if lists.Functions != nil {
+		list, err := gate.ParseFunctions(lists.Functions)
 		if err != nil {
 			return fmt.Errorf("kit: %w", err)
 		}
@@ -92,8 +145,8 @@ func (s *Source) Add(projectID, configPath, wantHash string) error {
 			p.sizes[fn.Name] = fn.Size
 		}
 	}
-	if cfg.Work.Open != "" {
-		open, err := gate.LoadFunctions(filepath.Join(filepath.Dir(configPath), cfg.Work.Open), cfg.Work.OpenSHA256)
+	if lists.Open != nil {
+		open, err := gate.ParseFunctions(lists.Open)
 		if err != nil {
 			return fmt.Errorf("kit: open list: %w", err)
 		}

@@ -135,8 +135,10 @@ there for its `--project` and `--config-hash`. A changed label list reaches the 
 ## Committed project files
 
 A project repository commits `.reddington/config.toml` and the files it names. `reddington-config-check project <checkout>`
-(for the project's CI) and the coordinator (before it registers a project whose entry names a `config_path`) run the same
-check, `internal/projectcheck`:
+(for the project's CI) and a coordinator that keeps no clone of the repository (before it registers a project whose entry names
+a `config_path`) run the same check, `internal/projectcheck`. The server binary keeps a clone: it checks only the config file
+and reads the lists from the clone at the base commit, without checking the pins (see
+[Server](server.md#the-base-commit-and-the-lists)).
 
 - the config exists and validates;
 - a project whose gate works one function at a time (`build.match_gate = "func-bytes"`) names, commits and pins `work.functions`
@@ -224,10 +226,15 @@ records the maintainer's decisions of 2026-12-24 and 2026-12-25. Today `[server]
 one.
 
 **Generation.** `base_commit` and the list hashes are generation: they are no longer in the hash, but they are still
-fields of the committed config, and the list hashes are not yet carried on result rows. Planned: the base commit becomes
-state of the coordinator, served in the manifest and the heartbeat reply, and the list pins leave the committed file.
-Until then the coordinator reads the lists once, when it starts, from the folder of `config_path`, and nothing ties that
-folder to `base_commit`.
+fields of the committed config, and the list hashes are not yet carried on result rows. Built (slice 3): the base commit is
+state of the coordinator, kept per registration, served in the manifest and `GET /projects`, and moved by a landing's signed
+report; the coordinator reads the lists from its own clone at that commit, computes their SHA-256 itself and serves the
+digests in the signed manifest beside `base_commit` (see [Server](server.md#the-base-commit-and-the-lists)). The coordinator
+ignores the `*_sha256` pins of the config: they remain in the schema, still required beside any list the config names, until slice 4 removes them. The
+`base_commit` of the committed file is not read by the coordinator either: its initial base is the `base_commit` of its own
+server config file. Still planned: the base commit is carried in the heartbeat reply (the heartbeat is not built), slice 4
+removes the list pins from the config and moves the worker to the served hashes, and the list hashes are carried on result
+rows.
 
 ## Public boundary
 

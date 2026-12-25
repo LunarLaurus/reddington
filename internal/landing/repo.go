@@ -238,6 +238,30 @@ func (r *Repo) CommitAll(ctx context.Context, message string) (string, error) {
 	return r.Head(ctx)
 }
 
+// MergeCommit finds the merge commit that put head on the base branch. It syncs the working copy to the remote's base branch and
+// walks the branch's first-parent history from the tip down to baseSHA for the commit whose second parent is head, which is
+// what a merge commit of the pull request has. A forge that squashed or rebased leaves no such commit, and that is an error.
+func (r *Repo) MergeCommit(ctx context.Context, baseSHA, head string) (string, error) {
+	if !shaLike.MatchString(baseSHA) || !shaLike.MatchString(head) {
+		return "", errors.New("landing: full commit ids are required")
+	}
+	tip, err := r.Sync(ctx)
+	if err != nil {
+		return "", err
+	}
+	out, err := r.run(ctx, false, "", "log", "--first-parent", "--format=%H %P", baseSHA+".."+tip)
+	if err != nil {
+		return "", err
+	}
+	for _, line := range strings.Split(out, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 3 && fields[2] == head && shaLike.MatchString(fields[0]) {
+			return fields[0], nil
+		}
+	}
+	return "", errors.New("landing: the base branch holds no merge commit of the pull request's head")
+}
+
 // Push sends the branch to the remote under the same name. It never forces: a branch that has diverged is refused.
 func (r *Repo) Push(ctx context.Context, branch string) error {
 	if !validBranch(branch) {

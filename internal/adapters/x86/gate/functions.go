@@ -82,13 +82,23 @@ func ReadPinned(file, wantSHA256 string) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", file, err)
 	}
-	if wantSHA256 != "" {
-		sum := sha256.Sum256(raw)
-		if got := hex.EncodeToString(sum[:]); !strings.EqualFold(got, wantSHA256) {
-			return nil, fmt.Errorf("%s does not match its pinned SHA-256 (pinned %s, file is %s)", file, strings.ToLower(wantSHA256), got)
-		}
+	if err := VerifyPinned(file, raw, wantSHA256); err != nil {
+		return nil, err
 	}
 	return raw, nil
+}
+
+// VerifyPinned checks bytes that were read elsewhere (a file of a git commit, say) against a pin. When wantSHA256 is not
+// empty, the SHA-256 of raw must equal it; name is only used in the message.
+func VerifyPinned(name string, raw []byte, wantSHA256 string) error {
+	if wantSHA256 == "" {
+		return nil
+	}
+	sum := sha256.Sum256(raw)
+	if got := hex.EncodeToString(sum[:]); !strings.EqualFold(got, wantSHA256) {
+		return fmt.Errorf("%s does not match its pinned SHA-256 (pinned %s, file is %s)", name, strings.ToLower(wantSHA256), got)
+	}
+	return nil
 }
 
 // ParseFunctions parses and validates the text of a function list.
