@@ -47,10 +47,10 @@ func (Family) Parse(raw []byte) (*object.Object, error) { return omf.Parse(raw) 
 func (Family) AddressFromName(name string) (uint32, bool) { return family.AddressFromName(name) }
 
 // switches lists the BCC32 switches that change code generation and nothing else: instruction set, optimisation (-G for
-// speed included), register variables, stack frame, alignment, calling convention, floating point, char signedness, string
-// merging, RTTI, exceptions, template and virtual-table handling, and warnings. Left out on purpose: -I -L -D -U (paths and macros), -B -E -T
-// (assembler), -S -P -H (assembly output, forced mode, pre-compiled headers), -o -n -e -l (names), -M -R (map and browser
-// files), -W -tW (target type) and -g -j (limits that stop the compile).
+// speed included), register variables, stack frame, alignment, calling convention, floating point, char signedness,
+// string merging, RTTI, exceptions, template and virtual-table handling, and warnings. Left out on purpose: -I -L -D -U
+// (paths and macros), -B -E -T (assembler), -S -P -H (assembly output, forced mode, pre-compiled headers), -o -n -e -l
+// (names), -M -R (map and browser files), -W -tW (target type) and -g -j (limits that stop the compile).
 var switches = regexp.MustCompile(`^-(` + strings.Join([]string{
 	`[345]`, `G`,
 	`O([12dxst]|-?[abcegilmpvzIWS])?`,
