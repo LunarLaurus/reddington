@@ -84,6 +84,14 @@ Files live in one OS-appropriate user-data folder:
   logs/
 ```
 
+## Install
+
+Each release has a zip for Windows and one for Linux (64-bit), built by CI, with a `.sha256` file beside each. A zip holds
+`reddington`, `reddington-worker`, `reddington-config-check`, `LICENSE`, `NOTICE` and a short `README.txt`. Unpack it anywhere;
+nothing is installed. Check it first with `sha256sum -c <zip name>.sha256`. See [Client](docs/client.md#install-and-run) for the
+names and the Windows check, and [CI](docs/CI.md#client-zips) for how they are built. Planned, not built: the same zips on the
+public GitHub release.
+
 ## Try it
 
 ```sh
@@ -159,8 +167,8 @@ Nothing in this section works yet. It records the maintainer's decisions of 2026
   [Config schema](docs/config-schema.md#planned-three-groups-and-an-optional-server-url-not-built).
 - **Native compilers.** Anachron-R `-r` programs run on every OS with no Wine, and the server cross-checks them against the
   original compiler under Wine. See [x86 projects](docs/X86.md#planned-native-compilers-and-the-wine-cross-check-not-built).
-- **Releases and MCP.** CI builds Windows and Linux client zips for the GitHub release, and the MCP is shared by the server
-  where it accepts public connections. See [Tier 1 MCP](docs/mcp.md#planned-a-shared-mcp-not-built).
+- **Releases and MCP.** CI already builds the Windows and Linux client zips on the Gitea release; planned is the export that
+  attaches them to the GitHub release. The MCP is shared by the server where it accepts public connections. See [Tier 1 MCP](docs/mcp.md#planned-a-shared-mcp-not-built).
 
 Open: the GUI toolkit, whether the translator is ported to Go or fetched as a binary, and whether the native compilers give
 the same verdicts as the Wine originals.

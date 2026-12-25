@@ -6,7 +6,26 @@ every byte, and caches them for later runs.
 
 ## Install and run
 
-Download `reddington` for your platform and run:
+Download the zip for your platform from the project's release page, check it, unpack it and run `reddington` from the
+unpacked folder. Nothing is installed.
+
+| Zip | For |
+|---|---|
+| `reddington-vX.Y.Z-windows-amd64.zip` | Windows, 64-bit |
+| `reddington-vX.Y.Z-linux-amd64.zip` | Linux, 64-bit |
+
+Each zip holds `reddington`, `reddington-worker` and `reddington-config-check` (with `.exe` on Windows), `LICENSE`, `NOTICE`
+and a short `README.txt`. Next to each zip is a `.sha256` file. Put both in one folder and check the zip before you unpack it:
+
+```
+sha256sum -c reddington-vX.Y.Z-linux-amd64.zip.sha256
+```
+
+On Windows, run `Get-FileHash reddington-vX.Y.Z-windows-amd64.zip -Algorithm SHA256` in PowerShell and compare the hash with the
+one in the `.sha256` file. The zips are built by CI on each release (see [CI](CI.md#client-zips)). Planned, not built: the same
+zips on the public GitHub release.
+
+Then run:
 
 ```
 reddington --repo https://github.com/jaytheham/body-harvest-decompilation
@@ -134,8 +153,8 @@ describes what the code does today.
 **What exists today.** `reddington` sets up assets and checks the target, then serves the status page. `reddington-worker`
 does one function per run (`connect`, `preflight` and `keygen` are its other commands). The loop that walks the open list,
 asks `/bands` and `/packet` and starts the worker once per function exists only as shell, `docker/worker-x86/open-loop.sh`
-inside the worker-x86 image. CI publishes two Docker images and a release with notes only; no job in this repository builds a
-client zip.
+inside the worker-x86 image. CI publishes two Docker images and, on each release, a Windows and a Linux zip of today's client
+commands (see [Install and run](#install-and-run)).
 
 **One binary.** `reddington` does the setup, then runs the loop itself in Go: it asks the server for work, runs the worker
 code in the same process and sends heartbeats (see [the server](server.md#planned-server-management-not-built)).
