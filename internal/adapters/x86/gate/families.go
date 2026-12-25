@@ -4,6 +4,7 @@ import (
 	"reddington/internal/adapters/x86/family"
 	"reddington/internal/adapters/x86/family/borland"
 	"reddington/internal/adapters/x86/family/msc16"
+	"reddington/internal/adapters/x86/family/msc386"
 	"reddington/internal/adapters/x86/family/msvc"
 	"reddington/internal/adapters/x86/object"
 )
@@ -36,6 +37,7 @@ var families = map[string]compilerFamily{
 	"borland": borland.Family{},
 	"msvc":    msvc.Family{},
 	"msc16":   msc16.Family{},
+	"msc386":  msc386.Family{},
 }
 
 // familyFor returns the family of the default profile for objFormat ("omf" or "coff"; empty means "omf"), which is how

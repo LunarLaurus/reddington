@@ -50,7 +50,9 @@ type Family struct {
 
 // Families are the code map rules of every compiler family the gate can run. A profile's Family names its entry.
 var Families = map[string]Family{
-	"msvc":    {Fill: []byte{0xCC, 0x90}},
+	"msvc": {Fill: []byte{0xCC, 0x90}},
+	// Microsoft's early 32-bit C compilers pad with nop.
+	"msc386":  {Fill: []byte{0xCC, 0x90}},
 	"borland": {Fill: []byte{0x00, 0xCC, 0x90}, DeadTails: true},
 }
 

@@ -20,7 +20,7 @@ func TestTheProfileTableIsConsistent(t *testing.T) {
 			t.Errorf("%s: an id is lower case with hyphens", p.ID)
 		}
 		if p.Runnable {
-			if p.Family != "borland" && p.Family != "msvc" && p.Family != "msc16" {
+			if p.Family != "borland" && p.Family != "msvc" && p.Family != "msc16" && p.Family != "msc386" {
 				t.Errorf("%s is runnable but family %s has no package", p.ID, p.Family)
 			}
 			if p.ObjFormat != "omf" && p.ObjFormat != "coff" {
@@ -60,6 +60,13 @@ func TestLookupAndDefault(t *testing.T) {
 	}
 	if len(IDs()) != len(Profiles) {
 		t.Error("IDs lost an entry")
+	}
+}
+
+func TestCl386Of1991TargetsPEAndRunsRecompiledOnly(t *testing.T) {
+	p, ok := Lookup("msc-6.0-386")
+	if !ok || !p.Runnable || !p.PE() || p.ObjFormat != "omf" || len(p.Programs) != 2 || !p.Programs[1].Recompiled {
+		t.Fatalf("msc-6.0-386 = %+v, %v", p, ok)
 	}
 }
 

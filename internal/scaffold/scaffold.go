@@ -45,6 +45,8 @@ var (
 var DefaultFlags = map[string]string{
 	"borland": "-3",
 	"msvc":    "/O2",
+	// msc386 is not measured: /G3 /Ox is the example of the family's own test, a place to start from.
+	"msc386": "/G3 /Ox",
 }
 
 // DefaultSets are the switch sets the flags generator tries after the ones a project's matched functions use, so a function
@@ -53,6 +55,7 @@ var DefaultFlags = map[string]string{
 var DefaultSets = map[string][]string{
 	"borland": {"-3", "-3 -r-", "-3 -O1", "-3 -O1 -r-", "-3 -O2", "-3 -O2 -r-"},
 	"msvc":    {"/O2", "/O1", "/Ox", "/Od", "/O2 /Oy-", "/O1 /Oy-"},
+	"msc386":  {"/G3 /Ox", "/G3 /O1", "/G3 /O2", "/G3 /Od"},
 }
 
 // Options describe the project to write.

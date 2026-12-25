@@ -29,7 +29,7 @@ func TestCheckSwitchesForFollowsTheGatesChoiceOfCompiler(t *testing.T) {
 }
 
 func TestHasFamilyNamesTheFamiliesTheGateCanCheck(t *testing.T) {
-	for name, want := range map[string]bool{"borland": true, "msvc": true, "msc16": true, "watcom": false, "": false} {
+	for name, want := range map[string]bool{"borland": true, "msvc": true, "msc16": true, "msc386": true, "watcom": false, "": false} {
 		if HasFamily(name) != want {
 			t.Errorf("HasFamily(%q) = %v, want %v", name, !want, want)
 		}
