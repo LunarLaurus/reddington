@@ -21,10 +21,11 @@ A key file holds one line. A public key file is the standard padded base64 of th
 private key file is the fixed prefix `reddington-private-key-v1:` followed by the standard padded base64 of the 32-byte
 seed. Every command that wants a public key refuses a file with that prefix, and every command that wants a private
 key requires it, so the two files cannot be swapped: a private key can never be signed into a public key change.
-`reddington-release keygen` writes both files with mode 600 and never prints the private key. It refuses to run on
-Windows, where a new file inherits its folder's ACL and the mode cannot make it owner-only: make keys on Linux or
-macOS. `sign` and `root-sign` do not check a key file's permissions, so keep a private key file owner-only wherever it
-is copied.
+`reddington-release keygen` writes both files owner-only and never prints the private key. On Linux and macOS the files
+have mode 600. On Windows, where a new file otherwise inherits its folder's ACL, each gets a DACL that is protected from
+inheritance and allows the current user alone, set in the call that creates the file and read back after writing. A
+file that is not owner-only is removed and keygen fails. On Windows the folder must be on an NTFS volume. `sign` and
+`root-sign` do not check a key file's permissions, so keep a private key file owner-only wherever it is copied.
 
 A public key must be the canonical encoding of a curve point whose order is not a divisor of 8. A key file, a key
 change and the trusted state all refuse anything else. The Go standard library checks neither, and with a small-order
@@ -200,8 +201,7 @@ reddington-release root-sign --root-key root.key --type revoke --sequence 1 --ke
 reddington-release verify --file revoke.json --root-key root.pub
 ```
 
-- `keygen` writes two new files, both mode 600, and prints the public key and its key id. It never replaces a file, and
-  it refuses to run on Windows.
+- `keygen` writes two new owner-only files and prints the public key and its key id. It never replaces a file.
 - `sign` reads a draft (the release fields in any order and layout; at least `version`, `sequence`, `clients` and
   `server_image`; no other field), fills in `type`,
   `key_id` and `channel`, sorts the clients, and writes the canonical release file and its `.sig`. A draft field that is
@@ -213,7 +213,7 @@ reddington-release verify --file revoke.json --root-key root.pub
 - `root-sign` writes a key change (`--new-key`), a revocation (`--key-id`) or an unblock (`--key-id` or `--version`) and
   its `.sig`.
 
-Every output file is new, and mode 600 on Linux and macOS; a refusal exits 1 and names the reason. The flags are listed in
+Every output file is new and owner-only (mode 600, or the owner-only DACL on Windows); a refusal exits 1 and names the reason. The flags are listed in
 [Settings](settings.md).
 
 ## Not built

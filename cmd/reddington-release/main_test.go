@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"reddington/internal/platform"
 	"reddington/internal/releasesign"
 )
 
@@ -20,27 +21,39 @@ func runCmd(args ...string) (int, string, string) {
 	return code, out.String(), errw.String()
 }
 
-// onOS makes keygen act as on os for the rest of the test.
-func onOS(t *testing.T, os string) {
-	t.Helper()
-	saved := goos
-	goos = os
-	t.Cleanup(func() { goos = saved })
-}
-
-// On Windows a new file inherits its folder's ACL, so mode 600 is not enforced and keygen refuses to write a private key
-// there at all. It writes nothing and says why.
-func TestKeygenRefusesOnWindows(t *testing.T) {
-	onOS(t, "windows")
+// keygen runs on every OS, Windows included, and both key files it writes are owner-only: mode 0600 on Linux and macOS,
+// and on Windows a protected DACL for the current user alone (platform.CheckOwnerOnly reads the real DACL back there).
+func TestKeygenWritesOwnerOnlyKeys(t *testing.T) {
 	dir := t.TempDir()
 	priv, pub := filepath.Join(dir, "k.key"), filepath.Join(dir, "k.pub")
 	code, out, errw := runCmd("keygen", "--private-key", priv, "--public-key", pub)
-	if code != 1 || out != "" || !strings.Contains(errw, "Windows") {
+	if code != 0 || !strings.HasPrefix(out, "public_key: ") {
 		t.Fatalf("keygen on Windows: exit %d, stdout %q, stderr %q", code, out, errw)
 	}
 	for _, path := range []string{priv, pub} {
+		if err := platform.CheckOwnerOnly(path); err != nil {
+			t.Errorf("%s is not owner-only: %v", path, err)
+		}
+	}
+	if _, _, err := readPrivateKey(priv); err != nil {
+		t.Fatalf("the private key does not read back: %v", err)
+	}
+}
+
+// If the protection read back after writing is not owner-only, keygen removes both files, prints no key and fails.
+func TestKeygenRemovesKeysThatAreNotOwnerOnly(t *testing.T) {
+	saved := checkOutputFile
+	checkOutputFile = func(string) error { return platform.ErrNotOwnerOnly }
+	t.Cleanup(func() { checkOutputFile = saved })
+	dir := t.TempDir()
+	priv, pub := filepath.Join(dir, "k.key"), filepath.Join(dir, "k.pub")
+	code, out, errw := runCmd("keygen", "--private-key", priv, "--public-key", pub)
+	if code != 1 || out != "" || !strings.Contains(errw, "not owner-only") {
+		t.Fatalf("exit %d, stdout %q, stderr %q", code, out, errw)
+	}
+	for _, path := range []string{priv, pub} {
 		if _, err := os.Stat(path); !os.IsNotExist(err) {
-			t.Fatalf("keygen on Windows left %s behind", path)
+			t.Fatalf("%s was left behind", path)
 		}
 	}
 }
@@ -48,7 +61,6 @@ func TestKeygenRefusesOnWindows(t *testing.T) {
 // keygen makes a key pair under dir and returns the two paths and the key id it printed.
 func keygen(t *testing.T, dir, name string) (priv, pub, keyID string) {
 	t.Helper()
-	onOS(t, "linux")
 	priv, pub = filepath.Join(dir, name+".key"), filepath.Join(dir, name+".pub")
 	code, out, errw := runCmd("keygen", "--private-key", priv, "--public-key", pub)
 	if code != 0 {
@@ -64,6 +76,9 @@ func keygen(t *testing.T, dir, name string) (priv, pub, keyID string) {
 		t.Fatal("keygen printed the private key, or wrote no prefixed seed")
 	}
 	for _, path := range []string{priv, pub} {
+		if err := platform.CheckOwnerOnly(path); err != nil {
+			t.Errorf("%s is not owner-only: %v", path, err)
+		}
 		info, err := os.Stat(path)
 		if err != nil {
 			t.Fatal(err)

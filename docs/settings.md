@@ -155,8 +155,8 @@ changed on the way, but anyone on the network can read them. project.repo always
 
 | Setting | Flag | Variable | Default | Type | Description |
 |---|---|---|---|---|---|
-| release.keygen_private_key | --private-key | flag only: a per-run argument: each key gets its own file | empty | string | the new file (mode 600; keygen refuses on Windows) the Ed25519 private key seed is written to; an existing file is never replaced (required) |
-| release.keygen_public_key | --public-key | flag only: a per-run argument: each key gets its own file | empty | string | the new file (mode 600) the public key is written to, in base64; an existing file is never replaced (required) |
+| release.keygen_private_key | --private-key | flag only: a per-run argument: each key gets its own file | empty | string | the new owner-only file (mode 600, or on Windows a protected DACL for your account alone) the Ed25519 private key seed is written to; an existing file is never replaced (required) |
+| release.keygen_public_key | --public-key | flag only: a per-run argument: each key gets its own file | empty | string | the new owner-only file the public key is written to, in base64; an existing file is never replaced (required) |
 
 ## reddington-release root-sign
 

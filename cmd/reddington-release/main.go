@@ -19,8 +19,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 
+	"reddington/internal/platform"
 	"reddington/internal/releasesign"
 	"reddington/internal/settings"
 )
@@ -28,15 +28,16 @@ import (
 const usage = `usage: reddington-release <command> [flags]
 
 commands:
-  keygen     write a new key pair to two new files (mode 600; refused on Windows); the private key is never printed
+  keygen     write a new key pair to two new owner-only files; the private key is never printed
   sign       sign a release file with the release key
   verify     verify a release file or a root-signed statement against the keys and sequences given
   root-sign  sign a key change, revocation or unblock with the root key
 
 Run reddington-release <command> -h for its flags.`
 
-// goos is the operating system keygen runs on. Tests set it to run both sides of the Windows refusal on every OS.
-var goos = runtime.GOOS
+// checkOutputFile reads back a written file's protection (platform.CheckOwnerOnly). Tests replace it to run the
+// failure path on every OS.
+var checkOutputFile = platform.CheckOwnerOnly
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
@@ -103,13 +104,6 @@ func runKeygen(args []string, stdout, stderr io.Writer) int {
 	if filepath.Clean(privPath) == filepath.Clean(pubPath) {
 		_, _ = fmt.Fprintln(stderr, "keygen: --private-key and --public-key must be different files")
 		return 2
-	}
-	if goos == "windows" {
-		// A new file on Windows inherits its folder's ACL (often readable by every user), and Go's file mode does not
-		// change that, so the promise of an owner-only file cannot be kept here.
-		_, _ = fmt.Fprintln(stderr, "keygen: refused on Windows: a new file there inherits its folder's ACL, so the "+
-			"private key could not be made owner-only; make keys on Linux or macOS")
-		return 1
 	}
 	seed, pub, err := releasesign.GenerateKey()
 	if err != nil {
@@ -443,24 +437,30 @@ func writePair(path string, data, sig []byte) error {
 	return nil
 }
 
-// writeNew creates path with mode 0600 and writes data to it. It refuses when path already exists, and removes a file it
-// created but could not finish writing.
+// writeNew creates path so that only the current user can open it (mode 0600, or on Windows a protected DACL for the
+// current user alone, set in the create call; see platform.CreateOwnerOnly) and writes data to it. It refuses when path
+// already exists. After writing it reads the protection back once more; a file it could not finish writing, or that is
+// not owner-only, is removed.
 func writeNew(path string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return fmt.Errorf("cannot create the directory of %s", path)
 	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // G304: the operator names the file
+	f, err := platform.CreateOwnerOnly(path)
 	if errors.Is(err, os.ErrExist) {
 		return fmt.Errorf("%s already exists; an existing file is never replaced", path)
 	}
 	if err != nil {
-		return fmt.Errorf("cannot create %s", path)
+		return fmt.Errorf("cannot create %s owner-only: %w", path, err)
 	}
 	_, werr := f.Write(data)
 	cerr := f.Close()
 	if werr != nil || cerr != nil {
 		_ = os.Remove(path)
 		return fmt.Errorf("cannot write %s", path)
+	}
+	if err := checkOutputFile(path); err != nil {
+		_ = os.Remove(path)
+		return fmt.Errorf("removed %s, because it is not owner-only: %w", path, err)
 	}
 	return nil
 }

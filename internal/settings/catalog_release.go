@@ -6,11 +6,11 @@ var (
 	// ReleaseKeygenPrivateKey is where keygen writes the new private key.
 	ReleaseKeygenPrivateKey = define(Spec{Key: "release.keygen_private_key", Command: "reddington-release keygen",
 		Flag: "private-key", FlagOnly: "a per-run argument: each key gets its own file",
-		Help: "the new file (mode 600; keygen refuses on Windows) the Ed25519 private key seed is written to; an existing file is never replaced (required)"})
+		Help: "the new owner-only file (mode 600, or on Windows a protected DACL for your account alone) the Ed25519 private key seed is written to; an existing file is never replaced (required)"})
 	// ReleaseKeygenPublicKey is where keygen writes the new public key.
 	ReleaseKeygenPublicKey = define(Spec{Key: "release.keygen_public_key", Command: "reddington-release keygen",
 		Flag: "public-key", FlagOnly: "a per-run argument: each key gets its own file",
-		Help: "the new file (mode 600) the public key is written to, in base64; an existing file is never replaced (required)"})
+		Help: "the new owner-only file the public key is written to, in base64; an existing file is never replaced (required)"})
 
 	// ReleaseSignKey is the release key's private key file.
 	ReleaseSignKey = define(Spec{Key: "release.sign_key", Command: "reddington-release sign", Flag: "key",
