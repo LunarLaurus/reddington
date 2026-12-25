@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"reddington/internal/platform"
 	"reddington/internal/settings"
 	"reddington/internal/worker"
 )
@@ -47,24 +48,33 @@ func runKeygen(args []string, out, errw io.Writer, lookup func(string) string) i
 	return 0
 }
 
-// writeNewSecret creates path with mode 0600 and writes data to it. It refuses when path already exists, and removes a
-// file it created but could not finish writing.
+// checkSecretFile reads back a written secret file's protection. Tests replace it to run the failure path on every OS.
+var checkSecretFile = platform.CheckOwnerOnly
+
+// writeNewSecret creates path so that only the current user can open it (mode 0600, or on Windows a protected DACL
+// for the current user alone; see platform.CreateOwnerOnly) and writes data to it. It refuses when path already exists.
+// After writing, it reads the protection back once more; a file it could not finish writing, or that is not
+// owner-only, is removed.
 func writeNewSecret(path string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return fmt.Errorf("cannot create the directory of %s", path)
 	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) //nolint:gosec // G304: the operator names the file
+	f, err := platform.CreateOwnerOnly(path)
 	if errors.Is(err, os.ErrExist) {
 		return fmt.Errorf("%s already exists; an existing seed is never replaced", path)
 	}
 	if err != nil {
-		return fmt.Errorf("cannot create %s", path)
+		return fmt.Errorf("cannot create %s owner-only: %w", path, err)
 	}
 	_, werr := f.Write(data)
 	cerr := f.Close()
 	if werr != nil || cerr != nil {
 		_ = os.Remove(path)
 		return fmt.Errorf("cannot write %s", path)
+	}
+	if err := checkSecretFile(path); err != nil {
+		_ = os.Remove(path)
+		return fmt.Errorf("removed %s, because it is not owner-only: %w", path, err)
 	}
 	return nil
 }

@@ -24,6 +24,7 @@ const (
 	classRefused
 	classCompileFailed
 	classError
+	classMoved
 )
 
 // classify says which class a result falls in.
@@ -39,6 +40,8 @@ func classify(r gate.Result) int {
 		return classError
 	case r.Verdict.Same:
 		return classSame
+	case r.Verdict.Moved:
+		return classMoved
 	}
 	return classDifferent
 }
@@ -46,19 +49,34 @@ func classify(r gate.Result) int {
 // verdictWord is the first word of a function's line.
 var verdictWord = map[int]string{
 	classSame: "SAME", classDifferent: "DIFFERENT", classRefused: "REFUSED", classCompileFailed: "COMPILE-FAILED", classError: "ERROR",
+	classMoved: "SAME-MOVED",
 }
 
-// summary counts the results of a regress run.
+// exitMoved is the exit code of a run whose worst result is a SAME-MOVED that was not expected: it proves less than SAME, so
+// it never exits 0 unless the function is listed in --expect-moved.
+const exitMoved = 4
+
+// summary counts the results of a regress run. MovedUnexpected counts the SAME-MOVED functions that --expect-moved does not
+// list.
 type summary struct {
-	Functions, Same, Different, Refused, CompileFailed, Errors, Resolved, Masked int
+	Functions, Same, Moved, MovedUnexpected, Different, Refused, CompileFailed, Errors, Resolved, Masked int
 }
 
-func summarize(results []gate.Result) summary {
+// summarize counts results with no function expected to be SAME-MOVED.
+func summarize(results []gate.Result) summary { return summarizeExpecting(results, nil) }
+
+// summarizeExpecting counts results; expected holds the addresses whose SAME-MOVED verdict --expect-moved accepts.
+func summarizeExpecting(results []gate.Result, expected map[uint32]bool) summary {
 	s := summary{Functions: len(results)}
 	for _, r := range results {
 		switch classify(r) {
 		case classSame:
 			s.Same++
+		case classMoved:
+			s.Moved++
+			if !expected[r.Function.Address] {
+				s.MovedUnexpected++
+			}
 		case classDifferent:
 			s.Different++
 		case classRefused:
@@ -74,7 +92,8 @@ func summarize(results []gate.Result) summary {
 	return s
 }
 
-// exitCode is 3 for any error, else 2 for any refusal or compile failure, else 1 for any difference, else 0.
+// exitCode is 3 for any error, else 2 for any refusal or compile failure, else 1 for any difference, else 4 for any
+// SAME-MOVED that is not expected, else 0.
 func (s summary) exitCode() int {
 	switch {
 	case s.Errors > 0:
@@ -83,17 +102,25 @@ func (s summary) exitCode() int {
 		return 2
 	case s.Different > 0:
 		return 1
+	case s.MovedUnexpected > 0:
+		return exitMoved
 	}
 	return 0
 }
 
 func (s summary) line() string {
-	errs := ""
+	errs, moved := "", ""
+	switch {
+	case s.Moved > 0 && s.MovedUnexpected < s.Moved:
+		moved = fmt.Sprintf(" %d SAME-MOVED (%d expected),", s.Moved, s.Moved-s.MovedUnexpected)
+	case s.Moved > 0:
+		moved = fmt.Sprintf(" %d SAME-MOVED,", s.Moved)
+	}
 	if s.Errors > 0 {
 		errs = fmt.Sprintf(" %d errors,", s.Errors)
 	}
-	return fmt.Sprintf("%d functions: %d SAME, %d DIFFERENT, %d refused, %d compile failed,%s %d resolved references, %d masked",
-		s.Functions, s.Same, s.Different, s.Refused, s.CompileFailed, errs, s.Resolved, s.Masked)
+	return fmt.Sprintf("%d functions: %d SAME,%s %d DIFFERENT, %d refused, %d compile failed,%s %d resolved references, %d masked",
+		s.Functions, s.Same, moved, s.Different, s.Refused, s.CompileFailed, errs, s.Resolved, s.Masked)
 }
 
 // detail is the text after the verdict word.
@@ -112,8 +139,12 @@ func runRegress(args []string, stdout, stderr io.Writer, runner gate.Runner) int
 	asJSON := c.set.Bool(settings.X86JSON)
 	table := c.set.String(settings.X86CSV)
 	inlineTable := c.set.String(settings.X86InlineCSV)
+	expectMoved := c.set.String(settings.X86ExpectMoved)
 	if err := parse(fs, args, c); err != nil {
 		return usageError(stderr, err.Error())
+	}
+	if *expectMoved != "" && !*c.movedBlocks {
+		return usageError(stderr, "--expect-moved needs --moved-blocks")
 	}
 	if *jobs < 1 {
 		return usageError(stderr, fmt.Sprintf("--jobs %d is below 1", *jobs))
@@ -122,8 +153,14 @@ func runRegress(args []string, stdout, stderr io.Writer, runner gate.Runner) int
 	if err != nil {
 		return usageError(stderr, err.Error())
 	}
+	var expected map[uint32]bool
+	if *expectMoved != "" {
+		if expected, err = loadExpectedMoved(*expectMoved, list); err != nil {
+			return usageError(stderr, err.Error())
+		}
+	}
 	results := gate.RunAll(context.Background(), cfg, list, *jobs, runner)
-	sum := summarize(results)
+	sum := summarizeExpecting(results, expected)
 	if *table != "" {
 		if err := writeTable(*table, results, sum); err != nil {
 			return usageError(stderr, err.Error())
@@ -161,14 +198,17 @@ type jsonFunction struct {
 
 // jsonSummary is the totals in the JSON report.
 type jsonSummary struct {
-	Functions     int `json:"functions"`
-	Same          int `json:"same"`
-	Different     int `json:"different"`
-	Refused       int `json:"refused"`
-	CompileFailed int `json:"compile_failed"`
-	Errors        int `json:"errors"`
-	Resolved      int `json:"resolved"`
-	Masked        int `json:"masked"`
+	Functions int `json:"functions"`
+	Same      int `json:"same"`
+	Moved     int `json:"same_moved,omitempty"`
+	// MovedUnexpected is how many SAME-MOVED functions --expect-moved does not list; any makes the exit code 4.
+	MovedUnexpected int `json:"same_moved_unexpected,omitempty"`
+	Different       int `json:"different"`
+	Refused         int `json:"refused"`
+	CompileFailed   int `json:"compile_failed"`
+	Errors          int `json:"errors"`
+	Resolved        int `json:"resolved"`
+	Masked          int `json:"masked"`
 }
 
 // jsonReport is the whole JSON document. The field order is the order of the output and does not change.

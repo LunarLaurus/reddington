@@ -127,6 +127,9 @@ func walkExceptionCode(obj *object.Object, segIdx int, offset, address, site uin
 func checkCodeFixup(obj *object.Object, segIdx int, fx object.Fixup, stored, found, at, base uint32, where string, depth int,
 	img imageReader, syms symbolResolver, dt *dataTables, st *dataTableState) string {
 	switch {
+	case dt.inline.moved.symbolInside(fx.Symbol, stored):
+		return fmt.Sprintf("%s: the fixup at address 0x%08x refers into the function under test, whose blocks lie elsewhere",
+			where, at)
 	case fx.Symbol != "":
 		target, known := syms.resolve(fx.Symbol)
 		if !known {

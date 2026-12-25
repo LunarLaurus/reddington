@@ -220,6 +220,9 @@ func walkDataTable(obj *object.Object, segIdx int, offset, address, site uint32,
 		switch {
 		case fx.Relative:
 			st.mask(4, fmt.Sprintf("the relative fixup at address 0x%08x", at))
+		case dt.inline.moved.symbolInside(fx.Symbol, stored) || (fx.Symbol == "" && dt.inline.moved.inside(fx.TargetSegment-1, stored)):
+			return fmt.Sprintf("%s: the pointer at address 0x%08x refers into the function under test, whose blocks lie elsewhere",
+				where, at)
 		case fx.Symbol != "":
 			target, known := syms.resolve(fx.Symbol)
 			if !known {

@@ -41,3 +41,25 @@ var (
 		FlagOnly: "a per-run argument",
 		Help:     "function-list: source (name fn_ADDRESS only when the source mentions it) or multi (always, except for a function of a file with several functions whose source does not mention it)"})
 )
+
+// Settings of reddington-tools publish-pages.
+var (
+	// ToolsSite is the folder publish-pages publishes.
+	ToolsSite = define(Spec{Key: "tools.site", Command: "reddington-tools", Flag: "site", FlagOnly: "a per-run argument",
+		Help: "publish-pages: the folder to publish (default: site in the repository)"})
+	// ToolsPagesRepo is the source repository of publish-pages.
+	ToolsPagesRepo = define(Spec{Key: "tools.pages_repo", Command: "reddington-tools", Flag: "repo", FlagOnly: "a per-run argument",
+		Help: "publish-pages: the source repository, whose origin and git identity are used (default: the current one)"})
+	// ToolsRemote is where publish-pages publishes.
+	ToolsRemote = define(Spec{Key: "tools.remote", Command: "reddington-tools", Flag: "remote", FlagOnly: "a per-run argument",
+		Help: "publish-pages: the URL or path of the repository to publish to (default: the origin of the source repository)"})
+	// ToolsBranch is the branch publish-pages publishes on.
+	ToolsBranch = define(Spec{Key: "tools.branch", Command: "reddington-tools", Flag: "branch", Default: "gh-pages", FlagOnly: "a per-run argument",
+		Help: "publish-pages: the branch to publish on"})
+	// ToolsMessage is the commit message of a publication.
+	ToolsMessage = define(Spec{Key: "tools.message", Command: "reddington-tools", Flag: "message", Default: "chore: update progress data",
+		FlagOnly: "a per-run argument", Help: "publish-pages: the commit message"})
+	// ToolsPush makes publish-pages commit and push.
+	ToolsPush = define(Spec{Key: "tools.push", Command: "reddington-tools", Flag: "push", Kind: KindBool, FlagOnly: "an explicit opt-in: nothing may be published by default",
+		Help: "publish-pages: commit and push; without it nothing leaves this machine"})
+)

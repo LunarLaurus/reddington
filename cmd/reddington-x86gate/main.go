@@ -3,7 +3,8 @@
 // command of an x86 project.
 //
 // Exit codes: 0 same bytes, 1 different bytes, 2 the compile failed or the source was refused, 3 bad arguments or an
-// unreadable file. It prints one line.
+// unreadable file, 4 SAME-MOVED (with --moved-blocks: the same instructions, with blocks that lie elsewhere; never a
+// match). It prints one line.
 //
 // The first argument may also be a subcommand: regress checks every function of a list, and stitch writes the compiled
 // bytes of a list into a copy of the target image, scaffold writes a new decompilation repository for a target, and open
@@ -71,7 +72,7 @@ type common struct {
 	compilerProgram, compilerKind, symbolsFile                      *string
 	functionsSHA, symbolsSHA                                        *string
 	maxMasked                                                       *int
-	strictPaths, fromNames, fromHeader                              *bool
+	strictPaths, fromNames, fromHeader, movedBlocks                 *bool
 	includeDirs, importLibs                                         *[]string
 }
 
@@ -96,6 +97,7 @@ func addCommon(fs *flag.FlagSet) *common {
 		strictPaths:     set.Bool(settings.X86StrictPaths),
 		fromHeader:      set.Bool(settings.X86FlagsFromHeader),
 		fromNames:       set.Bool(settings.X86SymbolsFromNames),
+		movedBlocks:     set.Bool(settings.X86MovedBlocks),
 		symbolsFile:     set.String(settings.X86SymbolsFile),
 	}
 }
@@ -148,6 +150,7 @@ func (c *common) load(stderr io.Writer) (gate.Config, []gate.Function, error) {
 		Target: *c.target, CompilerDir: *c.compilerDir, CompilerProgram: *c.compilerProgram, CompilerKind: *c.compilerKind,
 		Runner: *c.runnerMode, ObjFormat: *c.objFormat, Compiler: *c.compiler, MaxMasked: *c.maxMasked,
 		SymbolsFromNames: *c.fromNames, FlagsFromHeader: *c.fromHeader, IncludeDirs: []string(*c.includeDirs),
+		MovedBlocks: *c.movedBlocks,
 	}
 	if cfg.Compiler != "" {
 		ev, err := gate.CheckEvidence(cfg.Target, cfg.Compiler, cfg.ObjFormat)
@@ -215,6 +218,9 @@ func runSingle(args []string, stdout, stderr io.Writer, runner gate.Runner) int 
 	case verdict.Same:
 		_, _ = fmt.Fprintln(stdout, "SAME "+verdict.Reason)
 		return 0
+	case verdict.Moved:
+		_, _ = fmt.Fprintln(stdout, "SAME-MOVED "+verdict.Reason)
+		return exitMoved
 	}
 	line := "DIFFERENT " + oneLine(verdict.Reason)
 	if verdict.Distance != nil {

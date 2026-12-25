@@ -19,12 +19,13 @@ import (
 	"reddington/internal/tools/publiccheck"
 )
 
-const usageText = "usage: reddington-tools public-check [--staged | --history | --dir PATH] [--repo PATH] | function-list (--write | --check | --sha256) [--src src] [--out FILE] [--prefix tl] [--symbol source|multi]"
+const usageText = "usage: reddington-tools public-check [--staged | --history | --dir PATH] [--repo PATH] | publish-pages [--site site] [--remote URL_OR_PATH] [--branch gh-pages] [--push] | function-list (--write | --check | --sha256) [--src src] [--out FILE] [--prefix tl] [--symbol source|multi]"
 
 // commands are the subcommands, each a function of its arguments and the two output streams that returns the exit code.
 var commands = map[string]func(args []string, stdout, stderr io.Writer) int{
 	"function-list": runFunctionList,
 	"public-check":  runPublicCheck,
+	"publish-pages": runPublishPages,
 }
 
 func main() {

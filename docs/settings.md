@@ -215,13 +215,19 @@ changed on the way, but anyone on the network can read them. project.repo always
 
 | Setting | Flag | Variable | Default | Type | Description |
 |---|---|---|---|---|---|
+| tools.branch | --branch | flag only: a per-run argument | gh-pages | string | publish-pages: the branch to publish on |
 | tools.check | --check | flag only: a per-run mode | empty | boolean | function-list: exit 1 if the list differs from what the headers say (CI runs this) |
 | tools.dir | --dir | flag only: a per-run argument | empty | string | public-check: check a folder outside this repository, before importing it |
 | tools.history | --history | flag only: a per-run mode | empty | boolean | public-check: check every blob and commit message on every ref, and list the names and addresses in the history |
+| tools.message | --message | flag only: a per-run argument | chore: update progress data | string | publish-pages: the commit message |
 | tools.out | --out | flag only: a per-run output path | empty | string | function-list: the list (default: .reddington/functions.toml in the repository) |
+| tools.pages_repo | --repo | flag only: a per-run argument | empty | string | publish-pages: the source repository, whose origin and git identity are used (default: the current one) |
 | tools.prefix | --prefix | flag only: a per-run argument | empty | string | function-list: the project's file prefix, the tl of tl_00401000.cpp (default: prefix in .reddington/scaffold.toml) |
+| tools.push | --push | flag only: an explicit opt-in: nothing may be published by default | empty | boolean | publish-pages: commit and push; without it nothing leaves this machine |
+| tools.remote | --remote | flag only: a per-run argument | empty | string | publish-pages: the URL or path of the repository to publish to (default: the origin of the source repository) |
 | tools.repo | --repo | flag only: a per-run argument | empty | string | public-check: run the git modes on this repository instead of the current one |
 | tools.sha256 | --sha256 | flag only: a per-run mode | empty | boolean | function-list: print the SHA-256 of the list, the value to give reddington-x86gate --functions-sha256 by hand |
+| tools.site | --site | flag only: a per-run argument | empty | string | publish-pages: the folder to publish (default: site in the repository) |
 | tools.src | --src | flag only: a per-run argument | empty | string | function-list: the folder of the sources (default: src in the repository) |
 | tools.staged | --staged | flag only: a per-run mode | empty | boolean | public-check: check only the files changed in the index (the pre-commit hook) |
 | tools.symbol | --symbol | flag only: a per-run argument | source | string | function-list: source (name fn_ADDRESS only when the source mentions it) or multi (always, except for a function of a file with several functions whose source does not mention it) |
@@ -259,7 +265,7 @@ changed on the way, but anyone on the network can read them. project.repo always
 
 | Setting | Flag | Variable | Default | Type | Description |
 |---|---|---|---|---|---|
-| worker.keygen_seed_file | --seed-file | flag only: a per-run argument: each key gets its own file | empty | string | keygen: the new file (mode 600) the Ed25519 seed is written to; an existing file is never replaced |
+| worker.keygen_seed_file | --seed-file | flag only: a per-run argument: each key gets its own file | empty | string | keygen: the new owner-only file (mode 600, or on Windows a protected DACL for your account alone) the Ed25519 seed is written to; an existing file is never replaced |
 
 ## reddington-x86gate
 
@@ -286,6 +292,7 @@ changed on the way, but anyone on the network can read them. project.repo always
 | x86gate.dir | --dir | flag only: a per-run argument | empty | string | the game's folder, as installed (read only) |
 | x86gate.end | --end | flag only: a per-run argument | empty | string | open: the address just past the code, 0x...; it bounds the last gap (default: code_end of the record) |
 | x86gate.exe_name | --exe-name | flag only: a per-run argument | empty | string | the program's file name as the game ships it (default: the --target file's name) |
+| x86gate.expect_moved | --expect-moved | flag only: a gate strictness: the environment must not loosen a verdict | empty | string | regress: a file of [[moved]] name and address entries whose SAME-MOVED verdict does not make the exit code 4; needs --moved-blocks |
 | x86gate.find_parents | --find-parents | flag only: a per-run mode | empty | boolean | open: read --target and mark each exception unwind funclet as matched with its parent function (lease = with-parent); nothing is left out of the list |
 | x86gate.flags | --flags | flag only: a switch set holds characters (a colon in /Zc:x) that a variable list would split | empty | list | a switch set to try; repeat for several (default: the three the list uses most) |
 | x86gate.flags_file | --flags-file | flag only: it selects the switch set the gate compares | .reddington/flags | string | switch override file, used when it exists |
@@ -311,6 +318,7 @@ changed on the way, but anyone on the network can read them. project.repo always
 | x86gate.matched | --matched | flag only: a per-run argument | empty | list | open: a function list of matched functions to leave out, such as .reddington/functions.toml; repeat for several |
 | x86gate.max_masked | --max-masked | flag only: a gate strictness: the environment must not loosen a verdict | 0 | integer | how many fixup-covered bytes a SAME may contain |
 | x86gate.max_rounds | --max-rounds | REDDINGTON_X86GATE_MAX_ROUNDS | 32 | integer | the most candidates of each function to try |
+| x86gate.moved_blocks | --moved-blocks | flag only: a gate strictness: the environment must not loosen a verdict | empty | boolean | compare a function that is not SAME again, following blocks a tool moved after linking; an equal one is SAME-MOVED, never SAME, and exits 4 |
 | x86gate.obj_format | --obj-format | flag only: it selects what the gate compares | empty | string | omf (Borland, the default) or coff (MSVC); a --compiler profile implies it |
 | x86gate.out | --out | flag only: a per-run output path | empty | string | where the subcommand writes its output (a file or a new folder, see docs/X86-GATE.md) |
 | x86gate.record | --record | flag only: a per-run argument | .reddington/scaffold.toml | string | open: the scaffold record to read prefix and code_end from, when the flags are not given |

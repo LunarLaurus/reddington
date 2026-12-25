@@ -89,6 +89,27 @@ var verifyCases = []verifyCase{
 		data, sig := signRaw(t, releasePriv, r)
 		return baseState(), BlockList{}, data, sig
 	}},
+	{"a zip named after a Windows device", ReasonMalformed, func(t *testing.T) (State, BlockList, []byte, []byte) {
+		r := baseRelease()
+		r.Clients[0].Name = "con.zip"
+		data, sig := signRaw(t, releasePriv, r)
+		return baseState(), BlockList{}, data, sig
+	}},
+	{"a zip whose stem is a Windows device", ReasonMalformed, func(t *testing.T) (State, BlockList, []byte, []byte) {
+		r := baseRelease()
+		r.Clients[0].Name = "LPT1.client.zip"
+		data, sig := signRaw(t, releasePriv, r)
+		return baseState(), BlockList{}, data, sig
+	}},
+	{"two zips whose names differ only in case", ReasonMalformed, func(t *testing.T) (State, BlockList, []byte, []byte) {
+		r := baseRelease()
+		r.Clients[0].Name = "Reddington-windows-amd64.zip"
+		data, sig := signRaw(t, releasePriv, r)
+		return baseState(), BlockList{}, data, sig
+	}},
+	{"a zip whose name only starts like a device is accepted", "", signed(func(r *Release) {
+		r.Clients[0].Name = "console-linux-amd64.zip"
+	})},
 	{"a release file with sequence 0", ReasonMalformed, func(t *testing.T) (State, BlockList, []byte, []byte) {
 		r := baseRelease()
 		r.Sequence = 0

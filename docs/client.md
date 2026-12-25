@@ -79,6 +79,20 @@ hash in local state. The file is never copied into the cache,
 uploaded or bundled. A mismatched file is refused with a clear error, and the
 authoritative build gate still runs on the trusted node before any PR.
 
+### The worker's key file
+
+`reddington-worker keygen --seed-file FILE` writes a new submission key to FILE so that only your account can open it.
+On Linux and macOS the file has mode 600. On Windows it gets a DACL that is protected from inheritance and allows your
+account alone; the DACL is set in the same call that creates the file and read back after the key is written. If the file
+is not owner-only, keygen removes it and fails. On Windows the folder must be on an NTFS volume, because FAT, exFAT and
+network volumes may keep no ACLs.
+
+A key that `keygen` made on Windows before this fix kept its folder's ACL, which can let other users read it. To check
+one, run `icacls FILE`. A key made now lists one line, your own account with `(F)`. An older key usually lists inherited
+`(I)` lines too. Lines for your own account, `NT AUTHORITY\SYSTEM` and `BUILTIN\Administrators` are no leak. If it lists
+any other account, such as `Everyone`, `BUILTIN\Users` or `Authenticated Users`, make a new key with `keygen` and
+register its public key: another user may already have read the old one.
+
 ### Status page
 
 While running, open `http://127.0.0.1:7070/`. It lists the project, server,

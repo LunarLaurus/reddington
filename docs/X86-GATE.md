@@ -31,6 +31,7 @@ Run it from the root of the scratch tree: the source path in the function list i
 | `--symbols-sha256` | none | the same for the symbol map; needs `--symbols` |
 | `--strict-paths` | off | require the function list and symbol map to lie outside the working directory (exit 3 otherwise) |
 | `--max-masked` | `0` | how many unresolved fixup-covered bytes a `SAME` may contain |
+| `--moved-blocks` | off | compare a function that is not `SAME` again, following the blocks a tool moved after linking ([below](#functions-whose-blocks-were-moved)) |
 | `--flags-from-header` | off | take the switch set from the source header `flags=` (below); the list entry is used when the header has none |
 | `--flags-file` | `.reddington/flags` | compiler switches that replace the list's `flags` when the file exists |
 
@@ -233,6 +234,62 @@ data segment is laid out the same way is the business of the link and stitch ste
 The ret rule for open functions (see above) is relaxed in one case: the bytes after the last ret may be a constant that the
 function's own code refers to, with up to three zero bytes of alignment between them.
 
+## Functions whose blocks were moved
+
+Some programs were rearranged after linking: a tool that knew which code runs often moved the rarely used basic blocks of
+each function to another part of the image. The passes of Visual C++ 5.0 and 6.0 are such programs. The compiler never wrote
+those functions in that order, so they can never be `SAME`.
+
+With `--moved-blocks`, a function that is not `SAME` is compared a second time. The gate walks the object's function and the
+target's from their entries at once and pairs their instructions one to one. It prints `SAME-MOVED` when they run the same
+instructions, and the first difference otherwise.
+
+What may differ is only what moving a block changes:
+
+- an unconditional jump inside the function may be missing or added, on either side;
+- a conditional jump may be inverted, with its two successors exchanged;
+- the length and displacement of a jump inside the function, and the entries of a jump table, follow from the pairing.
+
+Everything else has to be equal:
+
+- every other instruction, byte for byte, with every fixup resolved. Nothing is masked, whatever `--max-masked` says;
+- a jump out of the function goes to the same function (its short or long form does not matter);
+- each entry of a jump table leads to code that is itself paired, and the byte table that selects the entry is equal;
+- an instruction has one counterpart, and code in the object that the walk does not reach is a difference, unless it is
+  padding or an unused jump.
+
+`SAME-MOVED` is weaker than `SAME`: it says nothing about where the blocks lie. It has its own word, its own count in the
+summary (`same_moved` in the JSON report) and never sets `Same`, so nothing that asks for `SAME` accepts it. The option
+is a flag only, and a run without it prints what it always did.
+
+A `SAME-MOVED` function exits 4 in a single run. In `regress` it makes the exit code 4 (when nothing worse happened),
+unless `--expect-moved FILE` lists it. The file names each such function of the list with its address:
+
+```toml
+[[moved]]
+name = "c2_00401000"
+address = "0x00401000"
+```
+
+An entry that names no function of the list, gives another address, or appears twice is a bad argument (exit 3), and
+`--expect-moved` needs `--moved-blocks`. The summary line then reads `N SAME-MOVED (K expected),` and the JSON summary
+counts the others as `same_moved_unexpected`.
+
+A target whose function starts with an unconditional jump is not followed: a source would otherwise be `SAME-MOVED` at
+every address that jumps to its function. A tail jump of the object at its entry is still compared with the target's.
+
+Known limits, all on the strict side: a call without a relocation, a reference to zero-filled data, and a conditional jump
+that the tool pointed straight at another function are reported as differences. So are a reference into the function's own
+code that no jump table uses, a pointer from data or inline code to any place in the function but its entry, a tail jump
+whose fixup adds anything to the symbol (it is compared byte for byte instead), and a jump or loop with an operand-size or
+address-size prefix. 16-bit programs are not supported.
+
+The size in the function list is the target's part of the function at its address. Each of those bytes must be part of an
+instruction or table the walk compared, part of a jump it followed, or nop or int3 padding after the last such byte;
+anything else is target code the walk never reached, and a difference. The blocks the tool moved elsewhere lie outside that
+size and are compared all the same, so the line's byte count can be larger than the size. How many real functions this
+refuses has not been measured.
+
 ## Allowed switches
 
 The switches are an allow list, not a deny list: a switch not matching it is refused with exit 3 and the compiler never runs.
@@ -306,12 +363,14 @@ and a summary:
 A function that could not be checked at all (its address is outside the file data, its source is missing) prints
 `ERROR ...` and adds ` N errors,` to the summary. `--jobs` (default 2) is how many functions are checked at once; a larger
 number is cut to 4, and a number below 1 is a bad argument. Exit codes, highest first: `3` any error or bad arguments, `2` any
-compile failure or refused source, `1` any DIFFERENT, `0` every function SAME. A forbidden file anywhere in the tree refuses
+compile failure or refused source, `1` any DIFFERENT, `4` any SAME-MOVED that `--expect-moved` does not list, `0` every
+function SAME or an expected SAME-MOVED. A forbidden file anywhere in the tree refuses
 every function, as it does in a single check.
 
 `--json` prints one JSON document instead of the lines: `functions` (each with `name`, `address`, `size`, `verdict`
-(`SAME`, `DIFFERENT`, `REFUSED`, `COMPILE-FAILED`, `ERROR`), `resolved`, `masked`, `first_diff` (the position inside the
-function of the first difference, or null) and `detail`), `summary` (the counts) and `exit_code`. The order of the keys is
+(`SAME`, `DIFFERENT`, `REFUSED`, `COMPILE-FAILED`, `ERROR`, and with `--moved-blocks` `SAME-MOVED`), `resolved`, `masked`,
+`first_diff` (the position inside the function of the first difference, or null) and `detail`), `summary` (the counts;
+`same_moved` and `same_moved_unexpected` appear only when they are not 0) and `exit_code`. The order of the keys is
 fixed. It holds names, addresses, sizes, verdicts, counts and positions, never target bytes.
 
 ## `stitch`: write the compiled bytes into a copy of the image
@@ -429,9 +488,10 @@ The single-function mode prints one line; `regress` and `stitch` print their own
 | `1` | different bytes, or the object has no such function, or its size is not `size` | `DIFFERENT byte 9 (address 0x00401009) differs` |
 | `2` | the compile failed, the compiler wrote no usable object, or a source or header was refused | `COMPILE-FAILED compile failed: exit status 1: Error f.cpp 1: ...` |
 | `3` | bad arguments or an unreadable or invalid file (target not PE32 i386, list entry missing, address outside the file, a switch not on the allow list, a pin that does not match, a list inside the tree under `--strict-paths`) | `ERROR --target is required` |
+| `4` | with `--moved-blocks` only: the same instructions with blocks that lie elsewhere, which is not a match ([above](#functions-whose-blocks-were-moved)) | `SAME-MOVED 22 bytes in 2 pieces from 0x00401000 equal, apart from where the blocks lie (resolved 1, masked 0)` |
 
 Exit 1 and 2 are about the candidate source; exit 3 is about the setup, so a caller can retry a candidate on 1 or 2 and stop
-on 3.
+on 3. Exit 4 is never a match: only exit 0 is.
 
 ## Object formats
 

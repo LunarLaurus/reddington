@@ -61,12 +61,18 @@ type Config struct {
 	// SymbolsFromNames resolves a fixup target whose name contains fn_XXXXXXXX or g_XXXXXXXX (eight hex digits) to
 	// that address, so the source's own claim about where a call goes is checked. An entry in Symbols wins.
 	SymbolsFromNames bool
+	// MovedBlocks compares a function that is not Same a second time, by following its blocks to wherever a tool moved them
+	// after linking (compareMoved). It never changes Same; an equal function gets Moved. 32-bit programs only.
+	MovedBlocks bool
 }
 
 // Verdict is the result of a comparison.
 type Verdict struct {
 	// Same is true when every unmasked byte matches and the masked count is within the limit.
 	Same bool
+	// Moved is true when the function is not Same but runs the same instructions, with every reference resolved and nothing
+	// masked, in blocks that lie elsewhere. Only a run with Config.MovedBlocks sets it.
+	Moved bool
 	// Resolved is the number of fixups whose computed value matched the target.
 	Resolved int
 	// SelfSegment is the number of references into the module's own segments (a jump table, a constant, a string literal)

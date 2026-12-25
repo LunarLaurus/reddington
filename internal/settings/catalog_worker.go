@@ -8,7 +8,7 @@ var (
 	// WorkerKeygenSeedFile is where keygen writes a new seed.
 	WorkerKeygenSeedFile = define(Spec{Key: "worker.keygen_seed_file", Command: "reddington-worker keygen", Flag: "seed-file",
 		FlagOnly: "a per-run argument: each key gets its own file",
-		Help:     "keygen: the new file (mode 600) the Ed25519 seed is written to; an existing file is never replaced"})
+		Help:     "keygen: the new owner-only file (mode 600, or on Windows a protected DACL for your account alone) the Ed25519 seed is written to; an existing file is never replaced"})
 	// WorkerFunction names the function to work on.
 	WorkerFunction = define(Spec{Key: "worker.function", Command: "reddington-worker", Flag: "function", FlagOnly: "a per-run argument",
 		Help: "function to work on (func-bytes projects)"})

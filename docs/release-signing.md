@@ -43,7 +43,7 @@ One JSON object with exactly these fields:
 | `channel` | `stable` or `pre-release`, and it must be the one the version implies |
 | `sequence` | An integer from 1 to 2^53-1 that rises with every release, on both channels |
 | `key_id` | The key id of the release key that signs the file |
-| `clients` | 1 to 64 objects, each `name` (a plain file name ending in `.zip`) and `sha256` (64 lower-case hex), sorted by `name`, names unique |
+| `clients` | 1 to 64 objects, each `name` (a plain file name ending in `.zip`, whose stem is not a Windows device name such as `CON`, `NUL` or `LPT1`) and `sha256` (64 lower-case hex), sorted by `name`, names unique even ignoring case |
 | `server_image` | The server container image digest, `sha256:` and 64 lower-case hex |
 
 **Channel.** A patch release (PATCH above 0) is a pre-release; a minor or major release (PATCH 0) is stable. Every client
@@ -101,6 +101,11 @@ statement only when its sequence is exactly one above the last one it applied. A
 or reorders a statement cannot make a client skip a revocation. It can only hold every later statement back, which is
 visible. A statement refused for its content (a key change to a revoked key or to the root key) does not use up its
 number, so a corrected statement is signed with the same number.
+
+The same rule binds the signer. If a published statement skips a number, every client refuses it as `sequence-gap`, and
+every statement after it, until the missing number is signed and published. To cure it, sign the missing sequence. When
+there is nothing else to say at that number, sign an unblock of an entry that is not blocked (for example a version that
+was never released): it changes nothing but takes the number, so the statements after it apply.
 
 ```json
 {"key_id":"b7d3b2be48ec970bde7472f583ff9a072d2b03fa467cc1cadc0b0371dfb01423","sequence":1,"type":"reddington-revoke-v1"}

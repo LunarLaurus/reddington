@@ -31,6 +31,27 @@ type communalState struct {
 	// fixes its own code segment (its address minus its offset), so an absolute pointer into that segment from inline code
 	// (a type descriptor's destructor address) has one right value.
 	placed map[int]uint32
+	// moved is the function under test when the comparison follows moved blocks; nil otherwise.
+	moved *movedFunction
+}
+
+// movedFunction is the function a comparison that follows moved blocks is walking: its 0-based segment, its offset and size
+// in that segment, and its name. Its entry is where the target's function starts, but any other place in it has no fixed
+// address in the target, so a pointer to one is refused.
+type movedFunction struct {
+	segment      int
+	offset, size uint32
+	name         string
+}
+
+// inside reports whether offset off of the 0-based segment seg lies in the function, past its entry.
+func (mf *movedFunction) inside(seg int, off uint32) bool {
+	return mf != nil && seg == mf.segment && off > mf.offset && off-mf.offset < mf.size
+}
+
+// symbolInside reports whether a reference to name plus addend lies in the function, past its entry.
+func (mf *movedFunction) symbolInside(name string, addend uint32) bool {
+	return mf != nil && name != "" && name == mf.name && addend != 0
 }
 
 func newCommunalState() *communalState {
@@ -96,6 +117,11 @@ func verifyInline(obj *object.Object, name string, addr uint32, img imageReader,
 					"differs from the target at byte %d", addr, name, segmentName(obj, fx.TargetSegment), fx.Offset)
 			}
 			continue
+		}
+		if fx.Width == 4 && int(fx.Offset)+4 <= n &&
+			st.moved.symbolInside(fx.Symbol, binary.LittleEndian.Uint32(seg.Data[fx.Offset:])+fx.Displacement) {
+			return fmt.Sprintf("the code it uses at 0x%08x (%s) refers into the function under test, whose blocks lie elsewhere",
+				addr, name)
 		}
 		symAddr, known := syms.resolve(fx.Symbol)
 		if fx.Symbol == "" || !known || fx.Width != 4 || int(fx.Offset)+4 > n {

@@ -33,7 +33,21 @@ func Check(ctx context.Context, cfg Config, run Runner) (Verdict, error) {
 	if cfg.Function, err = withHeader(cfg.Function); err != nil {
 		return Verdict{}, &RefusedError{Token: "a source header the gate cannot accept: " + err.Error()}
 	}
-	return compare(obj, cfg.Function, img, targetBytes, cfg.MaxMasked, cfg.resolverFor(img))
+	syms := cfg.resolverFor(img)
+	v, err := compare(obj, cfg.Function, img, targetBytes, cfg.MaxMasked, syms)
+	if err != nil || v.Same || !cfg.MovedBlocks {
+		return v, err
+	}
+	f, err := Select(obj, cfg.Function)
+	if err != nil {
+		return v, nil // compare has reported it
+	}
+	reason, resolved, equal := compareMoved(obj, f, cfg.Function.Address, cfg.Function.Size, img, syms)
+	if !equal {
+		v.Reason += "; following moved blocks: " + reason
+		return v, nil
+	}
+	return Verdict{Moved: true, Resolved: resolved, Reason: reason}, nil
 }
 
 // resolverFor is resolver with the target's import table, so a call through it resolves to its slot.

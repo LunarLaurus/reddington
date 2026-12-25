@@ -38,6 +38,14 @@ var (
 	// X86MaxMasked is how many fixup-covered bytes a SAME may contain.
 	X86MaxMasked = define(Spec{Key: "x86gate.max_masked", Command: "reddington-x86gate", Flag: "max-masked", Kind: KindInt, Default: "0",
 		FlagOnly: "a gate strictness: the environment must not loosen a verdict", Help: "how many fixup-covered bytes a SAME may contain"})
+	// X86MovedBlocks turns on the comparison that follows moved blocks.
+	X86MovedBlocks = define(Spec{Key: "x86gate.moved_blocks", Command: "reddington-x86gate", Flag: "moved-blocks", Kind: KindBool,
+		FlagOnly: "a gate strictness: the environment must not loosen a verdict",
+		Help:     "compare a function that is not SAME again, following blocks a tool moved after linking; an equal one is SAME-MOVED, never SAME, and exits 4"})
+	// X86ExpectMoved lists the functions whose SAME-MOVED verdict a regress run accepts.
+	X86ExpectMoved = define(Spec{Key: "x86gate.expect_moved", Command: "reddington-x86gate", Flag: "expect-moved",
+		FlagOnly: "a gate strictness: the environment must not loosen a verdict",
+		Help:     "regress: a file of [[moved]] name and address entries whose SAME-MOVED verdict does not make the exit code 4; needs --moved-blocks"})
 	// X86FunctionsSHA pins the function list.
 	X86FunctionsSHA = define(Spec{Key: "x86gate.functions_sha256", Command: "reddington-x86gate", Flag: "functions-sha256",
 		FlagOnly: "a pin: it belongs to the command that verifies", Help: "pinned SHA-256 of the function list; a different file is refused"})

@@ -118,13 +118,40 @@ func validateRelease(r Release) (Version, error) {
 			return Version{}, refuse(ReasonMalformed, "clients must be sorted by name with no name repeated")
 		}
 	}
+	// Byte order does not put names that differ only in case next to each other, so they are compared as a set.
+	lowered := make(map[string]bool, len(r.Clients))
+	for i, zip := range r.Clients {
+		key := strings.ToLower(zip.Name)
+		if lowered[key] {
+			return Version{}, refuse(ReasonMalformed, fmt.Sprintf("clients[%d].name differs from another only in case, "+
+				"and the two collide on a case-insensitive file system", i))
+		}
+		lowered[key] = true
+	}
 	return version, nil
 }
 
+// windowsDevices are the names Windows treats as devices whatever extension follows them.
+var windowsDevices = map[string]bool{"con": true, "prn": true, "aux": true, "nul": true}
+
+// isWindowsDevice reports whether a file name's stem (up to its first dot, in any case) is a Windows device name:
+// CON, PRN, AUX, NUL, or COM or LPT with one digit.
+func isWindowsDevice(name string) bool {
+	stem, _, _ := strings.Cut(strings.ToLower(name), ".")
+	if windowsDevices[stem] {
+		return true
+	}
+	return len(stem) == 4 && (strings.HasPrefix(stem, "com") || strings.HasPrefix(stem, "lpt")) &&
+		stem[3] >= '0' && stem[3] <= '9'
+}
+
 // isZipName accepts a plain file name ending in .zip: letters, digits, dot, dash and underscore, not starting with a
-// dot or a dash, so it can never be a path, an option or a hidden file.
+// dot or a dash and not a Windows device name, so it can never be a path, an option, a hidden file or a device.
 func isZipName(name string) bool {
 	if len(name) <= len(".zip") || len(name) > maxZipName || !strings.HasSuffix(name, ".zip") {
+		return false
+	}
+	if isWindowsDevice(name) {
 		return false
 	}
 	if name[0] == '.' || name[0] == '-' {

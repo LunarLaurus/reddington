@@ -59,3 +59,22 @@ Checked against the script on True Love (427 functions), SimAnt (569), SWAT 2 (9
 `--prefix ww --symbol multi`): the list written is the same bytes as the script's and as the committed file, `--check`
 agrees, and `--sha256` prints the same hash. A fixture tree with the three naming cases, a file with no header, a CRLF
 file, a `.c` file and a malformed address gives the same bytes under both symbol rules, and the same errors.
+
+## publish-pages
+
+`reddington-tools publish-pages [--site site] [--remote URL_OR_PATH] [--branch gh-pages] [--message TEXT] [--repo PATH] [--push]`
+publishes the static progress site to the `gh-pages` branch with plain git. It replaces `tools/publish_pages.py` and does the
+same: only the contents of the site folder go out, plus an empty `.nojekyll`. Without `--push` nothing leaves the machine; the
+tool says what it would publish (`would publish N changed file(s) to gh-pages (use --push to publish)`) and stops.
+
+- A site that holds a game, compiler or archive file type (`.exe .dll .obj .lib .iso .zip .bin .img .cue .res .map .tds`), any
+  file over 1 MiB or anything inside a `.git` folder is refused, with every refused file named, before anything is staged.
+- The remote defaults to the `origin` of the source repository. The commit is made under the git identity of that repository
+  (`user.name` and `user.email`); a repository without one is refused, so a public branch never carries another address.
+- An existing branch is cloned and made to match the site (files that left the site are removed); a missing one is created as
+  an orphan branch. A site that matches the branch gives `up to date: nothing to publish`.
+- Exit 0: published, or nothing to publish. Exit 3: a refused file, a missing site folder or a git failure. Exit 2: bad arguments.
+
+Checked against the script on True Love, SimAnt, SWAT 2 and Widget Workshop, each with two empty local bare repositories: the
+dry-run line, the push line, the 5, 5, 5 and 4 files of the resulting `gh-pages` tree (identical object ids), the commit's author,
+address and message, and the second run (`up to date`) are the same.
