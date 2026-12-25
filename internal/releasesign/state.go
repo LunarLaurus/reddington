@@ -96,6 +96,27 @@ func (s State) validate() error {
 	return nil
 }
 
+// validateWithoutRoot is validate for a caller that holds no root key: the release key (when there is one), the revoked key ids
+// and the block list are checked as validate checks them, and the root key is not looked at. A tools release is verified
+// this way until the root key joins the chain.
+func (s State) validateWithoutRoot() error {
+	if len(s.ReleaseKey) != 0 && len(s.ReleaseKey) != ed25519.PublicKeySize {
+		return refuse(ReasonInvalidState, "the release key is not 32 bytes")
+	}
+	if len(s.ReleaseKey) != 0 && !isStrongPublicKey(s.ReleaseKey) {
+		return refuse(ReasonInvalidState, "the release key is not a canonical curve point of large order")
+	}
+	for _, id := range s.Revoked {
+		if !isKeyID(id) {
+			return refuse(ReasonInvalidState, "a revoked key id is malformed")
+		}
+	}
+	if err := s.Blocked.validate(); err != nil {
+		return refuse(ReasonInvalidState, err.Error())
+	}
+	return nil
+}
+
 // containsKeyID reports whether ids holds id, comparing in constant time.
 func containsKeyID(ids []string, id string) bool {
 	found := false

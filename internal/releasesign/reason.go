@@ -43,6 +43,10 @@ const (
 	ReasonZipNotListed Reason = "zip-not-listed"
 	// ReasonZipDigestMismatch: a client zip's SHA-256 is not the one the release file lists for that name.
 	ReasonZipDigestMismatch Reason = "zip-digest-mismatch"
+	// ReasonFileNotListed: a file's name is not in the tools release file.
+	ReasonFileNotListed Reason = "file-not-listed"
+	// ReasonFileDigestMismatch: a file's SHA-256 is not the one the tools release file lists for that name.
+	ReasonFileDigestMismatch Reason = "file-digest-mismatch"
 )
 
 // Reasons lists every refusal reason, in declaration order. The tests use it to prove that each has a case.
@@ -51,7 +55,7 @@ func Reasons() []Reason {
 		ReasonInvalidState, ReasonInvalidBlockList, ReasonMalformed, ReasonBadSignature, ReasonKeyNotCurrent,
 		ReasonKeyRevoked, ReasonKeyBlocked, ReasonKeyIsRoot, ReasonChannelMismatch, ReasonChannelNotOptedIn,
 		ReasonVersionBlocked, ReasonVersionNotNewer, ReasonSequenceNotHigher, ReasonSequenceGap, ReasonZipNotListed,
-		ReasonZipDigestMismatch,
+		ReasonZipDigestMismatch, ReasonFileNotListed, ReasonFileDigestMismatch,
 	}
 }
 

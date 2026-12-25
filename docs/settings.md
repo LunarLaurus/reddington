@@ -186,12 +186,13 @@ changed on the way, but anyone on the network can read them. project.repo always
 
 | Setting | Flag | Variable | Default | Type | Description |
 |---|---|---|---|---|---|
+| release.verify_binary | --binary | flag only: a per-run argument | empty | list | a file to check against a tools release file by name and SHA-256 (repeatable) |
 | release.verify_file | --file | flag only: a per-run argument | empty | string | the release file or root-signed statement to verify (required) |
 | release.verify_installed | --installed | flag only: a per-run argument | 0.0.0 | string | the version to treat as installed; the release must be above it |
 | release.verify_pre_releases | --pre-releases | flag only: a per-run argument | empty | boolean | verify as a client opted into pre-releases |
 | release.verify_release_key | --release-key | flag only: a per-run argument | empty | string | the current release public key file (required for a release file) |
 | release.verify_release_sequence | --release-sequence | flag only: a per-run argument | 0 | integer | the release sequence to treat as last accepted; the release must be above it |
-| release.verify_root_key | --root-key | flag only: a per-run argument | empty | string | the root public key file (required) |
+| release.verify_root_key | --root-key | flag only: a per-run argument | empty | string | the root public key file (required for a client release or a root-signed statement; a tools release needs only --release-key) |
 | release.verify_root_sequence | --root-sequence | flag only: a per-run argument | 0 | integer | the root sequence to treat as last applied; a statement must be exactly one above it |
 | release.verify_signature | --signature | flag only: a per-run argument | empty | string | the detached signature file (default: --file plus .sig) |
 | release.verify_zip | --zip | flag only: a per-run argument | empty | list | a client zip to check against the release file by name and SHA-256 (repeatable) |

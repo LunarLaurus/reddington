@@ -251,7 +251,7 @@ func TestCheckClientZip(t *testing.T) {
 }
 
 // zipCases lists the reasons only CheckClientZip gives, for TestEveryReasonHasACase.
-var zipCases = []Reason{ReasonZipDigestMismatch, ReasonZipNotListed}
+var zipCases = []Reason{ReasonZipDigestMismatch, ReasonZipNotListed, ReasonFileDigestMismatch, ReasonFileNotListed}
 
 // TestEveryReasonHasACase fails when a refusal reason has no row in a table-driven test.
 func TestEveryReasonHasACase(t *testing.T) {

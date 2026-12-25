@@ -148,7 +148,17 @@ func isWindowsDevice(name string) bool {
 // isZipName accepts a plain file name ending in .zip: letters, digits, dot, dash and underscore, not starting with a
 // dot or a dash and not a Windows device name, so it can never be a path, an option, a hidden file or a device.
 func isZipName(name string) bool {
-	if len(name) <= len(".zip") || len(name) > maxZipName || !strings.HasSuffix(name, ".zip") {
+	if len(name) <= len(".zip") || !strings.HasSuffix(name, ".zip") {
+		return false
+	}
+	return isPlainName(name)
+}
+
+// isPlainName accepts a plain file name of at most maxZipName characters: letters, digits, dot, dash and underscore, not
+// starting with a dot or a dash and not a Windows device name, so it can never be a path, an option, a hidden file or a
+// device.
+func isPlainName(name string) bool {
+	if name == "" || len(name) > maxZipName {
 		return false
 	}
 	if isWindowsDevice(name) {

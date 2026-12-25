@@ -32,7 +32,7 @@ var (
 		Flag: "signature", FlagOnly: "a per-run argument", Help: "the detached signature file (default: --file plus .sig)"})
 	// ReleaseVerifyRootKey is the root public key file.
 	ReleaseVerifyRootKey = define(Spec{Key: "release.verify_root_key", Command: "reddington-release verify",
-		Flag: "root-key", FlagOnly: "a per-run argument", Help: "the root public key file (required)"})
+		Flag: "root-key", FlagOnly: "a per-run argument", Help: "the root public key file (required for a client release or a root-signed statement; a tools release needs only --release-key)"})
 	// ReleaseVerifyReleaseKey is the current release public key file.
 	ReleaseVerifyReleaseKey = define(Spec{Key: "release.verify_release_key", Command: "reddington-release verify",
 		Flag: "release-key", FlagOnly: "a per-run argument",
@@ -57,6 +57,10 @@ var (
 	ReleaseVerifyZip = define(Spec{Key: "release.verify_zip", Command: "reddington-release verify", Flag: "zip",
 		Kind: KindList, FlagOnly: "a per-run argument",
 		Help: "a client zip to check against the release file by name and SHA-256 (repeatable)"})
+	// ReleaseVerifyBinary names files to check against a tools release file.
+	ReleaseVerifyBinary = define(Spec{Key: "release.verify_binary", Command: "reddington-release verify", Flag: "binary",
+		Kind: KindList, FlagOnly: "a per-run argument",
+		Help: "a file to check against a tools release file by name and SHA-256 (repeatable)"})
 
 	// ReleaseRootSignKey is the root key's private key file.
 	ReleaseRootSignKey = define(Spec{Key: "release.root_sign_key", Command: "reddington-release root-sign",

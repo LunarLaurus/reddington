@@ -5,7 +5,8 @@ revoke and unblock release keys, and the checks a client makes before it trusts 
 `internal/releasesign` and the command `reddington-release`.
 
 Nothing else of the auto-update is built. No client downloads, installs or rolls back a release, the coordinator does not
-advertise one or publish a block list, and no CI job signs one. See [Not built](#not-built).
+advertise one or publish a block list, and no CI job signs a client release. The one signed file CI does make is the list of
+the `reddington-tools` binaries ([below](#the-reddington-tools-release)). See [Not built](#not-built).
 
 ## Keys
 
@@ -216,6 +217,78 @@ reddington-release verify --file revoke.json --root-key root.pub
 Every output file is new and owner-only (mode 600, or the owner-only DACL on Windows); a refusal exits 1 and names the reason. The flags are listed in
 [Settings](settings.md).
 
+## The reddington-tools release
+
+A release of the mirror also carries the `reddington-tools` binaries (see [Project tools](TOOLS.md)) for the projects' own CI:
+Windows amd64, Linux amd64 and macOS arm64. They are listed in a second kind of signed file, because a client release lists
+zips and a server image and a tools release lists neither. It has its own `type`, `reddington-tools-release-v1`, so a
+signature over one is never taken for the other, and the same release key signs it:
+
+| Field | Value |
+|---|---|
+| `type` | `reddington-tools-release-v1` |
+| `version` | `MAJOR.MINOR.PATCH`, as for a client release |
+| `key_id` | The key id of the release key that signs the file |
+| `files` | 1 to 16 objects, each `name` (a plain file name: letters, digits, dot, dash and underscore, not starting with a dot or a dash, not a Windows device name) and `sha256` (64 lower-case hex), sorted by `name`, names unique even ignoring case |
+
+The bytes are canonical in the same way (see [Canonical bytes](#canonical-bytes)), and the detached `.sig` holds one line of
+base64. There is no channel, sequence or installed version: a project names the release it pins, so nothing rolls forward or
+back by this file. The root key is not needed: a state with the release key alone is valid for `VerifyTools` (a client release
+still needs the root key in its state). `VerifyTools` refuses, in this order, an invalid state, a file that is not one valid tools release in
+canonical form, a revoked key, a blocked key, a key that is not the current release key, a bad signature and a blocked
+version; `CheckToolsFile` refuses a file that is not listed (`file-not-listed`) or whose SHA-256 is not the listed one
+(`file-digest-mismatch`).
+
+`.gitea/workflows/mirror-sync.yml` builds the binaries when it publishes a tag (and, in a dry run, only builds them):
+`go build -trimpath -buildvcs=false -ldflags "-s -w -buildid="` with `CGO_ENABLED=0`, twice, failing if a byte differs, so the
+same sources and Go toolchain give the same bytes (the runner uses the Go version of `go.mod`; another toolchain gives other
+bytes, so the signed list is the one to trust, not a local rebuild). It then signs `reddington-tools-vX.Y.Z-release.json` with the key of the
+secret `RELEASE_SIGNING_KEY` (a private key file's one line; it is written to an owner-only temporary file for that step and
+deleted at its end) and puts on a GitHub Release of the mirror, through `scripts/toolsrelease`:
+
+```text
+reddington-tools-vX.Y.Z-linux-amd64          reddington-tools-vX.Y.Z-linux-amd64.sha256
+reddington-tools-vX.Y.Z-darwin-arm64         reddington-tools-vX.Y.Z-darwin-arm64.sha256
+reddington-tools-vX.Y.Z-windows-amd64.exe    reddington-tools-vX.Y.Z-windows-amd64.exe.sha256
+reddington-tools-vX.Y.Z-release.json         reddington-tools-vX.Y.Z-release.json.sig
+```
+
+The release is created as a draft, every file is uploaded, and only then is it published, so a failed run leaves no half
+release. A tag that is already published with these files is left alone, and one with other files is refused: a published
+release is never changed.
+
+### Verifying a reddington-tools download
+
+**The release public key** is committed in this repository as `release/release-key.pub` (one line, the standard base64 of the
+32 key bytes), and so is on the mirror at the same path in every release. Pin it by copying that file into your repository, or
+by fetching it from the mirror at the same commit you pin your build from, and check it against its key id:
+
+```text
+lONXxW7IoE3fjgouPCSa/RR535n+Mm41RiOyt1hqwXE=
+key_id 9e66290c8ba43acee7c6dacd00633d64f31fd8992dc6198edf3eea49fef419e5
+```
+
+(`reddington-release verify` prints the `key_id` of what it accepted.) A test keeps the file and this id the same. A key
+change is announced by a root-signed statement and a new file here; until then, any release file whose `key_id` is another is
+refused.
+
+You need that public key and a `reddington-release` built from the same pinned source (`go build ./cmd/reddington-release`). The root key is not needed for a tools release; it joins with
+the auto-update chain. Download the binary for your platform, the release file and its `.sig` from the release page, then:
+
+```sh
+reddington-release verify --file reddington-tools-v0.88.0-release.json --release-key release.pub \
+    --binary reddington-tools-v0.88.0-linux-amd64
+sha256sum -c reddington-tools-v0.88.0-linux-amd64.sha256
+```
+
+The same command on a client release file or a root-signed statement still needs `--root-key`, and is refused without it.
+
+`verify` prints `accepted: tools release 0.88.0, 3 files, key_id ...` and `file ok: <name>` for each `--binary`, and prints
+nothing of the kind when anything fails (exit 1, with the reason). It checks the signature of the file against the release
+key, and the file you give against the digest the signed list holds, so a binary swapped on the release page is refused. The
+`.sha256` file is a convenience that agrees with the list; the signed list is what is trusted. `--zip` and the sequence flags
+do not apply to a tools release.
+
 ## Not built
 
 - The client side: checking for a release, downloading it with the volunteer's forge token, the hand-over between the old
@@ -224,4 +297,4 @@ Every output file is new and owner-only (mode 600, or the owner-only DACL on Win
   manifest.
 - The signing step that holds the release key and signs the release file for the client zips CI already builds
   (`scripts/releasezips`), the export that attaches both to the GitHub release, and the server updater that deploys only
-  an image digest a signed release covers.
+  an image digest a signed release covers. (The tools release above is signed and attached by the mirror job.)

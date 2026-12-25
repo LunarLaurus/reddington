@@ -143,6 +143,9 @@ func runSign(args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintln(stderr, "sign:", err)
 		return 1
 	}
+	if isToolsDraft(raw) {
+		return signTools(priv, pub, raw, outPath, stdout, stderr)
+	}
 	var draft releasesign.Release
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
@@ -174,7 +177,7 @@ type verifyOptions struct {
 	file, signature, rootKey, releaseKey, installed string
 	releaseSequence, rootSequence                   int
 	preReleases                                     bool
-	zips                                            []string
+	zips, binaries                                  []string
 }
 
 func runVerify(args []string, stdout, stderr io.Writer) int {
@@ -189,7 +192,8 @@ func runVerify(args []string, stdout, stderr io.Writer) int {
 		set.IntVar(&o.rootSequence, settings.ReleaseVerifyRootSequence)
 		set.BoolVar(&o.preReleases, settings.ReleaseVerifyPreReleases)
 		set.ListVar(&o.zips, settings.ReleaseVerifyZip)
-	}) || !require("verify", stderr, required{"file", o.file}, required{"root-key", o.rootKey}) {
+		set.ListVar(&o.binaries, settings.ReleaseVerifyBinary)
+	}) || !require("verify", stderr, required{"file", o.file}) {
 		return 2
 	}
 	if o.releaseSequence < 0 || o.rootSequence < 0 {
@@ -223,6 +227,13 @@ func runVerify(args []string, stdout, stderr io.Writer) int {
 		Type string `json:"type"`
 	}
 	_ = json.Unmarshal(data, &head) // a file that is not JSON is refused by the strict parsers below
+	if head.Type == releasesign.TypeToolsRelease {
+		// The release key alone is enough for a tools release; the root key joins with the auto-update chain.
+		return verifyTools(state, data, sig, o.binaries, stdout, stderr)
+	}
+	if !require("verify", stderr, required{"root-key", o.rootKey}) {
+		return 2
+	}
 	if head.Type != releasesign.TypeRelease {
 		return verifyStatement(state, data, sig, stdout, stderr)
 	}
@@ -258,9 +269,12 @@ func runVerify(args []string, stdout, stderr io.Writer) int {
 
 // state builds the trusted state the flags describe.
 func (o verifyOptions) state() (releasesign.State, error) {
-	root, err := readPublicKey(o.rootKey)
-	if err != nil {
-		return releasesign.State{}, err
+	var root ed25519.PublicKey // empty when only the release key is given, which is enough for a tools release
+	if o.rootKey != "" {
+		var err error
+		if root, err = readPublicKey(o.rootKey); err != nil {
+			return releasesign.State{}, err
+		}
 	}
 	installed, err := releasesign.ParseVersion(o.installed)
 	if err != nil {
