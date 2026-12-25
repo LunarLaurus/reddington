@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -62,7 +61,7 @@ func TestTokenStoreSelection(t *testing.T) {
 		t.Fatalf("env store: %q %v", got, err)
 	}
 	path := filepath.Join(t.TempDir(), "token")
-	if err := os.WriteFile(path, []byte("tok-2\n"), 0o600); err != nil {
+	if err := platform.WriteFileAtomicOwnerOnly(path, []byte("tok-2\n")); err != nil {
 		t.Fatal(err)
 	}
 	store, err = a.tokenStore(options{PRTokenFile: path, PRTokenEnv: "BOT_TOKEN"})

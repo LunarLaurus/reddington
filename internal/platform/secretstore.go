@@ -42,8 +42,45 @@ func (EnvKeyring) Set(_, _, _ string) error { return fmt.Errorf("keyring env set
 // Delete is refused: the environment is the operator's.
 func (EnvKeyring) Delete(_, _ string) error { return fmt.Errorf("keyring env delete: %w", errReadOnly) }
 
-// FileKeyring is a read-only Keyring whose one secret is the content of the file Path, trimmed. Where the file system has
-// permission bits, a file that group or others can read is refused. Errors name the path, never the content.
+// secretGOOS and windowsOwnerOnly are the OS and the Windows check CheckSecretFile uses. Tests replace them to run both
+// sides on every OS.
+var (
+	secretGOOS       = runtime.GOOS
+	windowsOwnerOnly = CheckOwnerOnly
+)
+
+// CheckSecretFile returns an error unless only the current user can read the secret file at path. On Linux and macOS a
+// group or other permission bit is refused (the file is followed through a symbolic link, as a mounted container secret
+// often is). On Windows the DACL must be owner-only (CheckOwnerOnly). A refusal matches ErrNotOwnerOnly and names the
+// command that fixes it; no error repeats the file's content.
+func CheckSecretFile(path string) error {
+	info, err := os.Stat(path)
+	if err != nil {
+		return fmt.Errorf("cannot stat %s", path)
+	}
+	return checkSecretFile(path, info)
+}
+
+// checkSecretFile is CheckSecretFile for a file already stated.
+func checkSecretFile(path string, info os.FileInfo) error {
+	if secretGOOS == "windows" {
+		err := windowsOwnerOnly(path)
+		if errors.Is(err, ErrNotOwnerOnly) {
+			return fmt.Errorf("%s can be opened by other accounts; make it owner-only with "+
+				`icacls "%s" /inheritance:r /grant:r "%%USERNAME%%:F" and replace the secret if others may have read it: %w`,
+				path, path, err)
+		}
+		return err
+	}
+	if info.Mode().Perm()&0o077 != 0 {
+		return fmt.Errorf("%s must not be readable by group or others; run chmod 600 on it: %w", path, ErrNotOwnerOnly)
+	}
+	return nil
+}
+
+// FileKeyring is a read-only Keyring whose one secret is the content of the file Path, trimmed. A file that someone
+// other than the current user can read is refused (CheckSecretFile: permission bits on Linux and macOS, the DACL on
+// Windows). Errors name the path, never the content.
 type FileKeyring struct {
 	// Path is the file that holds the secret.
 	Path string
@@ -61,8 +98,8 @@ func (k FileKeyring) Get(_, _ string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("keyring file: cannot stat %s", k.Path)
 	}
-	if runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
-		return "", fmt.Errorf("keyring file: %s must not be readable by group or others (mode 600)", k.Path)
+	if err := checkSecretFile(k.Path, info); err != nil {
+		return "", fmt.Errorf("keyring file: %w", err)
 	}
 	raw, err := os.ReadFile(k.Path)
 	if err != nil {

@@ -281,7 +281,7 @@ func TestTheVerifierSeedCanBeAFile(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "verifier.seed")
 	seed := base64.StdEncoding.EncodeToString(make([]byte, 32))
-	if err := os.WriteFile(path, []byte(seed+"\n"), 0o600); err != nil {
+	if err := platform.WriteFileAtomicOwnerOnly(path, []byte(seed+"\n")); err != nil {
 		t.Fatal(err)
 	}
 	env := func(vars map[string]string) func(string) string { return func(k string) string { return vars[k] } }

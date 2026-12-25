@@ -96,6 +96,11 @@ register its public key: another user may already have read the old one.
 The contributor key file that `connect` keeps (`--contributor-key-file`, or the default file in your state folder) is
 now written the same way, owner-only. Check one written on Windows before this fix with the same `icacls` rule. If it fails, delete it and run `connect` again, so that the operator approves a new key.
 
+On Windows, a key or token file that another account can open is now refused when it is read: the contributor key file,
+and any file named by `--submission-key-file`, `--pr-token-file` or a landing token or seed flag. The refusal names the
+fix, `icacls "FILE" /inheritance:r /grant:r "%USERNAME%:F"` (in cmd). If others could read the file before, replace the
+key or token too.
+
 ### Status page
 
 While running, open `http://127.0.0.1:7070/`. It lists the project, server,

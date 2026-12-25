@@ -48,7 +48,9 @@ func TestTheFileBackendKeepsTheKeyAndTheIDAndMakesAPrivateFile(t *testing.T) {
 	}
 }
 
-func TestAKeyFileOthersCanReadIsRefusedOnPOSIXAndNotOnWindows(t *testing.T) {
+// A key file that others can open is refused on every OS: on Linux and macOS a group or other permission bit, on Windows
+// a DACL that is not owner-only (here, a file rewritten with os.WriteFile, which inherits its folder's ACL).
+func TestAKeyFileOthersCanReadIsRefused(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "contributor.key")
 	s := Store{KeyFile: path, ServerURL: "https://c.example"}
 	if _, err := s.LoadOrCreate("ww"); err != nil {
@@ -57,17 +59,25 @@ func TestAKeyFileOthersCanReadIsRefusedOnPOSIXAndNotOnWindows(t *testing.T) {
 	if err := s.SaveID("ww", "ww-0123456789abcdef"); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chmod(path, 0o640); err != nil {
+	raw, err := os.ReadFile(path) //nolint:gosec // G304: a test path
+	if err != nil {
 		t.Fatal(err)
 	}
-	_, _, err := s.Identity("ww")
-	if runtime.GOOS == "windows" {
-		// Windows has no POSIX mode bits to judge: the check is skipped, so a readable-looking mode is not a refusal.
-		if err != nil {
-			t.Fatalf("a false refusal on Windows: %v", err)
-		}
-		return
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
 	}
+	if err := os.WriteFile(path, raw, 0o640); err != nil { //nolint:gosec // G306: the loose file is the point
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" {
+		if err := os.Chmod(path, 0o640); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := platform.CheckOwnerOnly(path); err == nil {
+		t.Fatal("the rewritten control file is owner-only: the test would compare nothing")
+	}
+	_, _, err = s.Identity("ww")
 	if !errors.Is(err, ErrKeyFileTooOpen) {
 		t.Fatalf("err = %v, want ErrKeyFileTooOpen", err)
 	}

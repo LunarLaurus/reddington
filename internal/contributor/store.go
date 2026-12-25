@@ -15,7 +15,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 
 	"reddington/internal/platform"
@@ -24,9 +23,9 @@ import (
 // keyringService is the OS keyring service the contributor identities live under.
 const keyringService = "reddington"
 
-// ErrKeyFileTooOpen means the key file can be read by other users. The check is made on POSIX systems only; Windows has no
-// mode bits to judge.
-var ErrKeyFileTooOpen = errors.New("contributor: the key file is readable by other users; run chmod 600 on it")
+// ErrKeyFileTooOpen means the key file can be read by other users: a group or other permission bit on Linux and macOS, a
+// DACL that is not owner-only on Windows. The wrapped error names the command that fixes it.
+var ErrKeyFileTooOpen = errors.New("contributor: the key file is readable by other users")
 
 // ErrNoIdentity means no approved identity is stored for the project.
 var ErrNoIdentity = errors.New("contributor: no approved identity for this server and project")
@@ -82,15 +81,17 @@ func (s Store) read(project string) (e entry, found bool, err error) {
 }
 
 func (s Store) readFile(project string) (entry, bool, error) {
-	info, err := os.Stat(s.KeyFile)
-	if err != nil {
+	if _, err := os.Stat(s.KeyFile); err != nil {
 		if os.IsNotExist(err) {
 			return entry{}, false, nil
 		}
 		return entry{}, false, unreadable(err)
 	}
-	if runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
-		return entry{}, false, ErrKeyFileTooOpen
+	if err := platform.CheckSecretFile(s.KeyFile); err != nil {
+		if errors.Is(err, platform.ErrNotOwnerOnly) {
+			return entry{}, false, fmt.Errorf("%w: %w", ErrKeyFileTooOpen, err)
+		}
+		return entry{}, false, unreadable(err)
 	}
 	raw, err := os.ReadFile(s.KeyFile) //nolint:gosec // G304: the key file is the path the person named for their own key
 	if err != nil {

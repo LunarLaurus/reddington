@@ -38,6 +38,10 @@ there:
   makes a new seed file and prints its public key.
   Those variables hold the key itself, as they always did, and are marked secret below.
 
+Mode 600 means owner-only. A credential file that another account can read is refused. On Linux and macOS that is any
+group or other permission bit. On Windows, where a new file inherits its folder's ACL, it is a DACL that is not protected
+or that allows anyone but you; the refusal names the icacls command that fixes it.
+
 ## Variable families
 
 Two families of variables are not single settings:

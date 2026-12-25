@@ -2,7 +2,6 @@ package worker
 
 import (
 	"encoding/base64"
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -43,7 +42,7 @@ func TestConfiguredKeySourceUsesTheKeyringOnlyWhenGiven(t *testing.T) {
 func TestConfiguredKeySourceReadsAModeSixHundredFile(t *testing.T) {
 	seed := base64.StdEncoding.EncodeToString(make([]byte, 32))
 	path := filepath.Join(t.TempDir(), "submission.key")
-	if err := os.WriteFile(path, []byte(seed+"\n"), 0o600); err != nil {
+	if err := platform.WriteFileAtomicOwnerOnly(path, []byte(seed+"\n")); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := ConfiguredKeySource(func(string) string { return "" }, path, nil).Load("p"); err != nil {

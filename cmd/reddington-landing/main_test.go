@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	"reddington/internal/landing"
+	"reddington/internal/platform"
 	"reddington/internal/server"
 )
 
@@ -229,7 +230,7 @@ func realArgs(t *testing.T, remote, batch, coordinatorURL, hash, forgeURL string
 		t.Fatal(err)
 	}
 	seedFile := filepath.Join(t.TempDir(), "seed")
-	if err := os.WriteFile(seedFile, []byte(base64.StdEncoding.EncodeToString(seed.Seed())), 0o600); err != nil {
+	if err := platform.WriteFileAtomicOwnerOnly(seedFile, []byte(base64.StdEncoding.EncodeToString(seed.Seed()))); err != nil {
 		t.Fatal(err)
 	}
 	return append(baseArgs(remote, batch, filepath.Join(t.TempDir(), "w")), "--real", "--forge", "gitea", "--api-url", forgeURL,

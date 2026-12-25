@@ -41,7 +41,7 @@ func TestEnvKeyringErrorsNameTheVariableNotAValue(t *testing.T) {
 
 func TestFileKeyringReadsAndTrims(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "token")
-	if err := os.WriteFile(path, []byte("  tok-123\r\n"), 0o600); err != nil {
+	if err := WriteFileAtomicOwnerOnly(path, []byte("  tok-123\r\n")); err != nil {
 		t.Fatal(err)
 	}
 	got, err := FileKeyring{Path: path}.Get("svc", "user")
@@ -53,13 +53,35 @@ func TestFileKeyringReadsAndTrims(t *testing.T) {
 	}
 }
 
+// Both sides of the Windows rule run on every OS, with the OS and the DACL check replaced: a refusal names icacls and
+// matches ErrNotOwnerOnly, a pass reads the file.
+func TestFileKeyringAppliesTheWindowsRuleOnEveryOS(t *testing.T) {
+	savedOS, savedCheck := secretGOOS, windowsOwnerOnly
+	t.Cleanup(func() { secretGOOS, windowsOwnerOnly = savedOS, savedCheck })
+	secretGOOS = "windows"
+	path := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(path, []byte("secret-value\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	windowsOwnerOnly = func(string) error { return ErrNotOwnerOnly }
+	_, err := FileKeyring{Path: path}.Get("a", "b")
+	if !errors.Is(err, ErrNotOwnerOnly) || !strings.Contains(err.Error(), "icacls") ||
+		strings.Contains(err.Error(), "secret-value") {
+		t.Fatalf("a refused file: %v", err)
+	}
+	windowsOwnerOnly = func(string) error { return nil }
+	if got, err := (FileKeyring{Path: path}).Get("a", "b"); err != nil || got != "secret-value" {
+		t.Fatalf("a passing file: %q, %v", got, err)
+	}
+}
+
 func TestFileKeyringRefusesBadFiles(t *testing.T) {
 	dir := t.TempDir()
 	if _, err := (FileKeyring{Path: filepath.Join(dir, "absent")}).Get("a", "b"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("a missing file must be ErrNotFound: %v", err)
 	}
 	empty := filepath.Join(dir, "empty")
-	if err := os.WriteFile(empty, []byte("\n"), 0o600); err != nil {
+	if err := WriteFileAtomicOwnerOnly(empty, []byte("\n")); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := (FileKeyring{Path: empty}).Get("a", "b"); err == nil {
