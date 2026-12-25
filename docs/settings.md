@@ -218,6 +218,7 @@ changed on the way, but anyone on the network can read them. project.repo always
 | tools.branch | --branch | flag only: a per-run argument | gh-pages | string | publish-pages: the branch to publish on |
 | tools.check | --check | flag only: a per-run mode | empty | boolean | function-list: exit 1 if the list differs from what the headers say (CI runs this) |
 | tools.commit | --commit | flag only: a per-run argument | empty | string | progress: the commit id for the report (default: git HEAD) |
+| tools.compiler | --compiler | flag only: a per-run argument | empty | string | function-list --module: the compiler profile the banner names (default: compiler of the module) |
 | tools.dir | --dir | flag only: a per-run argument | empty | string | public-check: check a folder outside this repository, before importing it |
 | tools.generated | --generated | flag only: a per-run argument | empty | string | progress: the time stamp for the report (default: now, UTC) |
 | tools.ghidra | --ghidra | flag only: a per-run argument | empty | string | progress: the function start list exported from Ghidra (default: ghidra_functions.txt in the repository); another list belongs to another exe, so the tables do not apply |
@@ -227,6 +228,7 @@ changed on the way, but anyone on the network can read them. project.repo always
 | tools.library_start | --library-start | flag only: a per-run argument | empty | string | progress: the first run-time library address, in hex (default: code_end in .reddington/scaffold.toml) |
 | tools.main_line | --main-line | flag only: a per-run argument | empty | string | progress: carve, the default (take out the run-time library functions the tables name, the scaffold's way) or union (count over the function starts of Ghidra and the tables together); default: main_line in .reddington/scaffold.toml |
 | tools.message | --message | flag only: a per-run argument | chore: update progress data | string | publish-pages: the commit message |
+| tools.module | --module | flag only: a per-run argument | empty | string | function-list: write the list of this program of .reddington/modules.toml (SIMANTW.EXE), from its sources, as segment:offset sorted by segment and offset; the default list is functions_NAME.toml |
 | tools.out | --out | flag only: a per-run output path | empty | string | function-list: the list (default: .reddington/functions.toml in the repository) |
 | tools.output | --output | flag only: a per-run output path | empty | string | progress: write the public progress report (JSON) here; nothing is written when there are problems |
 | tools.pages_repo | --repo | flag only: a per-run argument | empty | string | publish-pages: the source repository, whose origin and git identity are used (default: the current one) |
@@ -241,6 +243,7 @@ changed on the way, but anyone on the network can read them. project.repo always
 | tools.staged | --staged | flag only: a per-run mode | empty | boolean | public-check: check only the files changed in the index (the pre-commit hook) |
 | tools.status | --status | flag only: a per-run argument | empty | string | progress: the STATUS.md to check against the computed numbers |
 | tools.symbol | --symbol | flag only: a per-run argument | source | string | function-list: source (name fn_ADDRESS only when the source mentions it) or multi (always, except for a function of a file with several functions whose source does not mention it) |
+| tools.symbols_file | --symbols-file | flag only: a per-run argument | empty | string | function-list --module: the symbol file the banner names (default: orig/NAME.SYM) |
 | tools.tables | --tables | flag only: a per-run argument | empty | string | progress: the folder with functions.csv and the others (default: tables in the repository; none when --ghidra is given) |
 | tools.write | --write | flag only: a per-run mode | empty | boolean | function-list: write the list |
 

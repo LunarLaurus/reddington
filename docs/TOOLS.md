@@ -52,8 +52,17 @@ the headers say (a Windows line end reads as a newline, as the script read it), 
   mentions it, because a class member keeps its own name there. `--symbol multi` is Widget Workshop's own rule: always,
   except for a function of a file with several functions whose source does not mention it.
 - A MATCH header with no size or no flags is an error that names the file (exit 1).
-- The list `.reddington/functions_simantw.toml` of SimAnt (`segment:offset` addresses of the `.c` sources) is not made by
-  this command, as it was not by the script.
+- `--module FILE` writes the list of a 16-bit program instead, for example `--module SIMANTW.EXE` for
+  `.reddington/functions_simantw.toml` (the default `--out` is `functions_` and the lower-case name without the extension).
+  The program is an entry of `.reddington/modules.toml`: its `sources` pattern names the files (`src/simantw/*.c`) and its
+  `compiler` goes into the banner, which still reads `# SIMANTW.EXE functions whose header says MATCH: segment:offset, size
+  and switches only, no bytes.` and `# Checked by reddington-x86gate with --compiler msc-7.0 and --symbols orig/SIMANTW.SYM.`;
+  `--compiler` and `--symbols-file` override the two values. The headers are `// 1:552a MATCH flags=... size=N` lines; an
+  entry has `name` (the file name without its extension), `symbol` (an underscore and the name), `source` (the path from the
+  project), `address` (as the header writes it), `size` and `flags`, and the entries are sorted by segment and then offset
+  (both as numbers). A file with several `MATCH` lines names each function `FILE_SEGMENT_OFFSET` and leaves the symbol out.
+  `--check`, `--sha256` and the errors are the same as above. The list of SimAnt was appended to by hand in the order the
+  matches landed, so its committed order is not this one; writing it again reorders it once and changes nothing else.
 
 Checked against the script on True Love (427 functions), SimAnt (569), SWAT 2 (950) and Widget Workshop (1,149, with
 `--prefix ww --symbol multi`): the list written is the same bytes as the script's and as the committed file, `--check`

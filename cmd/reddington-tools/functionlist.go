@@ -15,7 +15,7 @@ import (
 	"reddington/internal/tools/functionlist"
 )
 
-const functionListUsage = "usage: reddington-tools function-list (--write | --check | --sha256) [--src src] [--out .reddington/functions.toml] [--prefix tl] [--symbol source|multi]"
+const functionListUsage = "usage: reddington-tools function-list (--write | --check | --sha256) [--src src] [--out .reddington/functions.toml] [--prefix tl] [--symbol source|multi] [--module SIMANTW.EXE [--compiler msc-7.0] [--symbols-file orig/SIMANTW.SYM]]"
 
 // runFunctionList writes or checks .reddington/functions.toml from the header lines of the sources. The exit is 0 when it
 // wrote or the list is current, 1 when a header cannot be listed or the list is out of date, 2 for bad arguments.
@@ -30,6 +30,9 @@ func runFunctionList(args []string, stdout, stderr io.Writer) int {
 	out := set.String(settings.ToolsOut)
 	prefix := set.String(settings.ToolsPrefix)
 	symbol := set.String(settings.ToolsSymbol)
+	module := set.String(settings.ToolsModule)
+	compiler := set.String(settings.ToolsCompiler)
+	symbolsFile := set.String(settings.ToolsSymbolsFile)
 	if err := set.Parse(args); err != nil || flags.NArg() > 0 {
 		_, _ = fmt.Fprintln(stderr, "function-list: bad arguments\n"+functionListUsage)
 		return 2
@@ -50,6 +53,10 @@ func runFunctionList(args []string, stdout, stderr io.Writer) int {
 	}
 	if *out == "" {
 		*out = filepath.Join(top, ".reddington", "functions.toml")
+		if *module != "" { // the list of a 16-bit program: functions_simantw.toml for SIMANTW.EXE
+			stem := strings.TrimSuffix(*module, filepath.Ext(*module))
+			*out = filepath.Join(top, ".reddington", "functions_"+strings.ToLower(stem)+".toml")
+		}
 	}
 	if *sum {
 		data, err := os.ReadFile(*out) //nolint:gosec // G304: the project's list
@@ -60,28 +67,37 @@ func runFunctionList(args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintln(stdout, functionlist.SHA256(data))
 		return 0
 	}
-	rule := functionlist.SymbolRule(*symbol)
-	if rule != functionlist.SymbolIfInSource && rule != functionlist.SymbolUnlessMissingFromMulti {
-		_, _ = fmt.Fprintf(stderr, "function-list: --symbol is source or multi, not %q\n", *symbol)
-		return 2
-	}
-	if *prefix == "" {
-		p, err := recordedPrefix(top)
-		if err != nil {
-			_, _ = fmt.Fprintln(stderr, "function-list: "+err.Error())
+	var text string
+	if *module != "" {
+		t, code := segmentedText(top, *module, *compiler, *symbolsFile, stderr)
+		if code != 0 {
+			return code
+		}
+		text = t
+	} else {
+		rule := functionlist.SymbolRule(*symbol)
+		if rule != functionlist.SymbolIfInSource && rule != functionlist.SymbolUnlessMissingFromMulti {
+			_, _ = fmt.Fprintf(stderr, "function-list: --symbol is source or multi, not %q\n", *symbol)
 			return 2
 		}
-		*prefix = p
-	}
-	items, err := functionlist.Collect(*src, *prefix, rule)
-	if err != nil {
-		_, _ = fmt.Fprintln(stderr, "function-list: "+err.Error())
-		if functionlist.IsError(err) {
-			return 1
+		if *prefix == "" {
+			p, err := recordedPrefix(top)
+			if err != nil {
+				_, _ = fmt.Fprintln(stderr, "function-list: "+err.Error())
+				return 2
+			}
+			*prefix = p
 		}
-		return 2
+		items, err := functionlist.Collect(*src, *prefix, rule)
+		if err != nil {
+			_, _ = fmt.Fprintln(stderr, "function-list: "+err.Error())
+			if functionlist.IsError(err) {
+				return 1
+			}
+			return 2
+		}
+		text = functionlist.Build(items)
 	}
-	text := functionlist.Build(items)
 	name := filepath.Base(*out)
 	if *write {
 		if err := os.MkdirAll(filepath.Dir(*out), 0o755); err != nil { //nolint:gosec // G301: a folder of the project
@@ -109,6 +125,35 @@ func runFunctionList(args []string, stdout, stderr io.Writer) int {
 	}
 	_, _ = fmt.Fprintf(stdout, "%s is current (%d functions)\n", name, functionlist.Count(text))
 	return 0
+}
+
+// segmentedText renders the list of a 16-bit program: its sources and compiler come from its entry in .reddington/modules.toml,
+// and the flags override the compiler and the symbol file the banner names. The exit code is 0 when the text is there.
+func segmentedText(top, file, compiler, symbols string, stderr io.Writer) (string, int) {
+	m, err := functionlist.FindModule(top, file)
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, "function-list: "+err.Error())
+		return "", 2
+	}
+	if compiler == "" {
+		compiler = m.Compiler
+	}
+	if compiler == "" {
+		_, _ = fmt.Fprintf(stderr, "function-list: no --compiler, and the module %s names none\n", m.File)
+		return "", 2
+	}
+	if symbols == "" {
+		symbols = "orig/" + strings.TrimSuffix(m.File, filepath.Ext(m.File)) + ".SYM"
+	}
+	items, err := functionlist.CollectSegmented(top, m)
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, "function-list: "+err.Error())
+		if functionlist.IsError(err) {
+			return "", 1
+		}
+		return "", 2
+	}
+	return functionlist.BuildSegmented(items, functionlist.SegmentedBanner(m.File, compiler, symbols)), 0
 }
 
 // recordedPrefix reads the project's file prefix from .reddington/scaffold.toml.

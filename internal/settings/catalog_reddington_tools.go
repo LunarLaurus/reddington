@@ -64,6 +64,19 @@ var (
 		Help: "publish-pages: commit and push; without it nothing leaves this machine"})
 )
 
+// Settings of the list of a 16-bit program, a mode of reddington-tools function-list.
+var (
+	// ToolsModule makes function-list write the list of a 16-bit program.
+	ToolsModule = define(Spec{Key: "tools.module", Command: "reddington-tools", Flag: "module", FlagOnly: "a per-run argument",
+		Help: "function-list: write the list of this program of .reddington/modules.toml (SIMANTW.EXE), from its sources, as segment:offset sorted by segment and offset; the default list is functions_NAME.toml"})
+	// ToolsCompiler is the compiler profile the list's banner names.
+	ToolsCompiler = define(Spec{Key: "tools.compiler", Command: "reddington-tools", Flag: "compiler", FlagOnly: "a per-run argument",
+		Help: "function-list --module: the compiler profile the banner names (default: compiler of the module)"})
+	// ToolsSymbolsFile is the symbol file the list's banner names.
+	ToolsSymbolsFile = define(Spec{Key: "tools.symbols_file", Command: "reddington-tools", Flag: "symbols-file", FlagOnly: "a per-run argument",
+		Help: "function-list --module: the symbol file the banner names (default: orig/NAME.SYM)"})
+)
+
 // Settings of reddington-tools progress.
 var (
 	// ToolsGhidra is the list of function starts.

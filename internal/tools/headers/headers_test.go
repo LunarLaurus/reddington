@@ -51,6 +51,22 @@ func TestAFileOfOneFunctionIsNamedByItsAddressInCOrCppAndAnyCase(t *testing.T) {
 	}
 }
 
+func TestParseSegmentedReadsTheHeaderLinesOfA16BitProgram(t *testing.T) {
+	cases := map[string]*SegHeader{
+		"// 1:552a MATCH flags=/AM /G2 /Ox /Gs size=6": {Address: "1:552a", Segment: 1, Offset: 0x552a, State: "MATCH", Flags: "/AM /G2 /Ox /Gs", Size: 6, HasSize: true},
+		"// 10:00A OPEN flags=/AM":                     {Address: "10:00A", Segment: 10, Offset: 0xa, State: "OPEN", Flags: "/AM"},
+		"//  2:a266  OPEN  ":                           {Address: "2:a266", Segment: 2, Offset: 0xa266, State: "OPEN"},
+		"// 0x00401000 MATCH flags=/O1 size=12":        nil,
+		"// 1:552a MATCHED":                            nil,
+		"// 12345:0 MATCH":                             nil,
+	}
+	for line, want := range cases {
+		if got := ParseSegmented(line); !reflect.DeepEqual(got, want) {
+			t.Errorf("%q: got %+v, want %+v", line, got, want)
+		}
+	}
+}
+
 func TestScanGivesAFileWithoutAHeaderOneEntryAndDropSupersededKeepsTheLargerFile(t *testing.T) {
 	src := t.TempDir()
 	put := func(name, text string) {
