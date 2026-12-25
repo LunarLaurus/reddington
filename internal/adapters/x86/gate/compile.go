@@ -108,7 +108,7 @@ func Compile(ctx context.Context, cfg Config, run Runner) (*object.Object, error
 	if runErr != nil {
 		return nil, &CompileError{Output: string(out), Err: runErr}
 	}
-	objBytes, err := os.ReadFile(iso.objPath) //nolint:gosec // G304: objPath is made here, inside a private temporary directory
+	objBytes, err := readObject(iso.objPath)
 	if err != nil {
 		return nil, &CompileError{Output: string(out), Err: fmt.Errorf("the compiler wrote no object: %w", err)}
 	}
@@ -129,4 +129,17 @@ func parseObject(format string, raw []byte) (*object.Object, error) {
 		return nil, err
 	}
 	return fam.Parse(raw)
+}
+
+// readObject reads the object the compiler was told to write. A compiler recompiled as a native program creates it under
+// the DOS name, in capitals, which a case-sensitive file system keeps apart from the name asked for.
+func readObject(path string) ([]byte, error) {
+	b, err := os.ReadFile(path) //nolint:gosec // G304: path is made here, inside a private temporary directory
+	if errors.Is(err, os.ErrNotExist) {
+		upper := filepath.Join(filepath.Dir(path), strings.ToUpper(filepath.Base(path)))
+		if other, upperErr := os.ReadFile(upper); upperErr == nil { //nolint:gosec // G304: the same directory
+			return other, nil
+		}
+	}
+	return b, err
 }
