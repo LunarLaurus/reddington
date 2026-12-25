@@ -108,8 +108,12 @@ func TestTheOpenListIsReadFromTheFolderAndRequired(t *testing.T) {
 	if err := os.Remove(listPath); err != nil {
 		t.Fatal(err)
 	}
-	if err := NewSource(&fakeLedger{}).Add("kit-project", cfgPath, hash); err == nil {
+	err := NewSource(&fakeLedger{}).Add("kit-project", cfgPath, hash)
+	if err == nil {
 		t.Fatal("a missing open list was accepted though the config names one")
+	}
+	if !strings.HasPrefix(err.Error(), "kit: open list: read ") || strings.Contains(err.Error(), "function list") {
+		t.Errorf("a missing open list: %q; want it to name the open list once and not the function list", err)
 	}
 }
 

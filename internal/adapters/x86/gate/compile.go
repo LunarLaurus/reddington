@@ -87,16 +87,28 @@ func Compile(ctx context.Context, cfg Config, run Runner) (*object.Object, error
 		return nil, fmt.Errorf("make scratch directory: %w", err)
 	}
 	defer remove()
-	objPath := filepath.Join(dir, "out.obj")
-	name, args, env, err := buildCommand(fam, prog, cfg.Runner, cfg.CompilerDir, objPath, fn.Source, flags, cfg.IncludeDirs)
+	// Compiles that run at once must not share a file name: each has its own temporary directory, and a recompiled one its
+	// own working directory too (see isolate).
+	_, perDir := run.(DirRunner)
+	iso, err := isolate(dir, cfg.Runner, prog.Recompiled, perDir)
+	if err != nil {
+		return nil, fmt.Errorf("make scratch directory: %w", err)
+	}
+	if iso.workDir != "" {
+		// The program is run from another directory, so a relative path to it would no longer lead to it.
+		if prog.Path, err = filepath.Abs(prog.Path); err != nil {
+			return nil, fmt.Errorf("compiler program %s: %w", prog.Path, err)
+		}
+	}
+	name, args, env, err := buildCommand(fam, prog, cfg.Runner, cfg.CompilerDir, iso.objArg, fn.Source, flags, cfg.IncludeDirs)
 	if err != nil {
 		return nil, err
 	}
-	out, runErr := runCommand(ctx, run, name, args, env)
+	out, runErr := runCommand(ctx, run, iso, name, args, env)
 	if runErr != nil {
 		return nil, &CompileError{Output: string(out), Err: runErr}
 	}
-	objBytes, err := os.ReadFile(objPath) //nolint:gosec // G304: objPath is made here, inside a private temporary directory
+	objBytes, err := os.ReadFile(iso.objPath) //nolint:gosec // G304: objPath is made here, inside a private temporary directory
 	if err != nil {
 		return nil, &CompileError{Output: string(out), Err: fmt.Errorf("the compiler wrote no object: %w", err)}
 	}

@@ -44,7 +44,7 @@ type GitOptions struct {
 	// Remote maps a registration's repo URL to the URL git fetches from. Nil means the URL itself. A test points it at a local
 	// repository.
 	Remote func(repo string) string
-	// AllowLocal lets Remote name a file path. Tests only: a registration's own repo must be an http or https URL.
+	// AllowLocal lets Remote name a file path. Tests only: a registration's own repo must be an https URL (http when the server runs with allow_http).
 	AllowLocal bool
 	// Timeout bounds one git command. Zero means repoclone.DefaultTimeout.
 	Timeout time.Duration
@@ -163,7 +163,7 @@ func (s *Server) initBase(ctx context.Context, pc ProjectConfig, reg Registratio
 		remote = s.git.Remote(pc.Repo)
 	}
 	clone, err := repoclone.Open(ctx, filepath.Join(s.stateDir, "repos", cloneDirName(pc)), remote,
-		repoclone.Options{AllowLocal: s.git.AllowLocal, Timeout: s.git.Timeout})
+		repoclone.Options{AllowLocal: s.git.AllowLocal, AllowHTTP: s.cfg.AllowHTTP, Timeout: s.git.Timeout})
 	if err != nil {
 		return err
 	}

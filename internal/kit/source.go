@@ -92,7 +92,7 @@ func (s *Source) Add(projectID, configPath, wantHash string) error {
 	if cfg.Work.Open != "" {
 		raw, err := gate.ReadPinned(filepath.Join(filepath.Dir(configPath), cfg.Work.Open), "")
 		if err != nil {
-			return fmt.Errorf("kit: open list: function list: %w", err)
+			return fmt.Errorf("kit: open list: %w", err)
 		}
 		lists.Open = raw
 	}

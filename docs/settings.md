@@ -197,7 +197,7 @@ changed on the way, but anyone on the network can read them. project.repo always
 | Setting | Flag | Variable | Default | Type | Description |
 |---|---|---|---|---|---|
 | server.admin_timeout | --admin-timeout | REDDINGTON_SERVER_ADMIN_TIMEOUT | 10s | duration | how long one request of an admin subcommand (approve, deny, revoke, connections, contributors) may take |
-| server.allow_http | --allow-http | REDDINGTON_ALLOW_HTTP; file key allow_http | empty | boolean | serve projects whose config names a plain http server.url on a private network (traffic is then unencrypted) |
+| server.allow_http | --allow-http | REDDINGTON_ALLOW_HTTP; file key allow_http | empty | boolean | serve projects whose config names a plain http server.url on a private network, and let the coordinator clone a project from a plain http repo URL (traffic is then unencrypted) |
 | server.config | --config | REDDINGTON_SERVER_CONFIG | <user config dir>/reddington/server.json | string | path to the server JSON config file |
 | server.connect_ttl_seconds | --connect-ttl | REDDINGTON_CONNECT_TTL_SECONDS; file key connect_ttl_seconds | 600 | integer | seconds a connection code waits for the operator to approve |
 | server.lease_ttl_seconds | --lease-ttl | REDDINGTON_LEASE_TTL_SECONDS; file key lease_ttl_seconds | 300 | integer | seconds a lease on a shard or function lasts |
@@ -280,6 +280,7 @@ changed on the way, but anyone on the network can read them. project.repo always
 | x86gate.check_table | --check | flag only: a per-run argument | empty | string | libmatch: check that every function found is a row of this table (address,name) at the same address with the same name; rows only the table has are allowed. Prints OK or DIFFERENT; exit 0, 1, or 2 when an input cannot be read |
 | x86gate.compiler | --compiler | flag only: it selects what the gate compares | empty | string | compiler profile, for example msvc-7.1; checked once against the target's Rich header. Empty runs the default profile of --obj-format |
 | x86gate.compiler_dir | --compiler-dir | flag only: it selects what the gate compiles with | empty | string | root of the unpacked compiler |
+| x86gate.compiler_kind | --compiler-kind | flag only: it selects what the gate compiles with | auto | string | auto, recompiled or original: whether the compiler program is an Anachron-R build; auto reads its hash and then its marker strings, so a wrapper script around a recompiled compiler needs recompiled |
 | x86gate.compiler_program | --compiler-program | flag only: it selects what the gate compiles with | REDDINGTON_COMPILER_<PROFILE>, then the profile's programs under the compiler directory | string | the program that runs the compiler, original or an Anachron-R -r build |
 | x86gate.csv | --csv | flag only: a per-run output path | empty | string | also write the gate table, for a repository's progress page |
 | x86gate.dir | --dir | flag only: a per-run argument | empty | string | the game's folder, as installed (read only) |

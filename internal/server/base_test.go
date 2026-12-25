@@ -209,6 +209,22 @@ func requireCode(t *testing.T, rec *httptest.ResponseRecorder, status int, code 
 	}
 }
 
+func TestAPlainHTTPRemoteIsRefusedUnlessTheServerAllowsHTTP(t *testing.T) {
+	f := newBaseFixture(t)
+	remote := WithGit(GitOptions{Remote: func(string) string { return "http://127.0.0.1:1/test-decomp.git" }})
+	_, err := New(f.config(f.first), WithSigner(mustSigner(t)), remote)
+	if err == nil || !strings.Contains(err.Error(), `scheme "http" is not allowed`) {
+		t.Fatalf("an http remote without allow_http: %v; want the scheme refused", err)
+	}
+	cfg := f.config(f.first)
+	cfg.AllowHTTP = true
+	cfg.StateDir = t.TempDir()
+	_, err = New(cfg, WithSigner(mustSigner(t)), remote)
+	if err == nil || strings.Contains(err.Error(), "is not allowed") {
+		t.Fatalf("an http remote with allow_http: %v; want the clone to try it (and fail to connect)", err)
+	}
+}
+
 func TestTheBaseStartsAsTheConfigsAndIsServedFromTheState(t *testing.T) {
 	f := newBaseFixture(t)
 	srv := f.mustStart(t, f.first)

@@ -255,7 +255,8 @@ own clone of the project's repository, and reads the lists from the clone. The l
 `base_commit`), written atomically as the ledger is. `<state_dir>/repos/<project_id>-<12 hex of the config hash>/` is a bare
 repository. The coordinator fetches it from the registration's `repo` URL with no credential (the projects are public) and
 never writes to the project. Git runs through an argument list, never a shell, with no prompt, no user configuration and only
-the http and https transports; every commit id (40 hex digits) and path is validated first. The server image installs `git`
+the https transport (http as well when the server runs with `allow_http`; a plain http `repo` URL is refused otherwise, and so
+is a redirect from https to http); every commit id (40 hex digits) and path is validated first. The server image installs `git`
 for this, and the state volume must hold the clones.
 
 **At start.** The coordinator takes `base_commit` of the config file as the initial base, then compares it with the persisted
@@ -270,7 +271,7 @@ base, if there is one. It fetches only when a commit it needs is not in the clon
 
 A commit the repository does not hold, or one that is not a full 40-digit id, stops the start too.
 
-**The lists.** The coordinator reads `.reddington/<list>` with `git show <base>:.reddington/<list>`: the function list, the
+**The lists.** The coordinator reads `.reddington/<list>` with `git cat-file blob <base>:.reddington/<list>`: the function list, the
 open list and the symbol map that the config (the host copy at `config_path`) names. A list the config names that is missing at
 the commit, or a function list that does not parse (the symbol map must be present; it is not parsed), stops the start and
 refuses a move of the base. The config pins no list: the coordinator computes the SHA-256 of each list it read and serves the

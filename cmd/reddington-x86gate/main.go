@@ -68,7 +68,8 @@ func run(args []string, stdout, stderr io.Writer, runner gate.Runner) int {
 type common struct {
 	set                                                             *settings.Set
 	target, functions, compilerDir, runnerMode, objFormat, compiler *string
-	compilerProgram, symbolsFile, functionsSHA, symbolsSHA          *string
+	compilerProgram, compilerKind, symbolsFile                      *string
+	functionsSHA, symbolsSHA                                        *string
 	maxMasked                                                       *int
 	strictPaths, fromNames, fromHeader                              *bool
 	includeDirs, importLibs                                         *[]string
@@ -85,6 +86,7 @@ func addCommon(fs *flag.FlagSet) *common {
 		functions:       set.String(settings.X86Functions),
 		compilerDir:     set.String(settings.X86CompilerDir),
 		compilerProgram: set.String(settings.X86CompilerProgram),
+		compilerKind:    set.String(settings.X86CompilerKind),
 		runnerMode:      set.String(settings.X86Runner),
 		objFormat:       set.String(settings.X86ObjFormat),
 		compiler:        set.String(settings.X86Compiler),
@@ -143,7 +145,7 @@ func (c *common) load(stderr io.Writer) (gate.Config, []gate.Function, error) {
 		return gate.Config{}, nil, err
 	}
 	cfg := gate.Config{
-		Target: *c.target, CompilerDir: *c.compilerDir, CompilerProgram: *c.compilerProgram,
+		Target: *c.target, CompilerDir: *c.compilerDir, CompilerProgram: *c.compilerProgram, CompilerKind: *c.compilerKind,
 		Runner: *c.runnerMode, ObjFormat: *c.objFormat, Compiler: *c.compiler, MaxMasked: *c.maxMasked,
 		SymbolsFromNames: *c.fromNames, FlagsFromHeader: *c.fromHeader, IncludeDirs: []string(*c.includeDirs),
 	}

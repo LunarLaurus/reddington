@@ -95,4 +95,4 @@ var (
 // ServerAllowHTTP lets the server load project configs whose server.url is an http URL on a private network.
 var ServerAllowHTTP = define(Spec{Key: "server.allow_http", Command: "reddington-server", Flag: "allow-http", Env: "REDDINGTON_ALLOW_HTTP",
 	SharesEnv: true, FileKey: "allow_http", Kind: KindBool,
-	Help: "serve projects whose config names a plain http server.url on a private network (traffic is then unencrypted)"})
+	Help: "serve projects whose config names a plain http server.url on a private network, and let the coordinator clone a project from a plain http repo URL (traffic is then unencrypted)"})

@@ -87,6 +87,68 @@ func TestWhatAProgramIsIsReadFromItsMarkers(t *testing.T) {
 	}
 }
 
+func TestTheCompilerKindSaysWhatAProgramIsWithoutMarkers(t *testing.T) {
+	prof, fam, _ := profileFor("borland-4.52", "")
+	dir := t.TempDir()
+	// A wrapper script around a recompiled compiler carries none of Anachron-R's marker strings.
+	wrapper := writeProgram(t, t.TempDir(), "bcc452-wrapper.sh", []byte("#!/bin/sh\nexec bcc452-r \"$@\"\n"))
+	original := writeProgram(t, t.TempDir(), "BCC32.EXE", []byte("Borland C++ 4.52"))
+	marked := writeProgram(t, t.TempDir(), "bcc452-r.exe", []byte("Borland C++ 4.52 uc_open"))
+
+	if got, err := programFor(prof, fam, Config{CompilerDir: dir, CompilerProgram: wrapper}); err != nil || got.Recompiled {
+		t.Fatalf("with no kind a wrapper without markers is the original compiler: %+v, %v", got, err)
+	}
+	if got, err := programFor(prof, fam, Config{CompilerDir: dir, CompilerProgram: wrapper, CompilerKind: KindRecompiled}); err != nil ||
+		!got.Recompiled {
+		t.Fatalf("--compiler-kind recompiled did not make the wrapper a recompiled compiler: %+v, %v", got, err)
+	}
+	if got, err := programFor(prof, fam, Config{CompilerDir: dir, CompilerProgram: marked, CompilerKind: KindOriginal}); err != nil ||
+		got.Recompiled {
+		t.Fatalf("--compiler-kind original did not win over the markers: %+v, %v", got, err)
+	}
+	for _, kind := range []string{KindAuto, ""} {
+		if got, err := programFor(prof, fam, Config{CompilerDir: dir, CompilerProgram: marked, CompilerKind: kind}); err != nil ||
+			!got.Recompiled {
+			t.Fatalf("kind %q must keep the marker detection: %+v, %v", kind, got, err)
+		}
+	}
+	if got, err := programFor(prof, fam, Config{CompilerDir: dir, CompilerProgram: original, CompilerKind: KindRecompiled}); err != nil ||
+		!got.Recompiled {
+		t.Fatalf("the kind is the operator's word for an unmeasured program: %+v, %v", got, err)
+	}
+	if _, err := programFor(prof, fam, Config{CompilerDir: dir, CompilerProgram: wrapper, CompilerKind: "native"}); err == nil ||
+		!strings.Contains(err.Error(), "compiler kind") {
+		t.Fatalf("an unknown kind was accepted: %v", err)
+	}
+}
+
+func TestTheCompilerKindAlsoGovernsAProgramThatIsNotThereYet(t *testing.T) {
+	prof, fam, _ := profileFor("borland-4.52", "")
+	got, err := programFor(prof, fam, Config{CompilerDir: t.TempDir(), CompilerKind: KindRecompiled})
+	if err != nil || !got.Recompiled {
+		t.Fatalf("the fallback to the profile's first program ignored the kind: %+v, %v", got, err)
+	}
+}
+
+func TestTheCompilerKindCannotContradictAMeasuredProgram(t *testing.T) {
+	body := []byte("a measured recompiled compiler")
+	sum := sha256.Sum256(body)
+	saved := family.Known
+	t.Cleanup(func() { family.Known = saved })
+	family.Known = append(append([]family.KnownProgram{}, saved...), family.KnownProgram{SHA256: hex.EncodeToString(sum[:]),
+		Family: "borland", Recompiled: true, Note: "test"})
+	p := writeProgram(t, t.TempDir(), "bcc452-r.exe", body)
+	prof, fam, _ := profileFor("borland-4.52", "")
+	if _, err := programFor(prof, fam, Config{CompilerDir: t.TempDir(), CompilerProgram: p, CompilerKind: KindOriginal}); err == nil ||
+		!strings.Contains(err.Error(), "measured") {
+		t.Fatalf("a kind that contradicts the measured program was accepted: %v", err)
+	}
+	if got, err := programFor(prof, fam, Config{CompilerDir: t.TempDir(), CompilerProgram: p, CompilerKind: KindRecompiled}); err != nil ||
+		!got.Recompiled || got.Known == nil {
+		t.Fatalf("a kind that agrees with the measured program was refused: %+v, %v", got, err)
+	}
+}
+
 func TestAMeasuredProgramOfAnotherFamilyOrProfileIsRefused(t *testing.T) {
 	body := []byte("a measured compiler")
 	sum := sha256.Sum256(body)
@@ -136,10 +198,10 @@ type plainRunner struct{}
 func (plainRunner) Run(context.Context, string, []string) ([]byte, error) { return nil, nil }
 
 func TestARunnerThatCannotSetVariablesIsRefusedForAProgramThatNeedsThem(t *testing.T) {
-	if _, err := runCommand(context.Background(), plainRunner{}, "bcc452-r", nil, []string{"BORLAND=/bc"}); err == nil {
+	if _, err := runCommand(context.Background(), plainRunner{}, isolation{}, "bcc452-r", nil, []string{"BORLAND=/bc"}); err == nil {
 		t.Fatal("the variable the program needs was dropped without a word")
 	}
-	if _, err := runCommand(context.Background(), plainRunner{}, "BCC32.EXE", nil, nil); err != nil {
+	if _, err := runCommand(context.Background(), plainRunner{}, isolation{}, "BCC32.EXE", nil, nil); err != nil {
 		t.Fatalf("a program that needs no variables was refused: %v", err)
 	}
 }

@@ -1,5 +1,5 @@
 // Package repoclone is the coordinator's own clone of one project's repository. It is a bare repository kept under the state
-// directory, fetched from the project's public URL with no credential, and read with `git show <commit>:<path>`. Git runs
+// directory, fetched from the project's public URL with no credential, and read with `git cat-file blob <commit>:<path>`. Git runs
 // through exec.Command with an argument list and never through a shell; every commit id and path is validated before it is
 // used, and git gets a clean environment with no prompt, no user configuration and a short list of allowed transports.
 package repoclone
@@ -57,8 +57,12 @@ func validBranch(name string) bool {
 
 // Options tune a clone.
 type Options struct {
-	// AllowLocal lets the remote be a file path or a file:// URL. Production remotes are public https URLs; only tests set this.
+	// AllowLocal lets the remote be a file path or a file:// URL. Production remotes are public URLs; only tests set this.
 	AllowLocal bool
+	// AllowHTTP lets the remote be a plain http URL. Without it only https is allowed, and git is told to refuse a
+	// redirect from https to http too. Whoever sits on the path of a plain http fetch can change what the coordinator
+	// reads, so the server sets this only when it runs with allow_http.
+	AllowHTTP bool
 	// Timeout bounds one git command. Zero means DefaultTimeout.
 	Timeout time.Duration
 }
@@ -78,12 +82,13 @@ var passthrough = []string{"PATH", "SYSTEMROOT", "SystemRoot", "TEMP", "TMP", "T
 	"SSL_CERT_FILE", "SSL_CERT_DIR", "GIT_SSL_CAINFO"}
 
 // Open prepares the clone in dir for remote. It creates the bare repository when dir holds none and does not touch the
-// network. The remote must be an http or https URL without credentials (a path only with Options.AllowLocal).
+// network. The remote must be an https URL without credentials (http only with Options.AllowHTTP, a path only with
+// Options.AllowLocal).
 func Open(ctx context.Context, dir, remote string, opts Options) (*Clone, error) {
 	if strings.TrimSpace(dir) == "" {
 		return nil, errors.New("repoclone: a directory is required")
 	}
-	protocols, err := checkRemote(remote, opts.AllowLocal)
+	protocols, err := checkRemote(remote, opts.AllowLocal, opts.AllowHTTP)
 	if err != nil {
 		return nil, err
 	}
@@ -113,8 +118,9 @@ func Open(ctx context.Context, dir, remote string, opts Options) (*Clone, error)
 	return c, nil
 }
 
-// checkRemote validates the remote and returns the value of GIT_ALLOW_PROTOCOL that suits it.
-func checkRemote(remote string, allowLocal bool) (string, error) {
+// checkRemote validates the remote and returns the value of GIT_ALLOW_PROTOCOL that suits it: "https" (so that git also
+// refuses a redirect to http), "https:http" when allowHTTP is set, or "file".
+func checkRemote(remote string, allowLocal, allowHTTP bool) (string, error) {
 	if strings.TrimSpace(remote) == "" || strings.HasPrefix(remote, "-") ||
 		strings.ContainsFunc(remote, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
 		return "", errors.New("repoclone: the remote is not a usable URL")
@@ -128,7 +134,13 @@ func checkRemote(remote string, allowLocal bool) (string, error) {
 			if u.Host == "" {
 				return "", errors.New("repoclone: the remote has no host")
 			}
-			return "https:http", nil
+			if u.Scheme == "http" && !allowHTTP {
+				return "", errors.New(`repoclone: the remote scheme "http" is not allowed unless the server runs with allow_http`)
+			}
+			if allowHTTP {
+				return "https:http", nil
+			}
+			return "https", nil
 		case "file":
 			if allowLocal {
 				return "file", nil
@@ -137,7 +149,7 @@ func checkRemote(remote string, allowLocal bool) (string, error) {
 		return "", fmt.Errorf("repoclone: the remote scheme %q is not allowed", u.Scheme)
 	}
 	if !allowLocal {
-		return "", errors.New("repoclone: the remote must be an http or https URL")
+		return "", errors.New("repoclone: the remote must be an https URL")
 	}
 	return "file", nil
 }
@@ -262,14 +274,23 @@ func (c *Clone) OnBranch(ctx context.Context, commit, branch string) (bool, erro
 	return false, err
 }
 
-// Show returns the file at path in the commit, as `git show <commit>:<path>` prints it. A path the commit does not hold, or
-// one that is a directory, gives ErrNotFound. A file over MaxBlobBytes is an error.
+// Show returns the bytes of the file at path in the commit, read with `git cat-file blob <commit>:<path>`. A path the commit
+// does not hold, or one that is a directory, gives ErrNotFound. A commit the clone does not hold is an error and never
+// ErrNotFound: git exits 128 for that case and for a missing path alike, so the commit is checked first. A file over
+// MaxBlobBytes is an error.
 func (c *Clone) Show(ctx context.Context, commit, path string) ([]byte, error) {
 	if !ValidCommit(commit) {
 		return nil, fmt.Errorf("repoclone: %q is not a 40-digit commit id", commit)
 	}
 	if !ValidPath(path) {
 		return nil, fmt.Errorf("repoclone: %q is not a clean repository path", path)
+	}
+	held, err := c.HasCommit(ctx, commit)
+	if err != nil {
+		return nil, err
+	}
+	if !held {
+		return nil, fmt.Errorf("repoclone: the clone does not hold commit %s", commit)
 	}
 	spec := commit + ":" + path
 	kind, err := c.git(ctx, nil, "cat-file", "-t", spec)
@@ -283,7 +304,7 @@ func (c *Clone) Show(ctx context.Context, commit, path string) ([]byte, error) {
 		return nil, ErrNotFound
 	}
 	out := &limitWriter{max: MaxBlobBytes}
-	data, err := c.git(ctx, out, "show", spec)
+	data, err := c.git(ctx, out, "cat-file", "blob", spec)
 	if err != nil {
 		return nil, err
 	}

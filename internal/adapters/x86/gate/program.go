@@ -32,6 +32,10 @@ type program struct {
 // program that is named and missing is an error. When the compiler directory holds none of the profile's programs the first
 // is returned as the family takes it to be, and running it fails and names it.
 func programFor(prof family.Profile, fam compilerFamily, cfg Config) (program, error) {
+	kind, err := parseKind(cfg.CompilerKind)
+	if err != nil {
+		return program{}, err
+	}
 	named, source := cfg.CompilerProgram, "--compiler-program"
 	if named == "" {
 		source = family.ProgramEnv(prof.ID)
@@ -42,7 +46,7 @@ func programFor(prof family.Profile, fam compilerFamily, cfg Config) (program, e
 		if err != nil || info.IsDir() {
 			return program{}, fmt.Errorf("compiler profile %q: %s names %s, which is not a file", prof.ID, source, named)
 		}
-		return identify(prof, named, source)
+		return identify(prof, named, source, kind)
 	}
 	candidates := prof.Programs
 	if len(candidates) == 0 {
@@ -54,18 +58,42 @@ func programFor(prof family.Profile, fam compilerFamily, cfg Config) (program, e
 	}
 	for _, c := range candidates {
 		if p, ok := foldedFile(cfg.CompilerDir, c.Path); ok {
-			return identify(prof, p, "the profile")
+			return identify(prof, p, "the profile", kind)
 		}
 	}
 	first := candidates[0]
-	return program{Path: filepath.Join(cfg.CompilerDir, filepath.FromSlash(first.Path)), Recompiled: first.Recompiled,
+	recompiled := first.Recompiled
+	if kind != KindAuto {
+		recompiled = kind == KindRecompiled
+	}
+	return program{Path: filepath.Join(cfg.CompilerDir, filepath.FromSlash(first.Path)), Recompiled: recompiled,
 		Source: "the profile"}, nil
 }
 
+// parseKind checks Config.CompilerKind and returns it with the empty string read as KindAuto.
+func parseKind(kind string) (string, error) {
+	switch kind {
+	case "", KindAuto:
+		return KindAuto, nil
+	case KindRecompiled, KindOriginal:
+		return kind, nil
+	}
+	return "", fmt.Errorf("compiler kind %q is not %s, %s or %s", kind, KindAuto, KindRecompiled, KindOriginal)
+}
+
+// kindName is the kind a measured program's Recompiled flag stands for.
+func kindName(recompiled bool) string {
+	if recompiled {
+		return KindRecompiled
+	}
+	return KindOriginal
+}
+
 // identify reads the program file and decides what it is: by its hash when it is a measured program, else by
-// Anachron-R's markers. A measured program of another family, or of another profile than a versioned one asked for, is
+// Anachron-R's markers, unless kind (KindRecompiled or KindOriginal) says what it is; a kind that contradicts the measured
+// program is refused. A measured program of another family, or of another profile than a versioned one asked for, is
 // refused, because its objects would be judged against the wrong compiler.
-func identify(prof family.Profile, p, source string) (program, error) {
+func identify(prof family.Profile, p, source, kind string) (program, error) {
 	sha, recompiled, err := readProgram(p)
 	if err != nil {
 		return program{}, fmt.Errorf("compiler profile %q: read %s: %w", prof.ID, p, err)
@@ -80,7 +108,13 @@ func identify(prof family.Profile, p, source string) (program, error) {
 			return program{}, fmt.Errorf("compiler profile %q was asked for, but %s (from %s) is %s: %s", prof.ID, p, source,
 				k.Profile, k.Note)
 		}
+		if kind != KindAuto && (kind == KindRecompiled) != k.Recompiled {
+			return program{}, fmt.Errorf("compiler profile %q: --compiler-kind %s, but %s (from %s) was measured as %s: %s",
+				prof.ID, kind, p, source, kindName(k.Recompiled), k.Note)
+		}
 		prog.Recompiled, prog.Known = k.Recompiled, &k
+	} else if kind != KindAuto {
+		prog.Recompiled = kind == KindRecompiled
 	}
 	return prog, nil
 }

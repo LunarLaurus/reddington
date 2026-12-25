@@ -38,8 +38,23 @@ type EnvRunner interface {
 }
 
 // RunEnv implements EnvRunner.
-func (ExecRunner) RunEnv(ctx context.Context, name string, args, env []string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // G204: as Run; env holds only the compiler directory
+func (r ExecRunner) RunEnv(ctx context.Context, name string, args, env []string) ([]byte, error) {
+	return r.RunIn(ctx, "", name, args, env)
+}
+
+// DirRunner is a Runner that can also run the compiler in a directory of its own, which is how compiles that run at once
+// are kept from sharing temporary files. ExecRunner is one.
+type DirRunner interface {
+	EnvRunner
+	// RunIn is RunEnv with dir as the working directory; an empty dir is the current directory. A relative name is
+	// resolved against dir, so the caller gives an absolute one.
+	RunIn(ctx context.Context, dir, name string, args, env []string) ([]byte, error)
+}
+
+// RunIn implements DirRunner.
+func (ExecRunner) RunIn(ctx context.Context, dir, name string, args, env []string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, name, args...) //nolint:gosec // G204: as Run; env holds only the compiler directory and the temporary directory
+	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), env...)
 	var out bytes.Buffer
 	cmd.Stdout = &out
@@ -48,8 +63,13 @@ func (ExecRunner) RunEnv(ctx context.Context, name string, args, env []string) (
 	return out.Bytes(), err
 }
 
-// runCommand runs one compile, through RunEnv when the program needs variables set.
-func runCommand(ctx context.Context, run Runner, name string, args, env []string) ([]byte, error) {
+// runCommand runs one compile. A DirRunner gets the whole of it: the working directory and the environment, the program's
+// own variables (env) and the compile's temporary directory (tmp). Another runner gets env alone, through RunEnv when it is
+// not empty.
+func runCommand(ctx context.Context, run Runner, iso isolation, name string, args, env []string) ([]byte, error) {
+	if dr, ok := run.(DirRunner); ok {
+		return dr.RunIn(ctx, iso.workDir, name, args, append(append([]string{}, env...), iso.tmpEnv...))
+	}
 	if len(env) == 0 {
 		return run.Run(ctx, name, args)
 	}

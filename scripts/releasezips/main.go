@@ -6,15 +6,21 @@
 // sources and Go toolchain give the same bytes.
 //
 // CI runs it on a release tag (see .gitea/workflows/release.yml). It can be run by hand to check what CI will build.
+//
+// With --attach it builds nothing: it puts the zips and .sha256 files of --out on the existing release of --tag through the
+// Gitea API (token in the RELEASE_TOKEN variable). A file the release already holds is replaced, so a failed job can be
+// rerun.
 package main
 
 import (
 	"archive/zip"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"flag"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -44,8 +50,22 @@ func main() {
 	out := flag.String("out", "dist", "output directory")
 	tag := flag.String("tag", "", "release tag, such as v0.73.0; when set it must equal VERSION")
 	platforms := flag.String("platforms", "windows/amd64,linux/amd64", "comma-separated GOOS/GOARCH targets")
+	attachMode := flag.Bool("attach", false, "do not build: attach the zips and .sha256 files in --out to the release of --tag")
+	api := flag.String("api", "", "with --attach: the repository's API root, such as https://gitea.example/api/v1/repos/owner/repo")
 	flag.Parse()
 
+	if *attachMode {
+		if *tag == "" || *api == "" {
+			fmt.Fprintln(os.Stderr, "releasezips: --attach needs --tag and --api")
+			os.Exit(2)
+		}
+		client := &http.Client{Timeout: 10 * time.Minute}
+		if err := attach(context.Background(), client, *api, os.Getenv(tokenEnv), *tag, *out); err != nil {
+			fmt.Fprintf(os.Stderr, "releasezips: %v\n", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if err := run(*root, *out, *tag, strings.Split(*platforms, ",")); err != nil {
 		fmt.Fprintf(os.Stderr, "releasezips: %v\n", err)
 		os.Exit(1)

@@ -19,6 +19,10 @@ var (
 	X86CompilerProgram = define(Spec{Key: "x86gate.compiler_program", Command: "reddington-x86gate", Flag: "compiler-program", DefaultDoc: "REDDINGTON_COMPILER_<PROFILE>, then the profile's programs under the compiler directory",
 		FlagOnly: "it selects what the gate compiles with",
 		Help:     "the program that runs the compiler, original or an Anachron-R -r build"})
+	// X86CompilerKind says whether the compiler program is an Anachron-R build.
+	X86CompilerKind = define(Spec{Key: "x86gate.compiler_kind", Command: "reddington-x86gate", Flag: "compiler-kind", Default: "auto",
+		FlagOnly: "it selects what the gate compiles with",
+		Help:     "auto, recompiled or original: whether the compiler program is an Anachron-R build; auto reads its hash and then its marker strings, so a wrapper script around a recompiled compiler needs recompiled"})
 	// X86Runner is native or wine.
 	X86Runner = define(Spec{Key: "x86gate.runner", Command: "reddington-x86gate", Flag: "runner",
 		Default: "native", FlagOnly: "it selects how the gate compiles",

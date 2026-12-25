@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -97,6 +98,19 @@ func TestShowKeepsTheBytesOfAnEmptyFileAndRefusesWhatIsNotAFile(t *testing.T) {
 		if _, err := c.Show(ctx, head, path); !errors.Is(err, ErrNotFound) {
 			t.Errorf("Show(%q) = %v, want ErrNotFound", path, err)
 		}
+	}
+}
+
+func TestShowOfACommitTheCloneLacksIsAnErrorNotAMissingFile(t *testing.T) {
+	remote := newRemote(t)
+	commitFile(t, remote, "a.toml", "one\n")
+	c := openClone(t, remote)
+	ctx := context.Background()
+	if err := c.Fetch(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Show(ctx, strings.Repeat("e", 40), "a.toml"); err == nil || errors.Is(err, ErrNotFound) {
+		t.Errorf("Show of a commit the clone does not hold = %v, want an error that is not ErrNotFound", err)
 	}
 }
 
@@ -205,6 +219,28 @@ func TestOpenRefusesARemoteThatIsNotAPublicURL(t *testing.T) {
 	}
 	if _, err := Open(ctx, dir, "https://example.org/x.git", Options{}); err != nil {
 		t.Errorf("a public https URL was refused: %v", err)
+	}
+}
+
+func TestAPlainHTTPRemoteNeedsAllowHTTP(t *testing.T) {
+	ctx := context.Background()
+	const remote = "http://example.org/x.git"
+	if _, err := Open(ctx, filepath.Join(t.TempDir(), "c"), remote, Options{}); err == nil {
+		t.Error("an http remote was accepted without AllowHTTP")
+	}
+	c, err := Open(ctx, filepath.Join(t.TempDir(), "c"), remote, Options{AllowHTTP: true})
+	if err != nil {
+		t.Fatalf("an http remote was refused with AllowHTTP: %v", err)
+	}
+	if !slices.Contains(c.env, "GIT_ALLOW_PROTOCOL=https:http") {
+		t.Errorf("env = %v; want GIT_ALLOW_PROTOCOL=https:http", c.env)
+	}
+	c, err = Open(ctx, filepath.Join(t.TempDir(), "c"), "https://example.org/x.git", Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(c.env, "GIT_ALLOW_PROTOCOL=https") {
+		t.Errorf("env = %v; want GIT_ALLOW_PROTOCOL=https, so a redirect to http is refused too", c.env)
 	}
 }
 

@@ -7,6 +7,16 @@ import (
 	"reddington/internal/adapters/x86/omf"
 )
 
+// The values of Config.CompilerKind (--compiler-kind).
+const (
+	// KindAuto reads what the program is from its hash, then from Anachron-R's markers. It is the default.
+	KindAuto = "auto"
+	// KindRecompiled says the program is an Anachron-R build, whatever its bytes show.
+	KindRecompiled = "recompiled"
+	// KindOriginal says the program is the original compiler, whatever its bytes show.
+	KindOriginal = "original"
+)
+
 // Config is everything one gate run needs.
 type Config struct {
 	// Target is the path of the PE executable to match.
@@ -20,6 +30,11 @@ type Config struct {
 	// CompilerProgram is the program that runs the compiler, named on the command line (--compiler-program). Empty takes
 	// the profile's variable (family.ProgramEnv), then the profile's programs under CompilerDir.
 	CompilerProgram string
+	// CompilerKind says whether the compiler program is an Anachron-R build: KindRecompiled, KindOriginal, or KindAuto
+	// (also the empty string), which reads the program's hash and then its markers. A wrapper script around a recompiled
+	// compiler carries no markers, so it needs KindRecompiled. A kind that contradicts a measured program (family.Known) is
+	// an error.
+	CompilerKind string
 	// Runner is "native" (the default) or "wine".
 	Runner string
 	// ObjFormat is "omf" (Borland, the default) or "coff" (MSVC).
