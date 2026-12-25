@@ -110,7 +110,7 @@ changed on the way, but anyone on the network can read them. project.repo always
 | landing.bot_email | --bot-email | REDDINGTON_LANDING_BOT_EMAIL | empty | string | the author and committer email of the bot's commits, a no-reply address (required) |
 | landing.bot_name | --bot-name | REDDINGTON_LANDING_BOT_NAME | empty | string | the author and committer name of the bot's commits (required) |
 | landing.branch_prefix | --branch-prefix | REDDINGTON_LANDING_BRANCH_PREFIX | reddington/landing | string | the start of the branch name; the release tag and a hash of the batch follow |
-| landing.check_command | --check-command | REDDINGTON_LANDING_CHECK_COMMANDS | python3 -I tools/public_check.py --history, python3 -I tools/progress.py --status STATUS.md, python3 -I tools/function_list.py --check | list | a command of the project's required check, run locally before anything is pushed; repeat it, one per step of the project's check workflow |
+| landing.check_command | --check-command | REDDINGTON_LANDING_CHECK_COMMANDS | reddington-tools public-check --history, reddington-tools progress --status STATUS.md, reddington-tools function-list --check | list | a command of the project's required check, run locally before anything is pushed; repeat it, one per step of the project's check workflow |
 | landing.check_name | --check-name | REDDINGTON_LANDING_CHECK_NAME | check | string | the name of the forge's required check, which must be green before the merge |
 | landing.config_hash | --config-hash | REDDINGTON_LANDING_CONFIG_HASH | empty | string | the config hash of the project's registration on the coordinator (required with --real) |
 | landing.credit_email | --credit-email | REDDINGTON_LANDING_CREDIT_EMAIL | empty | string | the public no-reply address on the Co-authored-by trailer (required) |
@@ -130,7 +130,7 @@ changed on the way, but anyone on the network can read them. project.repo always
 | landing.retry_refused | --retry-refused | flag only: an explicit opt-in: a variable left set in the environment must never bring the refused units back | empty | boolean | plan units again whose functions the ledger holds as refused for this config hash; by default a real run skips them |
 | landing.server_url | --server-url | REDDINGTON_LANDING_SERVER_URL | empty | string | the coordinator's base URL, where refusals are recorded (required with --real) |
 | landing.src_dir | --src-dir | REDDINGTON_LANDING_SRC_DIR | src | string | the directory of the project's sources, relative to the repository |
-| landing.status_command | --status-command | REDDINGTON_LANDING_STATUS_COMMAND | python3 -I tools/progress.py --status STATUS.md | string | the project's progress check; the instruction it prints for STATUS.md is applied until it passes |
+| landing.status_command | --status-command | REDDINGTON_LANDING_STATUS_COMMAND | reddington-tools progress --status STATUS.md | string | the project's progress check; the instruction it prints for STATUS.md is applied until it passes |
 | landing.status_file | --status-file | REDDINGTON_LANDING_STATUS_FILE | STATUS.md | string | the status file the progress tool checks |
 | landing.symbols_file | --symbols-file | REDDINGTON_LANDING_SYMBOLS_FILE | .reddington/symbols.toml | string | the project's symbol map on the base branch, which the batch's accepted-symbols.toml is compared with; a project without the file holds no symbol |
 | landing.target | --target | REDDINGTON_LANDING_TARGET | empty | string | the program the project matches, a 32-bit PE file, read to prove that a tail is linker fill; without it no tail is called padding |
@@ -141,7 +141,7 @@ changed on the way, but anyone on the network can read them. project.repo always
 | landing.user_agent | --user-agent | REDDINGTON_LANDING_USER_AGENT | reddington-landing | string | the User-Agent sent to the forge |
 | landing.verifier_seed_file | --verifier-seed-file | REDDINGTON_LANDING_VERIFIER_SEED_FILE | empty | string | a mode 600 file holding the project's trusted verifier's base64 Ed25519 seed, which signs refusals (required with --real) |
 | landing.workdir | --workdir | REDDINGTON_LANDING_WORKDIR | empty | string | the bot's own working copy: an absent or empty directory, or the clone an earlier run made; it is reset on every run (required) |
-| landing.write_command | --write-command | REDDINGTON_LANDING_WRITE_COMMANDS | python3 -I tools/function_list.py --write | list | a command that regenerates a generated file from the sources, run in the working copy in the order given and split on white space (repeat it; for example the open list) |
+| landing.write_command | --write-command | REDDINGTON_LANDING_WRITE_COMMANDS | reddington-tools function-list --write | list | a command that regenerates a generated file from the sources, run in the working copy in the order given and split on white space (repeat it; for example the open list) |
 
 ## reddington-mcp
 

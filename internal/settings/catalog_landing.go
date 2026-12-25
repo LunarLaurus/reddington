@@ -56,16 +56,16 @@ var (
 	// LandingWriteCommand lists the tools that regenerate the project's generated files.
 	LandingWriteCommand = define(Spec{Key: "landing.write_command", Command: "reddington-landing", Flag: "write-command",
 		Env: "REDDINGTON_LANDING_WRITE_COMMANDS", Kind: KindList,
-		DefaultDoc: "python3 -I tools/function_list.py --write",
+		DefaultDoc: "reddington-tools function-list --write",
 		Help:       "a command that regenerates a generated file from the sources, run in the working copy in the order given and split on white space (repeat it; for example the open list)"})
 	// LandingStatusCommand is the progress check that prints what STATUS.md must say.
 	LandingStatusCommand = define(Spec{Key: "landing.status_command", Command: "reddington-landing", Flag: "status-command",
-		Env: "REDDINGTON_LANDING_STATUS_COMMAND", Default: "python3 -I tools/progress.py --status STATUS.md",
+		Env: "REDDINGTON_LANDING_STATUS_COMMAND", Default: "reddington-tools progress --status STATUS.md",
 		Help: "the project's progress check; the instruction it prints for STATUS.md is applied until it passes"})
 	// LandingCheckCommand lists the project's own required check.
 	LandingCheckCommand = define(Spec{Key: "landing.check_command", Command: "reddington-landing", Flag: "check-command",
 		Env: "REDDINGTON_LANDING_CHECK_COMMANDS", Kind: KindList,
-		DefaultDoc: "python3 -I tools/public_check.py --history, python3 -I tools/progress.py --status STATUS.md, python3 -I tools/function_list.py --check",
+		DefaultDoc: "reddington-tools public-check --history, reddington-tools progress --status STATUS.md, reddington-tools function-list --check",
 		Help:       "a command of the project's required check, run locally before anything is pushed; repeat it, one per step of the project's check workflow"})
 	// LandingCheckName is the required check on the forge.
 	LandingCheckName = define(Spec{Key: "landing.check_name", Command: "reddington-landing", Flag: "check-name",

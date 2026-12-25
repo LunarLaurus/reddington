@@ -214,12 +214,12 @@ func (v values) options() (landing.Options, error) {
 	if err != nil {
 		return landing.Options{}, fmt.Errorf("--status-command: %w", err)
 	}
-	write, err := parseAll(v.writeCommands, "python3 -I tools/function_list.py --write")
+	write, err := parseAll(v.writeCommands, "reddington-tools function-list --write")
 	if err != nil {
 		return landing.Options{}, fmt.Errorf("--write-command: %w", err)
 	}
-	checks, err := parseAll(v.checkCommands, "python3 -I tools/public_check.py --history",
-		"python3 -I tools/progress.py --status STATUS.md", "python3 -I tools/function_list.py --check")
+	checks, err := parseAll(v.checkCommands, "reddington-tools public-check --history",
+		"reddington-tools progress --status STATUS.md", "reddington-tools function-list --check")
 	if err != nil {
 		return landing.Options{}, fmt.Errorf("--check-command: %w", err)
 	}

@@ -40,7 +40,7 @@ The folder is read as data, not trusted:
    `GET /ledger` for the project and config hash, and skips a unit with a function the ledger holds as refused, with the
    reason in the report's `skipped` list; `--retry-refused` plans those units again. A dry run asks no one and plans them.
 3. Runs the project's own check on the base alone. If it is red there, the run stops and refuses nothing.
-4. Writes the sources, runs the write commands (default `python3 -I tools/function_list.py --write`), reconciles
+4. Writes the sources, runs the write commands (default `reddington-tools function-list --write`), reconciles
    `STATUS.md` (below), commits as the bot, then runs the check commands. A unit that turns the check red is found by
    bisecting the plan in address order and left out; every function in it is recorded as refused.
 5. Without `--real` it stops here. The report says what would land. Nothing outside the working directory changed.
@@ -120,9 +120,16 @@ The project's tools are settings too, because projects differ. The defaults are 
 
 | Setting | Default |
 |---|---|
-| `--write-command` | `python3 -I tools/function_list.py --write` |
-| `--status-command` | `python3 -I tools/progress.py --status STATUS.md` |
-| `--check-command` | `python3 -I tools/public_check.py --history`, `python3 -I tools/progress.py --status STATUS.md`, `python3 -I tools/function_list.py --check` |
+| `--write-command` | `reddington-tools function-list --write` |
+| `--status-command` | `reddington-tools progress --status STATUS.md` |
+| `--check-command` | `reddington-tools public-check --history`, `reddington-tools progress --status STATUS.md`, `reddington-tools function-list --check` |
+
+The defaults are the tools of [reddington-tools](TOOLS.md), which replace the Python scripts a project used to carry in `tools/`.
+Landing looks for `reddington-tools` first beside its own program, then on `PATH`, and runs it like any other tool: a child
+process in the clean environment, in the working copy, so the forge token never reaches it. The tools read the project's constants
+from `.reddington/scaffold.toml` (a project without one gives them as flags, for example Widget Workshop's
+`--write-command "reddington-tools function-list --write --prefix ww --symbol multi"`). A project that still carries its own
+scripts keeps them by naming them in these settings.
 
 Repeat `--write-command` and `--check-command` for a project that has more steps, in the order its check workflow runs them (the
 open list is one). Commands are split on white space and run without a shell.

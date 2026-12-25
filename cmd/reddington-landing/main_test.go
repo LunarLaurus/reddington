@@ -19,6 +19,7 @@ import (
 	"reddington/internal/landing"
 	"reddington/internal/platform"
 	"reddington/internal/server"
+	"reddington/internal/settings"
 )
 
 // quiet is a tool runner under which every project tool passes.
@@ -118,6 +119,37 @@ func TestADryRunLandsInTheWorkingCopyOnlyAndPrintsAReport(t *testing.T) {
 	}
 	if strings.Contains(out, work) || strings.Contains(out, batch) {
 		t.Fatalf("the report holds a local path:\n%s", out)
+	}
+}
+
+func TestTheDefaultToolsAreThoseOfReddingtonTools(t *testing.T) {
+	o, err := (values{statusCommand: settings.LandingStatusCommand.Default}).options()
+	if err != nil {
+		t.Fatal(err)
+	}
+	labels := func(cs []landing.Command) string {
+		var out []string
+		for _, c := range cs {
+			out = append(out, c.Label())
+		}
+		return strings.Join(out, ", ")
+	}
+	if got := labels(o.Project.Write); got != "reddington-tools function-list" {
+		t.Errorf("write commands: %s", got)
+	}
+	if got := o.Project.Status.Label(); got != "reddington-tools progress" {
+		t.Errorf("status command: %s", got)
+	}
+	if got := labels(o.Project.Checks); got != "reddington-tools public-check, reddington-tools progress, reddington-tools function-list" {
+		t.Errorf("checks: %s", got)
+	}
+	if got := strings.Join(o.Project.Checks[0], " "); got != "reddington-tools public-check --history" {
+		t.Errorf("first check: %s", got)
+	}
+	// An operator's own commands replace the defaults, so a project that keeps its scripts keeps them.
+	own, err := (values{statusCommand: "python3 -I tools/progress.py --status STATUS.md", checkCommands: []string{"make check"}}).options()
+	if err != nil || labels(own.Project.Checks) != "make" || own.Project.Status.Label() != "progress.py" {
+		t.Errorf("own commands: %v, %v", own.Project, err)
 	}
 }
 

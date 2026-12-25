@@ -28,8 +28,16 @@ func ParseCommand(line string) (Command, error) {
 	return Command(fields), nil
 }
 
+// ToolsProgram is the program that holds the tools a project's check runs (progress, function-list, public-check).
+const ToolsProgram = "reddington-tools"
+
+// isToolsProgram says whether a command's program is reddington-tools, with or without a directory and the .exe suffix.
+func isToolsProgram(program string) bool {
+	return strings.TrimSuffix(filepath.Base(program), ".exe") == ToolsProgram
+}
+
 // Label names the command in public text and in the ledger: the script it runs (its first argument that ends in .py), or
-// else the program, in both cases without a directory.
+// else the program, in both cases without a directory. A tool of reddington-tools is named with its subcommand.
 func (c Command) Label() string {
 	for _, a := range c {
 		if strings.HasSuffix(a, ".py") {
@@ -39,7 +47,33 @@ func (c Command) Label() string {
 	if len(c) == 0 {
 		return ""
 	}
+	if isToolsProgram(c[0]) && len(c) > 1 && !strings.HasPrefix(c[1], "-") {
+		return ToolsProgram + " " + c[1]
+	}
 	return filepath.Base(c[0])
+}
+
+// resolveProgram finds the program of a command. reddington-tools is looked for first beside the running program, so that a
+// landing installed with the tools finds them whatever PATH holds; any other program, and a path, is left as it is.
+func resolveProgram(program string, executable func() (string, error), exists func(string) bool) string {
+	if program != ToolsProgram {
+		return program
+	}
+	self, err := executable()
+	if err != nil {
+		return program
+	}
+	for _, name := range []string{ToolsProgram, ToolsProgram + ".exe"} {
+		if candidate := filepath.Join(filepath.Dir(self), name); exists(candidate) {
+			return candidate
+		}
+	}
+	return program
+}
+
+func fileExists(path string) bool {
+	st, err := os.Stat(path)
+	return err == nil && !st.IsDir()
 }
 
 // RedError says that a project tool ran and failed: the project's own check does not pass. Output is for the operator's log;
@@ -81,7 +115,7 @@ func (e ExecRunner) Run(ctx context.Context, dir string, cmd Command) (string, i
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	c := exec.CommandContext(ctx, cmd[0], cmd[1:]...) //nolint:gosec // G204: the operator names the project's tools
+	c := exec.CommandContext(ctx, resolveProgram(cmd[0], os.Executable, fileExists), cmd[1:]...) //nolint:gosec // G204: the operator names the project's tools
 	c.Dir = dir
 	c.Env = e.Env
 	if c.Env == nil {

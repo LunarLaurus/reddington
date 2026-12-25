@@ -27,11 +27,44 @@ func TestACommandIsNamedByItsScriptNotByItsPath(t *testing.T) {
 		"python3 -I tools/public_check.py --history":      "public_check.py",
 		"make check":             "make",
 		"/opt/x/bin/tool --flag": "tool",
+		// A tool of reddington-tools is named with its subcommand, and never by a directory or a suffix.
+		"reddington-tools progress --status STATUS.md":            "reddington-tools progress",
+		"reddington-tools function-list --check":                  "reddington-tools function-list",
+		"/opt/rd/bin/reddington-tools.exe public-check --history": "reddington-tools public-check",
+		"reddington-tools --version":                              "reddington-tools",
 	}
 	for line, want := range cases {
 		cmd, _ := ParseCommand(line)
 		if got := cmd.Label(); got != want {
 			t.Errorf("%q: label %q, want %q", line, got, want)
+		}
+	}
+}
+
+func TestReddingtonToolsIsFoundBesideTheRunningProgramBeforePATH(t *testing.T) {
+	self := func() (string, error) { return filepath.Join("opt", "rd", "reddington-landing"), nil }
+	failing := func() (string, error) { return "", errors.New("no executable") }
+	none := func(string) bool { return false }
+	only := func(want string) func(string) bool {
+		return func(p string) bool { return p == filepath.Join("opt", "rd", want) }
+	}
+
+	if got := resolveProgram(ToolsProgram, self, only("reddington-tools")); got != filepath.Join("opt", "rd", "reddington-tools") {
+		t.Errorf("beside: %q", got)
+	}
+	if got := resolveProgram(ToolsProgram, self, only("reddington-tools.exe")); got != filepath.Join("opt", "rd", "reddington-tools.exe") {
+		t.Errorf("beside, with the suffix: %q", got)
+	}
+	for name, got := range map[string]string{
+		"not there":       resolveProgram(ToolsProgram, self, none),
+		"no executable":   resolveProgram(ToolsProgram, failing, only("reddington-tools")),
+		"another program": resolveProgram("python3", self, only("python3")),
+		"a path is left":  resolveProgram("/usr/bin/reddington-tools", self, only("reddington-tools")),
+	} {
+		want := map[string]string{"not there": ToolsProgram, "no executable": ToolsProgram, "another program": "python3",
+			"a path is left": "/usr/bin/reddington-tools"}[name]
+		if got != want {
+			t.Errorf("%s: %q, want %q", name, got, want)
 		}
 	}
 }
