@@ -24,11 +24,14 @@ node.
 
 | Decomp repo (public) | Your machine | Trusted server |
 |---|---|---|
-| `.reddington/config.toml` and asset pins (no ROM, no secrets) | The `reddington` client: assets, ROM, local status page on 127.0.0.1:7070 | Signed manifest, leases, results, ledger, metrics on 127.0.0.1:7071, behind a tunnel |
+| `.reddington/config.toml` and asset pins (no ROM, no secrets) | The `reddington` client: assets, ROM, local status page on 127.0.0.1:7070 | Signed manifest, leases, results, ledger, metrics on 127.0.0.1:7071 (a public tunnel is planned) |
 
 The client reads the repo's config, then exchanges signed manifests, leases and results with the server.
 
 ## What it looks like
+
+The local status page shown below is to be removed: the client is to run from the CLI or a small native window instead
+(see [Planned](#planned-not-built)). The CLI flow stays.
 
 First run, before the server is trusted:
 
@@ -71,9 +74,6 @@ a **Confirm tidy-up** button applies it. It never touches your settings, pins,
 logs or identity. Locally you get the same flow with `reddington --tidy` and
 `reddington --tidy --confirm-tidy`.
 
-The status page is planned for removal; the client is to run from the CLI or a small native window instead (see
-[Planned](#planned-not-built)).
-
 Files live in one OS-appropriate user-data folder:
 
 ```
@@ -92,6 +92,11 @@ nothing is installed. Check it first with `sha256sum -c <zip name>.sha256`. See 
 names and the Windows check, and [CI](docs/CI.md#client-zips) for how they are built. Planned, not built: the same zips on the
 public GitHub release.
 
+The project tools, `reddington-tools`, are on each release of the public GitHub mirror as one binary each for Windows amd64,
+Linux amd64 and macOS arm64, with a `.sha256` file beside each and a release file signed with Reddington's release key. The
+release public key is committed as `release/release-key.pub`; [Release signing](docs/release-signing.md#verifying-a-reddington-tools-download)
+shows how a project pins it and checks a download with `reddington-release verify`.
+
 ## Try it
 
 ```sh
@@ -104,7 +109,15 @@ reddington-worker --config path/to/config.toml \
                    --tree path/to/checkout --contributor <id>   # lease, generate, submit
 reddington-landing --batch <rounds output> --release-tag v1.2.3 ...   # land fleet matches (dry run unless --real)
 reddington-release verify --file release.json --root-key root.pub --release-key release.pub   # check a signed release
+reddington-tools progress --status STATUS.md       # a project's figures, checked against its source headers
+reddington-tools function-list --check             # the committed function list is current
+reddington-tools public-check --history            # nothing that must not be public, in any commit
+reddington-x86gate <command> ...                   # the x86 function gate: regress, libmatch, rounds and more
 ```
+
+`reddington-tools` holds the checks and reports a decompilation project runs in its own CI (see
+[Project tools](docs/TOOLS.md)). `reddington-x86gate` compares a compiled function with the target, byte for byte (see
+[the x86 gate](docs/X86-GATE.md) and [x86 projects](docs/X86.md)).
 
 `reddington-landing` is for the operator of a project: it lands functions that `reddington-x86gate rounds` proved, as one
 pull request that it merges when the project's check is green. The project's repository must allow merge commits (see
@@ -134,8 +147,14 @@ is not supported, even where some code for it exists.
 | Target | Compiler | Object format | Unit of work | State |
 |---|---|---|---|---|
 | N64 ROM (MIPS) | IDO 5.3, the open recompilation | ELF | the whole ROM, rebuilt in a clean tree (`rom-sha1` gate) | Working. |
-| Win32 PE executable (x86) | Borland C++ 4.5x (`bcc32`) | OMF | one function at its address (`func-bytes` gate) | Working. Native on Windows, or through Wine on Linux. |
-| Win32 PE executable (x86) | Microsoft Visual C++ (`cl.exe`) | COFF | one function | Early. The command line, compiler profiles (Visual C++ 5.0 SP3 and several 6.0 builds), a COFF reader and the byte comparison exist, and the host config templates for three projects pin a compiler tree and profile (`docs/templates/swat2`, `simant`, `true-love`). The trees are staged by hand, no asset manifest downloads them, and some COFF checks are still OMF only (see [x86 projects](docs/X86.md#compiler-families)). |
+| Win32 PE executable (x86) | Borland C++ 4.02 and 4.52 (`bcc32`; profiles `borland-4.02`, `borland-4.52`) | OMF | one function at its address (`func-bytes` gate) | Working. Native on Windows, or through Wine on Linux. |
+| Win32 PE executable (x86) | Microsoft Visual C++ 5.0 SP3, 6.0 (the release build and the 8447, 8799 and 8966 back ends; SP5 with Processor Pack 5) and .NET 2003 (`cl.exe`; profiles `msvc-5.0-sp3`, `msvc-6.0-8168`, `msvc-6.0-8447`, `msvc-6.0-8799`, `msvc-6.0-8966`, `msvc-6.0-sp5pp`, `msvc-7.1`), or Anachron-R's recompiled 5.0 and 6.0 | COFF | one function | In use on three projects (see [Used on](#used-on)). Not complete: references into the object's own sections are masked for COFF, and COMDAT sections and exception-handling tables are not compared yet (see [x86 projects](docs/X86.md#msvc-what-is-still-to-do)). |
+| Win16 NE executable (x86, 16-bit) | Microsoft C/C++ 7.0, run as Anachron-R's recompiled `msc7-r` (profile `msc-7.0`) | OMF | one function at its `segment:offset` | In use on one program (SimAnt's `SIMANTW.EXE`). Every reference is resolved, not masked (see [16-bit Windows programs](docs/X86.md#16-bit-windows-programs)). |
+| Win32 (x86) | Microsoft 386 C Compiler 6.00 of December 1991, recompiled (profile `msc-6.0-386`) | OMF | one function | A profile only: no project uses it yet. |
+
+The gate also knows other Borland compilers by name only (Borland C++ 4.0 to 5.02, C++Builder 1 to 6, the free 5.5
+tools, and the 16-bit Borland C++ 2.0 and 3.1 and Turbo C): no copy of them has been run through the gate, so they are not
+supported.
 
 Generators: `permute` and the `solve:*` kinds for ROM projects; `flags` (compiler
 switch sets) and `author` (one source an agent wrote) for function projects. See
@@ -172,13 +191,16 @@ Nothing in this section works yet. It records the maintainer's decisions of 2026
   (built: the config pins no list). Still planned: the server URL becomes optional and `project.base_commit` leaves the
   committed config. See
   [Config schema](docs/config-schema.md#planned-three-groups-and-an-optional-server-url-not-built).
-- **Native compilers.** Anachron-R `-r` programs run on every OS with no Wine, and the server cross-checks them against the
-  original compiler under Wine. See [x86 projects](docs/X86.md#planned-native-compilers-and-the-wine-cross-check-not-built).
-- **Releases and MCP.** CI already builds the Windows and Linux client zips on the Gitea release; planned is the export that
-  attaches them to the GitHub release. The MCP is shared by the server where it accepts public connections. See [Tier 1 MCP](docs/mcp.md#planned-a-shared-mcp-not-built).
+- **Native compilers.** Built: the gate runs Anachron-R's recompiled programs (C/C++ 7.0, Visual C++ 5.0 and 6.0, the 386 C
+  6.00) as native programs, without Wine. Still planned: the same on every OS, and the server's cross-check of their verdicts
+  against the original compiler under Wine. See [x86 projects](docs/X86.md#planned-native-compilers-and-the-wine-cross-check-not-built).
+- **Releases and MCP.** CI builds the Windows and Linux client zips on the Gitea release, and each release tag is published
+  to the public GitHub mirror with the signed `reddington-tools` binaries (see [Install](#install)). Still planned: the client
+  zips on the GitHub release. The MCP is shared by the server where it accepts public connections. See [Tier 1 MCP](docs/mcp.md#planned-a-shared-mcp-not-built).
 - **Auto-update.** The client installs a new release by itself between functions and rolls back if it fails, and the server
   redeploys after its idle check. Built: only the signing library and the `reddington-release` command (signed release
-  files, root-signed key changes, revocations and unblocks, and the checks a client makes). Nothing downloads, installs or
+  files, root-signed key changes, revocations and unblocks, the checks a client makes, and the signed `reddington-tools`
+  release that projects verify). Nothing downloads, installs or
   advertises a release yet. See [Release signing](docs/release-signing.md).
 
 Open: the GUI toolkit, whether the translator is ported to Go or fetched as a binary, and whether the native compilers give
@@ -191,10 +213,14 @@ Reddington is not tied to any one project. It has been used on:
 | Project | Target and compiler | Progress |
 |---|---|---|
 | [Body Harvest](https://github.com/jaytheham/body-harvest-decompilation) | N64 ROM, IDO 5.3 | Complete. |
-| [Widget Workshop](https://github.com/LunarLaurus/widget-workshop-decomp) | Win95 executable, Borland C++ 4.52 | In progress. On 2026-12-22 the gate checked the 848 functions the project lists and passed 733. The project's own figures are in its `STATUS.md`. |
+| [Widget Workshop](https://github.com/LunarLaurus/widget-workshop-decomp) | Win95 executable, Borland C++ 4.52 | 1,098 functions, 17.67 percent of the main line's bytes. |
+| [True Love](https://github.com/LunarLaurus/true-love-decomp) | Win32 executable, Visual C++ 6.0 (`msvc-6.0-8168`) | 439 functions, 13.59 percent. |
+| [SimAnt](https://github.com/LunarLaurus/simant-decomp) | The Win32 launcher `SIMANT.EXE`, Visual C++ 5.0 SP3; the 16-bit game `SIMANTW.EXE`, C/C++ 7.0 | Launcher 570 functions, 46.40 percent; game 258 functions. |
+| [SWAT 2](https://github.com/LunarLaurus/swat2-decomp) | Win32 executable, Visual C++ 5.0 SP3 | 950 functions, 2.11 percent. |
 
-The figures are measured by hand with `reddington-x86gate regress` (see
-[the x86 gate](docs/X86-GATE.md)) and dated; nothing updates them.
+The x86 figures are each project's own `STATUS.md` on its `main` branch on 2026-12-25 (functions whose header says MATCH,
+and their share of the bytes of the main line below the run-time library), which `reddington-tools progress` checks against
+the source headers. Nothing updates this table; each row is as of its date.
 
 ## Docs
 
