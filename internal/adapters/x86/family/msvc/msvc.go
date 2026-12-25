@@ -23,8 +23,9 @@ func (Family) ObjFormat() string { return "coff" }
 // Programs returns the program a Visual C++ compiler directory runs when the profile names none: the original cl.exe.
 func (Family) Programs() []family.Program { return []family.Program{{Path: "bin/cl.exe"}} }
 
-// RecompiledEnv returns nothing: no recompiled build of a 32-bit Visual C++ exists yet.
-func (Family) RecompiledEnv(string) []string { return nil }
+// RecompiledEnv returns the environment an Anachron-R build of Visual C++ needs: TOOLSET names the compiler folder (the one
+// that holds BIN and INCLUDE), which the program sees as its drive C:.
+func (Family) RecompiledEnv(dir string) []string { return []string{"TOOLSET=" + dir} }
 
 // Args builds the argument list for compiling src into obj with the given switches. incs are the project's own include
 // directories, searched before the compiler's.

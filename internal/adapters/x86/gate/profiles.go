@@ -3,6 +3,7 @@ package gate
 import (
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 
@@ -52,7 +53,22 @@ func checkRequired(prof family.Profile, prog program, compilerDir string) error 
 	}
 	binDir := filepath.Dir(prog.Path)
 	if prog.Recompiled {
+		// The passes a recompiled build loads stay where the original compiler keeps them, which is BIN for Visual C++.
+		// A profile with no original program (C 7.0) names what it needs in the compiler directory itself.
 		binDir = compilerDir
+		if fam, ok := families[prof.Family]; ok {
+			for _, p := range fam.Programs() {
+				if p.Recompiled {
+					continue
+				}
+				dir, err := foldedDir(compilerDir, path.Dir(p.Path))
+				if err != nil {
+					return fmt.Errorf("compiler profile %q: %w", prof.ID, err)
+				}
+				binDir = dir
+				break
+			}
+		}
 	}
 	entries, err := os.ReadDir(binDir)
 	if err != nil {

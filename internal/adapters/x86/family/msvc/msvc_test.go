@@ -52,3 +52,10 @@ func TestASpecialMemberOfAClassNamedAfterAnAddressSpellsIt(t *testing.T) {
 		}
 	}
 }
+
+// An Anachron-R build finds BIN and INCLUDE through TOOLSET. Without it the program cannot open its own passes.
+func TestARecompiledBuildIsToldWhereItsToolsetIs(t *testing.T) {
+	if got := (Family{}).RecompiledEnv("/vc6"); len(got) != 1 || got[0] != "TOOLSET=/vc6" {
+		t.Errorf("RecompiledEnv = %q, want TOOLSET=/vc6", got)
+	}
+}

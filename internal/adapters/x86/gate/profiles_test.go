@@ -3,6 +3,7 @@ package gate
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -145,5 +146,50 @@ func TestEvidenceFromTheRichHeader(t *testing.T) {
 	ev, err = evidenceFor(borland, ds2Like, true)
 	if err != nil || ev.Checked || !strings.Contains(ev.Line, "no measured comp.id") {
 		t.Errorf("a profile without comp.id: %+v, %v", ev, err)
+	}
+}
+
+// A recompiled Visual C++ is told where its toolset is, and names the compiler's headers on its drive C:.
+func TestARecompiledVisualCppIsGivenTOOLSETAndDriveC(t *testing.T) {
+	dir := t.TempDir()
+	prog := program{Path: filepath.Join(dir, "ms-vc-6.0-r"), Recompiled: true}
+	_, args, env, err := buildCommand(families["msvc"], prog, "native", dir, "obj.tmp", "src/f.cpp", []string{"/O2"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"TOOLSET=" + filepath.ToSlash(abs)}; !slices.Equal(env, want) {
+		t.Errorf("env = %q, want %q", env, want)
+	}
+	if !slices.Contains(args, "/IC:/include") {
+		t.Errorf("args = %q: no /IC:/include", args)
+	}
+}
+
+// A recompiled Visual C++ lives outside the compiler's folder, and the passes it loads are in that folder's BIN.
+func TestARecompiledVisualCppFindsItsRequiredFilesInBin(t *testing.T) {
+	prof, ok := family.Lookup("msvc-6.0-8168")
+	if !ok {
+		t.Fatal("no profile msvc-6.0-8168")
+	}
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "BIN")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	prog := program{Path: filepath.Join(t.TempDir(), "ms-vc-6.0-r"), Recompiled: true}
+	if err := checkRequired(prof, prog, dir); err == nil {
+		t.Fatal("a compiler folder with an empty BIN was accepted")
+	}
+	for _, name := range prof.Required {
+		if err := os.WriteFile(filepath.Join(bin, strings.ToUpper(name)), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := checkRequired(prof, prog, dir); err != nil {
+		t.Errorf("checkRequired: %v", err)
 	}
 }
