@@ -39,14 +39,14 @@ exit codes.
 
 `reddington-tools function-list (--write | --check | --sha256) [--src src] [--out .reddington/functions.toml] [--prefix tl]
 [--symbol source|multi]` writes the public list of the matched functions from the `// 0xVA MATCH flags=... size=N` header
-lines of the `.cpp` files under `src`: one `[[function]]` with its name, source, address, size, switches and symbol, in
+lines of the `.c` and `.cpp` files under `src`: one `[[function]]` with its name, source, address, size, switches and symbol, in
 address order, no bytes. It replaces `tools/function_list.py` and writes the same bytes, banner included: the banner still
 names the script, because a coordinator pins the SHA-256 of the file. `--check` exits 1 when the list differs from what
 the headers say (a Windows line end reads as a newline, as the script read it), and `--sha256` prints the hash.
 
 - `--prefix` is the project's file prefix (`tl` of `tl_00401000.cpp`); without it the `prefix` of `.reddington/scaffold.toml`
   is used, and a project with neither (Widget Workshop has no record) gives it on the command line.
-- A function that has a file of its own (`PREFIX_ADDRESS.cpp`) and also stands in a file that holds several functions is
+- A function that has a file of its own (`PREFIX_ADDRESS.c` or `.cpp`) and also stands in a file that holds several functions is
   listed from the file of its own. A function in a file with several functions is named `FILE_ADDRESS`.
 - `--symbol source` (the default, the scaffold's rule) names the symbol `fn_ADDRESS` only when the function's source file
   mentions it, because a class member keeps its own name there. `--symbol multi` is Widget Workshop's own rule: always,
@@ -83,9 +83,13 @@ address and message, and the second run (`up to date`) are the same.
 
 `reddington-tools progress [--src src] [--ghidra FILE] [--library-start HEX] [--library-end HEX] [--tables DIR] [--prefix tl]
 [--main-line carve|union] [--queue FILE] [--status STATUS.md] [--json] [--output FILE] [--commit ID] [--generated TIME]` and
-`progress --check` count the matched functions and bytes from the `// 0xVA MATCH flags=... size=N` header lines of the `.cpp`
+`progress --check` count the matched functions and bytes from the `// 0xVA MATCH flags=... size=N` header lines of the `.c` and `.cpp`
 files under `src`, check STATUS.md against the counts, and write the public progress report. It replaces `tools/progress.py`
-and gives the same figures, the same STATUS.md lines, the same `--json` and the same report.
+and gives the same figures, the same STATUS.md lines, the same `--json` and the same report. A C compiler and a C++ compiler can
+give different bytes, so a project may need both: a function in a `.c` file counts like one in a `.cpp` file (the extension in any
+case), in the main line, the parts, the history and the function list. A 16-bit program's `segment:offset` headers are not
+`0x` addresses, so the main line does not read them; the `programs` of the report counts them through the `sources` of
+`.reddington/modules.toml`, and a module file whose `sources` name the program's own files keeps the others out of the main line.
 
 - `--check` is the command for CI: `PASS` or `FAIL` first, then the counts, the table of STATUS.md, `note:` lines and one
   `PROBLEM` line each. Exit 0 when every file is sound and STATUS.md agrees, 1 when not, 2 when no header line was found or an

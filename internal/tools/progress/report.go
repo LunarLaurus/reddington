@@ -385,7 +385,7 @@ func git(root string, args ...string) string {
 }
 
 // History gives [time, matched functions, matched bytes] for each commit on this branch that changed src/, oldest first,
-// counted like the main line: the files src/PREFIX_*.cpp. A function's size is the one known today, because early header lines
+// counted like the main line: the files src/PREFIX_*.c and .cpp. A function's size is the one known today, because early header lines
 // had none. A function that is too short is not counted, as in the total. Empty outside a git checkout.
 func (p *Project) History(root string, sizes map[int]int) []any {
 	var commits [][2]string
@@ -407,8 +407,11 @@ func (p *Project) History(root string, sizes map[int]int) []any {
 	for i := len(picked) - 1; i >= 0; i-- { // the newest commit is always there
 		c := picked[i]
 		found := map[int]bool{}
-		for _, line := range headers.Lines(git(root, "grep", "-hE", "^// *0x[0-9a-fA-F]{8} +MATCH", c[0], "--",
-			"src/"+p.Prefix+"_*.cpp")) {
+		grep := []string{"grep", "-hE", "^// *0x[0-9a-fA-F]{8} +MATCH", c[0], "--"}
+		for _, pattern := range p.gatedPatterns() {
+			grep = append(grep, "src/"+pattern)
+		}
+		for _, line := range headers.Lines(git(root, grep...)) {
 			h := headers.Parse(line)
 			if h == nil {
 				continue

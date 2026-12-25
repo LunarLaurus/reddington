@@ -86,10 +86,18 @@ func (p *Project) fileVA(name string) (int, bool) {
 	return int(va), ok
 }
 
+// gatedPatterns are the file names of the main line: .c and .cpp sources with the project's prefix.
+func (p *Project) gatedPatterns() []string { return []string{p.Prefix + "_*.c", p.Prefix + "_*.cpp"} }
+
 // gated says whether a file belongs to the main line: those that the maintainer's gate compiles today.
 func (p *Project) gated(file string) bool {
-	ok, _ := path.Match(p.Prefix+"_*.cpp", filepath.Base(file))
-	return ok
+	base := strings.ToLower(filepath.Base(file)) // the same on every system, and as the file-name rule that ignores case
+	for _, pattern := range p.gatedPatterns() {
+		if ok, _ := path.Match(strings.ToLower(pattern), base); ok {
+			return true
+		}
+	}
+	return false
 }
 
 // entry is a header line of a source file, or none.
@@ -279,7 +287,7 @@ func (p *Project) summarise(entries []entry, ghidra []int, libraryStart int, cod
 
 // hexOfName is the address text in a name of the form PREFIX_ADDRESS.cpp, as written there.
 func hexOfName(prefix, n string) string {
-	m := regexp.MustCompile(regexp.QuoteMeta(prefix) + `_([0-9a-fA-F]{8})\.cpp$`).FindStringSubmatch(n)
+	m := regexp.MustCompile(`(?i)` + regexp.QuoteMeta(prefix) + `_([0-9a-f]{8})\.(?:c|cpp)$`).FindStringSubmatch(n)
 	return m[1]
 }
 

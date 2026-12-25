@@ -37,6 +37,20 @@ func TestLinesSplitsLikePythonDoes(t *testing.T) {
 	}
 }
 
+func TestAFileOfOneFunctionIsNamedByItsAddressInCOrCppAndAnyCase(t *testing.T) {
+	for name, want := range map[string]bool{"zz_00401000.c": true, "zz_00401000.cpp": true, "ZZ_0040100A.C": true, "xzz_00401000.CPP": true,
+		"zz_00401000.h": false, "zz_0040100.c": false, "zz_00401000.cc": false} {
+		if _, ok := FileVA("zz", name); ok != want {
+			t.Errorf("FileVA(%q) = %v, want %v", name, ok, want)
+		}
+	}
+	for name, want := range map[string]bool{"a.c": true, "a.cpp": true, "a.C": true, "a.CPP": true, "a.h": false, "a.cc": false, "c": false} {
+		if IsSource(name) != want {
+			t.Errorf("IsSource(%q) = %v, want %v", name, !want, want)
+		}
+	}
+}
+
 func TestScanGivesAFileWithoutAHeaderOneEntryAndDropSupersededKeepsTheLargerFile(t *testing.T) {
 	src := t.TempDir()
 	put := func(name, text string) {

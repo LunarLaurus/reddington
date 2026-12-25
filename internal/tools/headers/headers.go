@@ -78,14 +78,25 @@ func Lines(text string) []string {
 	return out
 }
 
-// Scan reads every header line of every .cpp file under src, in path order. A file with none gives one entry without a header.
+// IsSource says whether a file name is a source the project counts: .c or .cpp, in any case. A C compiler and a C++ compiler can
+// give different bytes, so a project may need both.
+func IsSource(name string) bool {
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".c", ".cpp":
+		return true
+	}
+	return false
+}
+
+// Scan reads every header line of every .c and .cpp file under src, in path order. A file with none gives one entry without a
+// header.
 func Scan(src string) ([]Entry, error) {
 	var paths []string
 	err := filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
-		if !d.IsDir() && strings.HasSuffix(path, ".cpp") {
+		if !d.IsDir() && IsSource(path) {
 			paths = append(paths, path)
 		}
 		return nil
@@ -134,9 +145,10 @@ func lessParts(a, b string) bool {
 	return len(pa) < len(pb)
 }
 
-// FileVA is the address in a name of the form PREFIX_ADDRESS.cpp, the file of a function that has one of its own.
+// FileVA is the address in a name of the form PREFIX_ADDRESS.c or PREFIX_ADDRESS.cpp, in any case: the file of a function that
+// has one of its own.
 func FileVA(prefix, name string) (uint32, bool) {
-	rx := regexp.MustCompile(regexp.QuoteMeta(prefix) + `_([0-9a-fA-F]{8})\.cpp$`)
+	rx := regexp.MustCompile(`(?i)` + regexp.QuoteMeta(prefix) + `_([0-9a-f]{8})\.(?:c|cpp)$`)
 	m := rx.FindStringSubmatch(name)
 	if m == nil {
 		return 0, false
@@ -145,7 +157,7 @@ func FileVA(prefix, name string) (uint32, bool) {
 	return uint32(va), err == nil //nolint:gosec // G115: limited to 32 bits above
 }
 
-// DropSuperseded splits off the PREFIX_ADDRESS.cpp files whose one function also stands in a file that holds several
+// DropSuperseded splits off the PREFIX_ADDRESS files whose one function also stands in a file that holds several
 // functions. Such a function is counted once, in the larger file. Two other files with the same address stay a problem.
 func DropSuperseded(prefix string, entries []Entry) (kept, old []Entry) {
 	perFile := map[string]int{}

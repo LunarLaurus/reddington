@@ -28,7 +28,7 @@ func tree(t *testing.T) string {
 		"int fn_00403000() {}\n// 0x00404000 OPEN\n// 0x00405000 MATCH flags=-3 -O size=5\nint member() {}\n")
 	write(t, src, "sub/deep_file.cpp", "   // 0x00406000   MATCH   flags=/O1   size=9   \r\nint fn_00406000() {}\r\n")
 	write(t, src, "nohdr.cpp", "int nothing() {}\n")
-	write(t, src, "notcpp.c", "// 0x00407000 MATCH flags=/O1 size=3\n")
+	write(t, src, "note.h", "// 0x00407000 MATCH flags=/O1 size=3\n") // not a source of the project
 	write(t, src, "odd.cpp", "// 0x00408000 MATCH flags=/O1 size=3\n// not a header\n// 0x0040900 MATCH flags=/O1 size=3\n")
 	return src
 }
@@ -82,6 +82,33 @@ func TestBuildWritesTheSameBytesAsTheScript(t *testing.T) {
 	}
 	if Build(nil) != Banner+"\n" {
 		t.Fatalf("an empty list: %q", Build(nil))
+	}
+}
+
+func TestCSourcesAreListedLikeCppSources(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "src")
+	write(t, src, "zz_00401000.c", "// 0x00401000 MATCH flags=/O1 size=12\nint fn_00401000(void) { return 1; }\n")
+	write(t, src, "zz_00402000.cpp", "// 0x00402000 MATCH flags=/O1 size=8\nint fn_00402000() { return 1; }\n")
+	write(t, src, "UPPER.C", "// 0x00403000 MATCH flags=/O1 size=4\nint u() { return 1; }\n")
+	write(t, src, "zz_00404000.C", "// 0x00404000 MATCH flags=/O1 size=4\nint v() { return 1; }\n")
+	write(t, src, "zz_00404000_old.c", "// 0x00404000 MATCH flags=/O1 size=4\n")
+	items, err := Collect(src, "zz", SymbolIfInSource)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, it := range items {
+		got = append(got, it.Name+" "+it.Source+" "+it.Symbol)
+	}
+	want := []string{
+		"zz_00401000 src/zz_00401000.c fn_00401000",
+		"zz_00402000 src/zz_00402000.cpp fn_00402000",
+		"UPPER src/UPPER.C ",
+		"zz_00404000 src/zz_00404000.C ",
+		"zz_00404000_old src/zz_00404000_old.c ",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("items:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
 

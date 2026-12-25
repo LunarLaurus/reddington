@@ -152,6 +152,53 @@ func TestBadInputIsExitTwoWithAMessage(t *testing.T) {
 	}
 }
 
+// A C compiler and a C++ compiler can give different bytes, so a project may need both: a function in a .c file counts like one in
+// a .cpp file, with and without the tables, and in the history.
+func TestCSourcesCountLikeCppSources(t *testing.T) {
+	root := t.TempDir()
+	files := map[string]string{
+		filepath.Join(".reddington", "scaffold.toml"): "prefix = 'gm'\ncode_end = '0x500000'\n",
+		"ghidra_functions.txt":                        "0x00401000\n0x00401040\n",
+		"STATUS.md":                                   "Matched functions: 2, 96 bytes of at most 96\n",
+		filepath.Join("src", "gm_00401000.c"):         "// 0x00401000 MATCH flags=/O1 size=64\nint fn_00401000(void) { return 1; }\n",
+		filepath.Join("src", "gm_00401040.cpp"):       "// 0x00401040 MATCH flags=/O1 size=32\nint fn_00401040() { return 1; }\n",
+	}
+	for name, text := range files {
+		path := filepath.Join(root, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	code, out, _ := run(t, Options{Root: root})
+	if code != 0 || !strings.HasPrefix(out, "matched: 2 functions, 96 bytes of ") {
+		t.Fatalf("without tables: exit %d\n%s", code, out)
+	}
+	table := "address,end,size,kind,name\n0x00401000,0x00401040,64,game,a\n0x00401040,0x00401060,32,game,b\n"
+	if err := os.MkdirAll(filepath.Join(root, "tables"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "tables", "functions.csv"), []byte(table), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, out, _ = run(t, Options{Root: root})
+	if code != 0 || !strings.HasPrefix(out, "matched: 2 functions, 96 bytes of ") || !strings.Contains(out, "own code: 2 functions, 96 bytes of 96 ") {
+		t.Fatalf("with tables: exit %d\n%s", code, out)
+	}
+}
+
+func TestTheMainLineTakesCAndCppFilesWithThePrefixInAnyCase(t *testing.T) {
+	p := &Project{Prefix: "gm"}
+	for name, want := range map[string]bool{"gm_00401000.c": true, "gm_00401000.cpp": true, "GM_00401060.C": true, "gm_x.CPP": true,
+		"gm_00401000.h": false, "other_00401000.c": false, "xgm_1.c": false} {
+		if got := p.gated(filepath.Join("src", name)); got != want {
+			t.Errorf("gated(%q) = %v, want %v", name, got, want)
+		}
+	}
+}
+
 func TestPythonsFloatsAndStringsInTheReport(t *testing.T) {
 	floats := map[float64]string{0: "0.0", 1: "1.0", 100: "100.0", 13.590123456789: "13.590123456789", 0.1: "0.1", 1e-5: "1e-05",
 		1.5e-4: "0.00015", 1e16: "1e+16", 123456789.125: "123456789.125", 17.67263264788017: "17.67263264788017", -2.5: "-2.5"}
