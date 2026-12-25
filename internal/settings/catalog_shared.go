@@ -23,7 +23,7 @@ var (
 	// ContributorKeyFile keeps the contributor key in a file instead of the OS keyring.
 	ContributorKeyFile = define(Spec{Key: "shared.contributor_key_file", Command: "shared", Flag: "contributor-key-file",
 		Env: "REDDINGTON_CONTRIBUTOR_KEY_FILE", DefaultDoc: "<user state dir>/reddington/contributor-<server hash>.key",
-		Help: "keep the contributor key and id in this file (mode 0600); without --use-keyring a default file is used"})
+		Help: "keep the contributor key and id in this owner-only file (mode 0600, or on Windows a protected DACL for your account alone); without --use-keyring a default file is used"})
 	// Tree is the local checkout of a project.
 	Tree = define(Spec{Key: "shared.tree", Command: "shared", Flag: "tree", Env: "REDDINGTON_TREE",
 		Help: "your checkout of the project; a key file may not lie inside it"})

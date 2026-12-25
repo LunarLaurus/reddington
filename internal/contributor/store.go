@@ -32,8 +32,9 @@ var ErrKeyFileTooOpen = errors.New("contributor: the key file is readable by oth
 var ErrNoIdentity = errors.New("contributor: no approved identity for this server and project")
 
 // Store keeps one contributor identity per server and project: the Ed25519 seed and, once the operator has approved the
-// connection, the id the server assigned. With KeyFile set the identity lives in that file (JSON, mode 0600, for one server
-// and project); otherwise in the OS keyring. The seed is never printed, logged or put in an error.
+// connection, the id the server assigned. With KeyFile set the identity lives in that file (JSON, for one server and
+// project, owner-only: mode 0600, or on Windows a protected DACL for the current user alone; see
+// platform.WriteFileAtomicOwnerOnly); otherwise in the OS keyring. The seed is never printed, logged or put in an error.
 type Store struct {
 	Keyring   platform.Keyring
 	KeyFile   string
@@ -124,7 +125,11 @@ func (s Store) write(project string, e entry) error {
 		if err := os.MkdirAll(filepath.Dir(s.KeyFile), 0o700); err != nil {
 			return errors.New("contributor: cannot create the key file's directory")
 		}
-		if err := platform.WriteFileAtomic(s.KeyFile, append(raw, '\n'), 0o600); err != nil {
+		if err := platform.WriteFileAtomicOwnerOnly(s.KeyFile, append(raw, '\n')); err != nil {
+			if errors.Is(err, platform.ErrNotOwnerOnly) {
+				return errors.New("contributor: the key file could not be made owner-only, so it was removed; " +
+					"put it on an NTFS volume (Windows) or a file system with permissions, and connect again")
+			}
 			return errors.New("contributor: cannot write the key file")
 		}
 		return nil

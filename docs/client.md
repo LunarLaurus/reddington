@@ -93,6 +93,9 @@ one, run `icacls FILE`. A key made now lists one line, your own account with `(F
 any other account, such as `Everyone`, `BUILTIN\Users` or `Authenticated Users`, make a new key with `keygen` and
 register its public key: another user may already have read the old one.
 
+The contributor key file that `connect` keeps (`--contributor-key-file`, or the default file in your state folder) is
+now written the same way, owner-only. Check one written on Windows before this fix with the same `icacls` rule. If it fails, delete it and run `connect` again, so that the operator approves a new key.
+
 ### Status page
 
 While running, open `http://127.0.0.1:7070/`. It lists the project, server,

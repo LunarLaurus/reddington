@@ -54,8 +54,10 @@ server's operator approved. Get one with:
 reddington-mcp connect --server https://coordinator.example:7071 --project <project id> --label <your machine>
 ```
 
-The command makes an Ed25519 key, keeps it in a private key file (mode 0600; `--contributor-key-file` names it, otherwise a
-default file is used) and sends only the public half. With `--use-keyring` the key is kept in the OS keychain instead (one
+The command makes an Ed25519 key, keeps it in a private key file (owner-only: mode 0600, or on Windows a protected DACL
+for your account alone; `--contributor-key-file` names it, otherwise a default file is used) and sends only the public
+half. A key file written on Windows before this fix kept its folder's ACL; [the client page](client.md#the-workers-key-file)
+says how to check one with `icacls`. With `--use-keyring` the key is kept in the OS keychain instead (one
 entry per server and project); the keychain is never used unless you ask for it. It prints an 8-character code and your key fingerprint, and waits. The operator runs `reddington-server approve <code>`
 on the server's host, compares the fingerprint and types yes. The server then assigns your contributor id, which the command
 stores next to the key. After that the bridge uses the id and signs with the key for that project, and `submit` no longer

@@ -150,7 +150,8 @@ Inside it:
 
 - Never bundles, copies or uploads your ROM. Only its hash is recorded.
 - Never writes a password, token or key into a config file, log, ledger or result row. A contributor key is kept in a
-  private key file (mode 0600), or in the OS keychain only when you pass `--use-keyring`. A pull request token is read at
+  private key file (owner-only: mode 0600, or on Windows a protected DACL for your account alone), or in the OS keychain
+  only when you pass `--use-keyring`. A pull request token is read at
   run time from a file, a named environment variable or, with `--pr-use-keyring`, the OS keychain, and only when you opt in
   with `--real-pr`.
   (Planned, not built: the client will require a credential for the project's forge, such as a GitHub login or token, to

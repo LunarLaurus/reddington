@@ -35,6 +35,11 @@ func TestTheFileBackendKeepsTheKeyAndTheIDAndMakesAPrivateFile(t *testing.T) {
 	if err != nil || !bytes.Equal(again, key) {
 		t.Fatalf("a second LoadOrCreate made a new key: %v", err)
 	}
+	// Owner-only on every OS, also after SaveID replaced the file: mode 0600, or on Windows a protected DACL for the
+	// current user alone.
+	if err := platform.CheckOwnerOnly(path); err != nil {
+		t.Fatalf("the key file is not owner-only: %v", err)
+	}
 	if runtime.GOOS != "windows" {
 		info, err := os.Stat(path)
 		if err != nil || info.Mode().Perm() != 0o600 {

@@ -357,7 +357,7 @@ changed on the way, but anyone on the network can read them. project.repo always
 |---|---|---|---|---|---|
 | shared.allow_http | --allow-http | REDDINGTON_ALLOW_HTTP | empty | boolean | accept a plain http server.url when its host is a loopback, private or link-local IP address, localhost or a name of one label (traffic is then unencrypted; results stay signed). Public hosts and names with dots need https |
 | shared.compiler_dir | --compiler-dir | REDDINGTON_TOOLCHAIN_DIR | empty | string | root of the unpacked compiler |
-| shared.contributor_key_file | --contributor-key-file | REDDINGTON_CONTRIBUTOR_KEY_FILE | <user state dir>/reddington/contributor-<server hash>.key | string | keep the contributor key and id in this file (mode 0600); without --use-keyring a default file is used |
+| shared.contributor_key_file | --contributor-key-file | REDDINGTON_CONTRIBUTOR_KEY_FILE | <user state dir>/reddington/contributor-<server hash>.key | string | keep the contributor key and id in this owner-only file (mode 0600, or on Windows a protected DACL for your account alone); without --use-keyring a default file is used |
 | shared.functions_file | --functions | REDDINGTON_FUNCTIONS_FILE | empty | string | the pinned function list, outside the checkout |
 | shared.http_timeout | --http-timeout | REDDINGTON_HTTP_TIMEOUT | 30s | duration | the time one HTTP request to the server or the PR host may take |
 | shared.label | --label | REDDINGTON_CONTRIBUTOR_LABEL | empty | string | a short name (printable ASCII) the operator sees when approving, for example this machine |
