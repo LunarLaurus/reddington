@@ -129,4 +129,3 @@ func Load(path string) (*Config, error)    { return loadConfig(path) }
 func Validate(c *Config) error             { return validateConfig(c) }
 func Canonical(c *Config) ([]byte, error)  { return canonicalBytes(c) }
 func ConfigHash(c *Config) (string, error) { return configHash(c) }
-func ProjectID(c *Config) (string, error)  { return projectID(c) }

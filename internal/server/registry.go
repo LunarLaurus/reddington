@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"reddington/internal/config"
 )
 
 var (
@@ -27,10 +29,12 @@ type registrationKey struct {
 type Registration struct {
 	ProjectID  string
 	ConfigHash string
-	Repo       string
-	BaseCommit string
-	CompilerID string
-	PublicKey  ed25519.PublicKey
+	// HashVersion is the version of ConfigHash. Only config.HashVersion is accepted.
+	HashVersion int
+	Repo        string
+	BaseCommit  string
+	CompilerID  string
+	PublicKey   ed25519.PublicKey
 	// VerifierKey is the optional key of the trusted verifier. Only it can confirm a claimed match (POST /verified).
 	VerifierKey ed25519.PublicKey
 	// RequireContributorKeys makes the project demand signed requests from connected contributors.
@@ -86,6 +90,11 @@ func validateRegistration(r Registration) error {
 	if !validHash(r.ConfigHash) {
 		return fmt.Errorf("invalid config hash %q", r.ConfigHash)
 	}
+	if r.HashVersion != config.HashVersion {
+		return fmt.Errorf("config hash version %d is not accepted: this server takes version %d only, so register the "+
+			"project again with the config_hash that reddington-config-check prints and hash_version %d",
+			r.HashVersion, config.HashVersion, config.HashVersion)
+	}
 	if !commitPattern.MatchString(r.BaseCommit) {
 		return fmt.Errorf("invalid base commit %q", r.BaseCommit)
 	}
@@ -102,6 +111,7 @@ func validateRegistration(r Registration) error {
 func sameRegistration(a, b Registration) bool {
 	return a.ProjectID == b.ProjectID &&
 		a.ConfigHash == b.ConfigHash &&
+		a.HashVersion == b.HashVersion &&
 		a.Repo == b.Repo &&
 		a.BaseCommit == b.BaseCommit &&
 		a.CompilerID == b.CompilerID &&
@@ -132,6 +142,7 @@ func (s *Server) Register(projectID, configHash, repo, baseCommit string, pub ed
 	return s.RegisterFull(Registration{
 		ProjectID:         projectID,
 		ConfigHash:        configHash,
+		HashVersion:       config.HashVersion,
 		Repo:              repo,
 		BaseCommit:        baseCommit,
 		PublicKey:         pub,

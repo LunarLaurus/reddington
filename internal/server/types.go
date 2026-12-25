@@ -51,8 +51,10 @@ type ResultResponse struct {
 type PublicProject struct {
 	ProjectID  string `json:"project_id"`
 	ConfigHash string `json:"config_hash"`
-	Repo       string `json:"repo"`
-	BaseCommit string `json:"base_commit"`
+	// HashVersion is the version of ConfigHash.
+	HashVersion int    `json:"hash_version"`
+	Repo        string `json:"repo"`
+	BaseCommit  string `json:"base_commit"`
 	// RequireContributorKeys tells an agent that this project wants signed requests from a connected contributor.
 	RequireContributorKeys bool `json:"require_contributor_keys,omitempty"`
 }

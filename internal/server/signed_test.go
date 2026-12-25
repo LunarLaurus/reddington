@@ -32,7 +32,7 @@ func newSignedFixture(t *testing.T, require bool) *signedFixture {
 	cfg := Config{
 		ListenAddress: DefaultListenAddr, StateDir: t.TempDir(), LeaseTTLSeconds: 60,
 		Projects: []ProjectConfig{{
-			ProjectID: "p", ConfigHash: f.hash, Repo: "https://example.com/p", BaseCommit: strings.Repeat("b", 40),
+			ProjectID: "p", ConfigHash: f.hash, HashVersion: 2, Repo: "https://example.com/p", BaseCommit: strings.Repeat("b", 40),
 			PublicKey: base64.StdEncoding.EncodeToString(ppub), RequireContributorKeys: require,
 		}},
 	}

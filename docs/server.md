@@ -37,7 +37,8 @@ the file does not exist. `SIGINT`/`SIGTERM` trigger a graceful shutdown.
   "projects": [
     {
       "project_id": "some-decomp",
-      "config_hash": "<64 hex chars: sha256 of canonical .reddington/config.toml>",
+      "config_hash": "<64 hex chars: the config_hash that reddington-config-check prints>",
+      "hash_version": 2,
       "repo": "https://github.com/example/some-decomp",
       "base_commit": "<40 or 64 hex chars>",
       "public_key": "<base64 32-byte Ed25519 public key>"
@@ -58,7 +59,10 @@ Rules:
 - `state_dir` holds `ledger.jsonl` and the default signing key. An empty value
   resolves through `platform.StateDir("reddington")`.
 - `projects[].config_hash` is a SHA-256 hex digest; `base_commit` is a hex git
-  SHA; `project_id` is URL-safe (`[A-Za-z0-9][A-Za-z0-9._-]{0,127}`).
+  SHA; `project_id` is URL-safe (`[A-Za-z0-9][A-Za-z0-9._-]{0,127}`) and is the config's `[project] id`.
+- `projects[].hash_version` is the version of `config_hash` and must be `2` (see the config schema, "Canonical bytes, config
+  hash and project id"). An entry without it, or with another number, is refused with a message to register the project
+  again. A `config_path` that names another `[project] id` than the entry's `project_id` is refused too.
 - `projects[].public_key` is the Ed25519 key that authorises **result
   submissions** for that project. Each project may use a different key, which
   is what keeps submissions isolated between projects.
@@ -107,7 +111,7 @@ rejected by the router.
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/health` | `{"status":"ok"}` |
-| GET | `/projects` | Sorted public directory: `project_id`, `config_hash`, `repo`, `base_commit` |
+| GET | `/projects` | Sorted public directory: `project_id`, `config_hash`, `hash_version`, `repo`, `base_commit` |
 | GET | `/manifest?project=&hash=` | Signed manifest for a registered generation |
 | POST | `/lease` | Claim a deterministic shard, returns a signed lease |
 | POST | `/renew` | Extend a live lease |

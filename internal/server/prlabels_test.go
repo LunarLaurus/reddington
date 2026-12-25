@@ -56,7 +56,7 @@ func serverFor(t *testing.T, path, hash string) (*Server, error) {
 		t.Fatal(err)
 	}
 	return New(Config{ListenAddress: DefaultListenAddr, StateDir: t.TempDir(), LeaseTTLSeconds: 60, Projects: []ProjectConfig{{
-		ProjectID: "bh", ConfigHash: hash, Repo: "https://github.com/example/bh", BaseCommit: strings.Repeat("b", 40),
+		ProjectID: "test-project", ConfigHash: hash, HashVersion: 2, Repo: "https://github.com/example/bh", BaseCommit: strings.Repeat("b", 40),
 		PublicKey: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", ConfigPath: path,
 	}}}, WithSigner(signer))
 }
@@ -67,7 +67,7 @@ func TestTheManifestServesThePRLabelsOfTheRegisteredConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(manifestLabels(t, srv, "bh", hash), ","); got != "minor,type/feature" {
+	if got := strings.Join(manifestLabels(t, srv, "test-project", hash), ","); got != "minor,type/feature" {
 		t.Fatalf("labels = %q", got)
 	}
 }
@@ -78,18 +78,49 @@ func TestAProjectWithNoLabelsServesNone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := manifestLabels(t, srv, "bh", hash); len(got) != 0 {
+	if got := manifestLabels(t, srv, "test-project", hash); len(got) != 0 {
 		t.Fatalf("labels = %v", got)
 	}
 }
 
 func TestAConfigThatDoesNotHashToTheRegistrationIsRefused(t *testing.T) {
 	path, hash := projectWithLabels(t, `["minor"]`)
-	other, _ := projectWithLabels(t, `["major"]`)
-	if _, err := serverFor(t, other, hash); err == nil || !strings.Contains(err.Error(), "config_hash") {
+	if _, err := serverFor(t, path, strings.Repeat("e", 64)); err == nil || !strings.Contains(err.Error(), "config_hash") {
 		t.Fatalf("error = %v", err)
 	}
 	if _, err := serverFor(t, path, hash); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Labels are presentation and not part of the hash: a project whose labels changed after it was registered still
+// matches its registration, and the manifest serves the labels the file has now.
+func TestChangedLabelsDoNotChangeTheRegistration(t *testing.T) {
+	_, hash := projectWithLabels(t, `["minor"]`)
+	other, otherHash := projectWithLabels(t, `["major"]`)
+	if otherHash != hash {
+		t.Fatalf("the labels changed the hash: %s %s", hash, otherHash)
+	}
+	srv, err := serverFor(t, other, hash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(manifestLabels(t, srv, "test-project", hash), ","); got != "major" {
+		t.Fatalf("labels = %q", got)
+	}
+}
+
+func TestAConfigThatNamesAnotherProjectIsRefused(t *testing.T) {
+	path, hash := projectWithLabels(t, "")
+	signer, err := GenerateSigner()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = New(Config{ListenAddress: DefaultListenAddr, StateDir: t.TempDir(), LeaseTTLSeconds: 60, Projects: []ProjectConfig{{
+		ProjectID: "bh", ConfigHash: hash, HashVersion: 2, Repo: "https://github.com/example/bh", BaseCommit: strings.Repeat("b", 40),
+		PublicKey: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", ConfigPath: path,
+	}}}, WithSigner(signer))
+	if err == nil || !strings.Contains(err.Error(), `names project "test-project"`) {
+		t.Fatalf("error = %v", err)
 	}
 }

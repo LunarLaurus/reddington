@@ -212,7 +212,7 @@ func coordinator(t *testing.T, labels []string) (url, projectID, hash string) {
 		t.Fatal(err)
 	}
 	projectID, hash = "demo", strings.Repeat("a", 64)
-	if err := srv.RegisterFull(server.Registration{ProjectID: projectID, ConfigHash: hash, Repo: "https://example.invalid/o/r",
+	if err := srv.RegisterFull(server.Registration{ProjectID: projectID, ConfigHash: hash, HashVersion: 2, Repo: "https://example.invalid/o/r",
 		BaseCommit: strings.Repeat("b", 40), PublicKey: pub, ShardCount: 4, PRLabels: labels}); err != nil {
 		t.Fatal(err)
 	}

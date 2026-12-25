@@ -99,7 +99,7 @@ func TestARefusalWrittenToTheRealCoordinatorIsReadBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	hash := strings.Repeat("a", 64)
-	if err := srv.RegisterFull(server.Registration{ProjectID: "demo", ConfigHash: hash, Repo: "https://example.com/demo",
+	if err := srv.RegisterFull(server.Registration{ProjectID: "demo", ConfigHash: hash, HashVersion: 2, Repo: "https://example.com/demo",
 		BaseCommit: strings.Repeat("b", 40), PublicKey: pub, VerifierKey: vpub, ShardCount: server.DefaultShardCount,
 		GeneratorVersions: map[string]string{}}); err != nil {
 		t.Fatal(err)

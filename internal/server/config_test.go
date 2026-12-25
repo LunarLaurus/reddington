@@ -114,11 +114,12 @@ func TestNewLoadsProjectsFromConfig(t *testing.T) {
 		SigningKeyPath: keyPath,
 		StateDir:       filepath.Join(dir, "state"),
 		Projects: []ProjectConfig{{
-			ProjectID:  "project-a",
-			ConfigHash: strings.Repeat("a", 64),
-			Repo:       "https://example.com/a",
-			BaseCommit: strings.Repeat("b", 40),
-			PublicKey:  base64.StdEncoding.EncodeToString(pub),
+			ProjectID:   "project-a",
+			ConfigHash:  strings.Repeat("a", 64),
+			HashVersion: 2,
+			Repo:        "https://example.com/a",
+			BaseCommit:  strings.Repeat("b", 40),
+			PublicKey:   base64.StdEncoding.EncodeToString(pub),
 		}},
 	}
 	srv, err := New(cfg)

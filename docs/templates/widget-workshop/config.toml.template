@@ -14,8 +14,8 @@
 #
 # Everything else is real: the target hash is the Win95 WIDGET.EXE pin of the public repository, and the compiler hash is the
 # hash (verify.HashDir) of the BC45 tree that reddington-assets unpacks from the Borland C++ 4.5 CD image with the rule in
-# assets.json.template (BC45/BIN, BC45/INCLUDE, BC45/LIB). Changing any value changes the config hash, so the coordinator must
-# register the new hash.
+# assets.json.template (BC45/BIN, BC45/INCLUDE, BC45/LIB). Changing a hashed value (see docs/config-schema.md) changes the config hash,
+# so the coordinator must register the new hash.
 
 [project]
 id = "widget-workshop-decomp"

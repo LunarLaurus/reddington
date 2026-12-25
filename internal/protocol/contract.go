@@ -6,8 +6,11 @@ import "crypto/ed25519"
 
 // Manifest is the signed, publicly readable job description for one project generation.
 type Manifest struct {
-	ProjectID         string            `json:"project_id"`
-	ConfigHash        string            `json:"config_hash"`
+	ProjectID  string `json:"project_id"`
+	ConfigHash string `json:"config_hash"`
+	// HashVersion is the version of ConfigHash (see config.HashVersion). A manifest with none is version 1; the field is
+	// omitted when zero so such a manifest keeps its bytes. The coordinator always sets it.
+	HashVersion       int               `json:"hash_version,omitempty"`
 	Repo              string            `json:"repo"`
 	BaseCommit        string            `json:"base_commit"`
 	CompilerID        string            `json:"compiler_id"`
@@ -64,10 +67,13 @@ type Result struct {
 
 // LedgerEvent is one JSONL line in the authoritative event log.
 type LedgerEvent struct {
-	TSUnix        int64  `json:"ts_unix"`
-	Kind          string `json:"kind"`
-	ProjectID     string `json:"project_id"`
-	ConfigHash    string `json:"config_hash"`
+	TSUnix     int64  `json:"ts_unix"`
+	Kind       string `json:"kind"`
+	ProjectID  string `json:"project_id"`
+	ConfigHash string `json:"config_hash"`
+	// HashVersion is the version of ConfigHash. A row written before the field existed has none, and that means version 1
+	// (see LedgerHashVersion); the field is omitted when zero so such a row keeps its bytes.
+	HashVersion   int    `json:"hash_version,omitempty"`
 	JobKey        string `json:"job_key"`
 	Generator     string `json:"generator,omitempty"`
 	ContributorID string `json:"contributor_id"`
@@ -90,4 +96,13 @@ func SignEnvelope(priv ed25519.PrivateKey, payload []byte) (SignedEnvelope, erro
 
 func VerifyEnvelope(pub ed25519.PublicKey, env SignedEnvelope) ([]byte, error) {
 	return verifyEnvelope(pub, env)
+}
+
+// LedgerHashVersion is the config hash version of a ledger event: the recorded one, or 1 for a row written before the
+// version was recorded.
+func LedgerHashVersion(ev LedgerEvent) int {
+	if ev.HashVersion == 0 {
+		return 1
+	}
+	return ev.HashVersion
 }

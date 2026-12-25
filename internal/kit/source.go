@@ -61,13 +61,17 @@ func (s *Source) SetLedger(ledger Ledger) {
 }
 
 // Add loads the project's config from configPath and serves its kit under projectID, the id the project is REGISTERED with
-// (the server, the ledger and the agents use that id, which can differ from the id written in the config), after checking that the config's hash is wantHash,
-// the hash the project was registered with. When the config names a function list, the list is read from the same folder
-// and its SHA-256 must match the config's pin. Anything wrong is an error and the project is not served.
+// (the server, the ledger and the agents use that id), after checking that it is the id written in the config as
+// [project] id and that the config's hash is wantHash, the hash the project was registered with. When the config names a
+// function list, the list is read from the same folder and its SHA-256 must match the config's pin. Anything wrong is an
+// error and the project is not served.
 func (s *Source) Add(projectID, configPath, wantHash string) error {
 	cfg, err := config.LoadWith(configPath, config.Options{AllowHTTP: s.AllowHTTP})
 	if err != nil {
 		return fmt.Errorf("kit: load %s: %w", configPath, err)
+	}
+	if cfg.Project.ID != projectID {
+		return fmt.Errorf("kit: %s names project %q, but the project is registered as %q", configPath, cfg.Project.ID, projectID)
 	}
 	hash, err := config.ConfigHash(cfg)
 	if err != nil {

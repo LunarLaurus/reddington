@@ -12,6 +12,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -85,10 +86,13 @@ func parseOptionsEnv(args []string, stderr io.Writer, env rds.Lookup) (options, 
 // localConfig is the contributor's own settings. It holds URLs and pins only:
 // no tokens, credentials or identity secrets belong here.
 type localConfig struct {
-	Repo          string            `json:"repo,omitempty"`
-	Server        string            `json:"server,omitempty"`
-	ProjectID     string            `json:"project_id,omitempty"`
-	ConfigHash    string            `json:"config_hash,omitempty"`
+	Repo       string `json:"repo,omitempty"`
+	Server     string `json:"server,omitempty"`
+	ProjectID  string `json:"project_id,omitempty"`
+	ConfigHash string `json:"config_hash,omitempty"`
+	// HashVersion is the version of ConfigHash as saved. State saved before the version existed has none, and its project
+	// id and hash are those of the retired version 1: they are dropped and read again from the repository's config.
+	HashVersion   int               `json:"hash_version,omitempty"`
 	Pinned        map[string]string `json:"pinned_fingerprints,omitempty"`
 	AssetManifest string            `json:"assets_manifest,omitempty"`
 	AssetRoot     string            `json:"assets_root,omitempty"`
@@ -129,6 +133,8 @@ func loadLocalConfig(filePath string) (localConfig, error) {
 			cfg.ProjectID = value
 		case "config_hash":
 			cfg.ConfigHash = value
+		case "hash_version":
+			cfg.HashVersion, _ = strconv.Atoi(value)
 		case "assets_manifest":
 			cfg.AssetManifest = value
 		case "assets_root":
@@ -186,8 +192,8 @@ func parseRepoConfigHints(data []byte) repoConfigHints { return parseRepoConfigH
 func parseRepoConfigHintsWith(data []byte, allowHTTP bool) repoConfigHints {
 	if c, err := config.ParseWith(data, config.Options{AllowHTTP: allowHTTP}); err == nil && config.Validate(c) == nil {
 		hash, hashErr := config.ConfigHash(c)
-		id, idErr := config.ProjectID(c)
-		if hashErr == nil && idErr == nil {
+		id := c.Project.ID
+		if hashErr == nil {
 			name, hashes := c.ROM.Name, c.ROM.AcceptedHashes()
 			if c.Target != nil {
 				name, hashes = c.Target.Name, c.Target.AcceptedHashes()
@@ -260,11 +266,17 @@ func (r *resolver) Resolve(ctx context.Context) (settings, error) {
 		env = rds.ProcessEnv
 	}
 	local := r.Local
+	// A project id and hash saved by a client of hash version 1 name a registration that no longer exists: drop them, and
+	// read the repository's config again (a saved asset manifest would otherwise stop that fetch).
+	staleState := (local.ConfigHash != "" || local.ProjectID != "") && local.HashVersion != config.HashVersion
+	if staleState {
+		local.ProjectID, local.ConfigHash = "", ""
+	}
 	repo := firstNonEmpty(r.Opts.Repo, rds.FromEnv(env, rds.ClientRepo), local.Repo, defaultRepo)
 	server := firstNonEmpty(r.Opts.Server, rds.FromEnv(env, rds.ServerURL), local.Server)
 
 	var hints repoConfigHints
-	if local.AssetManifest == "" && r.FetchRepoConfig != nil {
+	if (local.AssetManifest == "" || staleState) && r.FetchRepoConfig != nil {
 		data, err := r.FetchRepoConfig(ctx, repo)
 		if err != nil {
 			return settings{}, fmt.Errorf("fetch repo config: %w", err)
@@ -447,6 +459,7 @@ func persistTrust(s settings) error {
 	cfg.Server = s.Server
 	cfg.ProjectID = s.ProjectID
 	cfg.ConfigHash = s.ConfigHash
+	cfg.HashVersion = config.HashVersion
 	cfg.AssetManifest = s.AssetManifest
 	cfg.AssetRoot = s.AssetRoot
 	cfg.Pinned = pinned

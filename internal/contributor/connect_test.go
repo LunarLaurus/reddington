@@ -36,7 +36,7 @@ func newRealServer(t *testing.T, require bool) *realServer {
 	srv, err := server.New(server.Config{
 		ListenAddress: server.DefaultListenAddr, StateDir: t.TempDir(), LeaseTTLSeconds: 300,
 		Projects: []server.ProjectConfig{{
-			ProjectID: "ww", ConfigHash: hash, Repo: "https://example.com/ww", BaseCommit: strings.Repeat("b", 40),
+			ProjectID: "ww", ConfigHash: hash, HashVersion: 2, Repo: "https://example.com/ww", BaseCommit: strings.Repeat("b", 40),
 			PublicKey: base64.StdEncoding.EncodeToString(pub), RequireContributorKeys: require,
 		}},
 	}, server.WithSigner(signer))

@@ -27,7 +27,7 @@ func contributorConfig(t *testing.T, dir string) Config {
 	return Config{
 		ListenAddress: DefaultListenAddr, StateDir: dir,
 		Projects: []ProjectConfig{{
-			ProjectID: "p", ConfigHash: strings.Repeat("a", 64), Repo: "https://example.com/p", BaseCommit: strings.Repeat("b", 40),
+			ProjectID: "p", ConfigHash: strings.Repeat("a", 64), HashVersion: 2, Repo: "https://example.com/p", BaseCommit: strings.Repeat("b", 40),
 			PublicKey: base64.StdEncoding.EncodeToString(newKey(t)),
 		}},
 	}

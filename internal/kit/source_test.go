@@ -273,27 +273,29 @@ salt = "0123456789abcdef"
 	return cfgPath, hash
 }
 
-func TestAProjectIsServedUnderItsRegisteredIDNotTheOneInItsConfig(t *testing.T) {
+func TestAProjectIsServedUnderTheIDInItsConfigAndOnlyThat(t *testing.T) {
 	cfgPath, hash := writeProject(t, twoFunctions) // the config text says id = "kit-project"
-	const registered = "github-com-example-kit-decomp-0123456789ab"
 	ledger := &fakeLedger{}
-	ledger.verify(registered, hash, "fn_a")
-	ledger.verify("kit-project", hash, "fn_b") // another project that happens to use the config's id
+	ledger.verify("kit-project", hash, "fn_a")
+	ledger.verify("another-project", hash, "fn_b") // another project's rows are not counted
 	src := NewSource(ledger)
-	if err := src.Add(registered, cfgPath, hash); err != nil {
+	if err := src.Add("another-project", cfgPath, hash); err == nil || !strings.Contains(err.Error(), `names project "kit-project"`) {
+		t.Fatalf("a registration under another id: %v", err)
+	}
+	if err := src.Add("kit-project", cfgPath, hash); err != nil {
 		t.Fatal(err)
 	}
-	page, _, ok := src.Page(registered)
+	page, _, ok := src.Page("kit-project")
 	if !ok || !strings.Contains(page, progress(1, 6, 0, 1)) {
-		t.Fatalf("page under the registered id = %q, ok %v: want only the registered project's ledger", page, ok)
+		t.Fatalf("page = %q, ok %v: want only the project's own ledger", page, ok)
 	}
-	if _, _, ok := src.Page("kit-project"); ok {
-		t.Error("the project is also served under the id in its config text")
+	if _, _, ok := src.Page("another-project"); ok {
+		t.Error("the project is also served under another id")
 	}
-	if _, ok := src.Bands(registered); !ok {
-		t.Error("no bands under the registered id")
+	if _, ok := src.Bands("kit-project"); !ok {
+		t.Error("no bands under the project id")
 	}
-	if _, ok := src.Packet(registered, "fn_a"); !ok {
-		t.Error("no packet under the registered id")
+	if _, ok := src.Packet("kit-project", "fn_a"); !ok {
+		t.Error("no packet under the project id")
 	}
 }

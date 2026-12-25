@@ -74,15 +74,11 @@ func configIdentity(t *testing.T, data []byte) (string, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, err := config.ProjectID(c)
-	if err != nil {
-		t.Fatal(err)
-	}
 	hash, err := config.ConfigHash(c)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return id, hash
+	return c.Project.ID, hash
 }
 
 // runWithManifest drives the real resolver -> verifyManifest path with a repo
@@ -96,7 +92,7 @@ func runWithManifest(t *testing.T, appName, pin string, signer ed25519.PrivateKe
 	assetURL := "https://assets.example/pinned.bin"
 	assetBytes := []byte("pinned asset bytes")
 	assetManifest := fmt.Sprintf(`{"pinned.bin":{"url":%q,"sha256":%q,"size":%d}}`, assetURL, shaHex(assetBytes), len(assetBytes))
-	payload := fmt.Sprintf(`{"project_id":%q,"config_hash":%q,"asset_manifest_url":%q}`, projectID, configHash, assetURL)
+	payload := fmt.Sprintf(`{"project_id":%q,"config_hash":%q,"hash_version":2,"asset_manifest_url":%q}`, projectID, configHash, assetURL)
 	server := "https://coordinator.example"
 	a := &app{
 		App: appName,
@@ -131,7 +127,7 @@ func TestRunRejectsMismatchedServerPublicKey(t *testing.T) {
 
 func TestVerifyManifestEnforcesPublicKeyPin(t *testing.T) {
 	configHash := shaHex([]byte("config"))
-	payload := fmt.Sprintf(`{"project_id":"p","config_hash":"%s","asset_manifest_url":"https://assets.example/a.json"}`, configHash)
+	payload := fmt.Sprintf(`{"project_id":"p","config_hash":"%s","hash_version":2,"asset_manifest_url":"https://assets.example/a.json"}`, configHash)
 	matching := signManifestWithKey(t, testSigningKey(testPinnedSigningSeedByte), payload)
 	rotated := signManifestWithKey(t, testSigningKey(testRotatedSigningSeedByte), payload)
 

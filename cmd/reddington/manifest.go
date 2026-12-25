@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"reddington/internal/config"
 	"reddington/internal/platform"
 	"reddington/internal/protocol"
 )
@@ -35,6 +36,7 @@ type manifestFetcher interface {
 type manifestView struct {
 	ProjectID        string `json:"project_id"`
 	ConfigHash       string `json:"config_hash"`
+	HashVersion      int    `json:"hash_version"`
 	AssetManifestURL string `json:"asset_manifest_url"`
 }
 
@@ -92,6 +94,10 @@ func verifyManifest(env SignedManifest, projectID, configHash, pinnedPublicKey s
 	}
 	if view.ConfigHash != configHash {
 		return view, fmt.Errorf("manifest config hash mismatch: stale or hostile work")
+	}
+	if view.HashVersion != config.HashVersion {
+		return view, fmt.Errorf("manifest config hash version %d, but this client computes version %d: the project must be "+
+			"registered again with the version %d hash", view.HashVersion, config.HashVersion, config.HashVersion)
 	}
 	if view.AssetManifestURL == "" {
 		return view, fmt.Errorf("manifest has no asset manifest URL")

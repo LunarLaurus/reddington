@@ -40,7 +40,7 @@ func TestLandingLabelsAreValidated(t *testing.T) {
 	}
 }
 
-func TestLandingLabelsAreInTheConfigHashAndAbsenceChangesNothing(t *testing.T) {
+func TestLandingLabelsAreNotInTheConfigHash(t *testing.T) {
 	plain := mustParseValid(t)
 	plainHash, err := ConfigHash(plain)
 	if err != nil {
@@ -58,14 +58,11 @@ func TestLandingLabelsAreInTheConfigHashAndAbsenceChangesNothing(t *testing.T) {
 		return h
 	}
 	one, two := hashOf(`["minor"]`), hashOf(`["patch"]`)
-	if one == plainHash || one == two {
-		t.Fatalf("the labels do not change the hash: %s %s %s", plainHash, one, two)
-	}
-	if hashOf(`["minor"]`) != one {
-		t.Fatal("the hash is not stable")
+	if one != plainHash || two != plainHash {
+		t.Fatalf("the labels change the hash: %s %s %s", plainHash, one, two)
 	}
 	canon, err := Canonical(plain)
 	if err != nil || strings.Contains(string(canon), "landing") {
-		t.Fatalf("a config without labels grew a landing table: %v\n%s", err, canon)
+		t.Fatalf("the canonical bytes carry a landing table: %v\n%s", err, canon)
 	}
 }

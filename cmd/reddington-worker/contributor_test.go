@@ -84,7 +84,7 @@ salt = "0123456789abcdef"
 	srv, err := server.New(server.Config{
 		ListenAddress: server.DefaultListenAddr, StateDir: t.TempDir(), LeaseTTLSeconds: 300,
 		Projects: []server.ProjectConfig{{
-			ProjectID: decl.Config.Project.ID, ConfigHash: decl.ConfigHash, Repo: decl.Config.Project.Repo,
+			ProjectID: decl.Config.Project.ID, ConfigHash: decl.ConfigHash, HashVersion: decl.HashVersion, Repo: decl.Config.Project.Repo,
 			BaseCommit: decl.Config.Project.BaseCommit, PublicKey: base64.StdEncoding.EncodeToString(pub), RequireContributorKeys: require,
 		}},
 	}, server.WithSigner(signer))

@@ -25,7 +25,7 @@ func verifierFixture(t *testing.T) (*fixture, ed25519.PrivateKey, string) {
 		t.Fatal(err)
 	}
 	if err := srv.RegisterFull(Registration{
-		ProjectID: f.projectID, ConfigHash: f.configHash, Repo: f.repo, BaseCommit: f.baseCommit,
+		ProjectID: f.projectID, ConfigHash: f.configHash, HashVersion: 2, Repo: f.repo, BaseCommit: f.baseCommit,
 		PublicKey: f.contributorPub, VerifierKey: vpub, ShardCount: DefaultShardCount, GeneratorVersions: map[string]string{},
 	}); err != nil {
 		t.Fatal(err)
@@ -126,7 +126,7 @@ func TestTheVerifierKeyComesFromTheServerConfig(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.StateDir = t.TempDir()
 	cfg.Projects = []ProjectConfig{{
-		ProjectID: "p", ConfigHash: strings.Repeat("a", 64), Repo: "https://example.com/p", BaseCommit: strings.Repeat("b", 40),
+		ProjectID: "p", ConfigHash: strings.Repeat("a", 64), HashVersion: 2, Repo: "https://example.com/p", BaseCommit: strings.Repeat("b", 40),
 		PublicKey: base64.StdEncoding.EncodeToString(pub), VerifierPublicKey: base64.StdEncoding.EncodeToString(vpub),
 	}}
 	srv, err := New(cfg, WithSigner(mustSigner(t)))

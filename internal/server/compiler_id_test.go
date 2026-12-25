@@ -33,6 +33,7 @@ func TestManifestAndLedgerCarryCompilerID(t *testing.T) {
 	reg := Registration{
 		ProjectID:         "project-c",
 		ConfigHash:        hash,
+		HashVersion:       2,
 		Repo:              "https://github.com/example/c",
 		BaseCommit:        strings.Repeat("b", 40),
 		PublicKey:         pub,

@@ -62,13 +62,13 @@ func TestClientAcceptsROMMatchingDeclaredHash(t *testing.T) {
 	}
 	assetManifest := fmt.Sprintf(`{"tool.bin":{"url":"%s","sha256":"%s","size":%d}}`, assetURL, shaHex(payload), len(payload))
 	repoFetcher := &fakeRepoFetcher{responses: map[string][]byte{repo: cfg, manifestURL: []byte(assetManifest)}}
-	env := signManifest(t, fmt.Sprintf(`{"project_id":"proj","config_hash":"%s","asset_manifest_url":"%s"}`, cfgHash, manifestURL))
+	env := signManifest(t, fmt.Sprintf(`{"project_id":"proj","config_hash":"%s","hash_version":2,"asset_manifest_url":"%s"}`, cfgHash, manifestURL))
 	server := "https://coordinator.example"
 	a := &app{
 		App: name, RepoFetcher: repoFetcher, ManifestFetcher: &fakeManifestFetcher{env: env},
 		AssetFetcher: mapAssetFetcher{responses: map[string][]byte{assetURL: payload}},
 		LocalConfig: &localConfig{
-			Repo: repo, Server: server, ProjectID: "proj", ConfigHash: cfgHash,
+			Repo: repo, Server: server, ProjectID: "proj", ConfigHash: cfgHash, HashVersion: 2,
 			Pinned: map[string]string{server: mustFingerprint(t, server)},
 		},
 	}
@@ -91,13 +91,13 @@ func TestClientRejectsROMOutsideDeclaredHashSet(t *testing.T) {
 	}
 	assetManifest := fmt.Sprintf(`{"tool.bin":{"url":"%s","sha256":"%s","size":%d}}`, assetURL, shaHex(payload), len(payload))
 	repoFetcher := &fakeRepoFetcher{responses: map[string][]byte{repo: cfg, manifestURL: []byte(assetManifest)}}
-	env := signManifest(t, fmt.Sprintf(`{"project_id":"proj","config_hash":"%s","asset_manifest_url":"%s"}`, cfgHash, manifestURL))
+	env := signManifest(t, fmt.Sprintf(`{"project_id":"proj","config_hash":"%s","hash_version":2,"asset_manifest_url":"%s"}`, cfgHash, manifestURL))
 	server := "https://coordinator.example"
 	a := &app{
 		App: name, RepoFetcher: repoFetcher, ManifestFetcher: &fakeManifestFetcher{env: env},
 		AssetFetcher: mapAssetFetcher{responses: map[string][]byte{assetURL: payload}},
 		LocalConfig: &localConfig{
-			Repo: repo, Server: server, ProjectID: "proj", ConfigHash: cfgHash,
+			Repo: repo, Server: server, ProjectID: "proj", ConfigHash: cfgHash, HashVersion: 2,
 			Pinned: map[string]string{server: mustFingerprint(t, server)},
 		},
 	}

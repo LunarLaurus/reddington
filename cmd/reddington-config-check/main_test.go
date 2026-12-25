@@ -65,16 +65,19 @@ func TestRunPrintsProjectIDAndHash(t *testing.T) {
 		t.Fatalf("output missing config hash: %q", got)
 	}
 	lines := strings.Split(strings.TrimSpace(got), "\n")
-	if len(lines) != 2 {
-		t.Fatalf("expected exactly 2 output lines, got %q", got)
+	if len(lines) != 3 {
+		t.Fatalf("expected exactly 3 output lines, got %q", got)
 	}
 	hash := strings.TrimPrefix(lines[1], "config_hash: ")
 	if len(hash) != 64 {
 		t.Fatalf("config hash length = %d, want 64", len(hash))
 	}
+	if lines[2] != "hash_version: 2" {
+		t.Fatalf("version line = %q", lines[2])
+	}
 	id := strings.TrimPrefix(lines[0], "project_id: ")
-	if !strings.HasSuffix(id, "-"+hash[:12]) {
-		t.Fatalf("project id %q does not carry hash prefix %q", id, hash[:12])
+	if id == "" || strings.Contains(id, hash[:12]) {
+		t.Fatalf("project id %q is empty or carries the hash", id)
 	}
 }
 

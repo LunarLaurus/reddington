@@ -64,10 +64,11 @@ salt = "<hex salt>"
 ```
 
 The config contains only **relative paths and hashes**. It cannot point at a
-private file or leak a credential. `reddington-config-check` prints the derived
-`project_id` and canonical `config_hash`; that hash names one generation of the
-project, so changing the config starts a fresh namespace instead of mixing
-incompatible results.
+private file or leak a credential. `reddington-config-check` prints the
+`project_id` (the config's `[project] id`), the `config_hash` and its `hash_version`; the hash covers the fields that
+decide what a result means (the target, the compiler, the build commands and the sharding), so changing one of them starts
+a fresh namespace instead of mixing incompatible results. Fields such as the server URL, the base commit and the labels
+are not hashed.
 
 ### 2. The client resolves where to connect
 
@@ -196,7 +197,7 @@ status page: http://127.0.0.1:7070/
 
 ```
 Reddington status
-Project: github-com-example-some-decomp-d1c54e1a4542
+Project: some-decomp
 Server: https://coordinator.example
 
 Downloaded assets
@@ -290,8 +291,8 @@ The maintainer decided on 2026-12-24 how the client and the server should change
   request author's login, and the contributor key still signs the results. Keys are approved automatically and rate-limited.
 - **A server that manages the project:** persistent leases, a gate on every pull request, landing, progress files, and an
   operator-only web UI. The heartbeat carries ids and progress only.
-- **Config:** the server URL is optional, and three groups of fields (identity, generation, never hashed) decide what is in the
-  project id.
+- **Config:** the server URL is optional, and the coordinator owns the base commit and the list hashes. (The config hash already
+  covers the identity fields only, and the project id is `[project] id`.)
 - **Compilers:** native Anachron-R `-r` programs on every OS, with the original compiler under Wine as the server's cross-check.
 - **Shared MCP:** hosted by the server when it accepts public connections, and the local bridge otherwise.
 

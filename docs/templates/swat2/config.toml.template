@@ -16,8 +16,8 @@
 #
 # Everything else is real: the target hash is the SWAT.EXE pin of the public repository (orig/README.md), and the compiler hash is
 # the hash (verify.HashDir) of the Visual C++ 5.0 SP3 tree (bin, include, lib) the host stages. Symbols are named from the function
-# names, and the one the names cannot spell is in the symbol map. Changing any value changes the config hash, so the coordinator must register
-# the new hash.
+# names, and the one the names cannot spell is in the symbol map. Changing a hashed value (see docs/config-schema.md) changes the config hash, so
+# the coordinator must register the new hash.
 
 [project]
 id = "swat2-decomp"

@@ -91,7 +91,7 @@ func TestDerivedProjectIDIsServerCompatible(t *testing.T) {
 		}
 		if err := h.srv.Register(p.ProjectID, p.ConfigHash, p.Config.Project.Repo,
 			p.Config.Project.BaseCommit, pub); err != nil {
-			t.Fatalf("derived project id %q rejected by registry: %v", p.ProjectID, err)
+			t.Fatalf("project id %q rejected by registry: %v", p.ProjectID, err)
 		}
 	}
 }

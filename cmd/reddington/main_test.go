@@ -239,7 +239,7 @@ func testStateDir(t *testing.T) string {
 
 func TestVerifySignedManifestRejectsTampering(t *testing.T) {
 	configHash := shaHex([]byte("config"))
-	payload := fmt.Sprintf(`{"project_id":"p","config_hash":"%s","asset_manifest_url":"https://assets.example/a.json"}`, configHash)
+	payload := fmt.Sprintf(`{"project_id":"p","config_hash":"%s","hash_version":2,"asset_manifest_url":"https://assets.example/a.json"}`, configHash)
 	env := signManifest(t, payload)
 	view, err := verifyManifest(env, "p", configHash, testPinnedPublicKeyB64)
 	if err != nil {
@@ -257,6 +257,10 @@ func TestVerifySignedManifestRejectsTampering(t *testing.T) {
 	wrongProject := signManifest(t, fmt.Sprintf(`{"project_id":"other","config_hash":"%s"}`, configHash))
 	if _, err := verifyManifest(wrongProject, "p", configHash, testPinnedPublicKeyB64); err == nil || !strings.Contains(strings.ToLower(err.Error()), "project") {
 		t.Fatalf("wrong project accepted: %v", err)
+	}
+	noVersion := signManifest(t, fmt.Sprintf(`{"project_id":"p","config_hash":"%s","asset_manifest_url":"https://assets.example/a.json"}`, configHash))
+	if _, err := verifyManifest(noVersion, "p", configHash, testPinnedPublicKeyB64); err == nil || !strings.Contains(err.Error(), "hash version") {
+		t.Fatalf("a manifest with no hash version was accepted: %v", err)
 	}
 	wrongHash := signManifest(t, `{"project_id":"p","config_hash":"old"}`)
 	if _, err := verifyManifest(wrongHash, "p", configHash, testPinnedPublicKeyB64); err == nil || !strings.Contains(strings.ToLower(err.Error()), "config") {
@@ -281,7 +285,7 @@ func TestFullOfflinePathWithLocalAssetSource(t *testing.T) {
 	}
 	local := localConfig{
 		Repo: "https://github.com/owner/project", Server: server,
-		ProjectID: "proj", ConfigHash: "hash-1",
+		ProjectID: "proj", ConfigHash: "hash-1", HashVersion: 2,
 		Pinned:        map[string]string{clean: mustFingerprint(t, clean)},
 		AssetManifest: manifestPath, AssetRoot: root,
 	}
@@ -320,10 +324,10 @@ func TestSignedManifestDrivesAssetInstall(t *testing.T) {
 	assetManifest := fmt.Sprintf(`{"remote.bin":{"url":"%s","sha256":"%s","size":%d}}`, assetURL, shaHex(payload), len(payload))
 	manifestURL := "https://assets.example/assets.json"
 	repoFetcher := &fakeRepoFetcher{responses: map[string][]byte{repo: config, manifestURL: []byte(assetManifest)}}
-	env := signManifest(t, fmt.Sprintf(`{"project_id":"proj","config_hash":"%s","asset_manifest_url":"%s"}`, hash, manifestURL))
+	env := signManifest(t, fmt.Sprintf(`{"project_id":"proj","config_hash":"%s","hash_version":2,"asset_manifest_url":"%s"}`, hash, manifestURL))
 	mf := &fakeManifestFetcher{env: env}
 	server := "https://coordinator.example"
-	local := localConfig{Repo: repo, Server: server, ProjectID: "proj", ConfigHash: hash, Pinned: map[string]string{server: mustFingerprint(t, server)}}
+	local := localConfig{Repo: repo, Server: server, ProjectID: "proj", ConfigHash: hash, HashVersion: 2, Pinned: map[string]string{server: mustFingerprint(t, server)}}
 	a := &app{
 		App: name, RepoFetcher: repoFetcher, ManifestFetcher: mf, LocalConfig: &local,
 		AssetFetcher: mapAssetFetcher{responses: map[string][]byte{assetURL: payload}},
@@ -509,7 +513,7 @@ func TestRunRequiresExplicitTrustThenRemembersPin(t *testing.T) {
 	}
 	local := localConfig{
 		Repo: "https://github.com/owner/project", Server: server,
-		ProjectID: "proj", ConfigHash: "hash-1",
+		ProjectID: "proj", ConfigHash: "hash-1", HashVersion: 2,
 		AssetManifest: manifestPath, AssetRoot: root,
 	}
 	first := &app{App: name, RepoFetcher: panicRepoFetcher{}, ManifestFetcher: panicManifestFetcher{}, LocalConfig: &local}

@@ -56,7 +56,7 @@ func runExeClient(t *testing.T, good []byte, args ...string) (string, error) {
 		"https://assets.example/tool.bin"
 	payload := []byte("tiny toolchain asset")
 	assetManifest := fmt.Sprintf(`{"tool.bin":{"url":"%s","sha256":"%s","size":%d}}`, assetURL, shaHex(payload), len(payload))
-	env := signManifest(t, fmt.Sprintf(`{"project_id":"proj","config_hash":"%s","asset_manifest_url":"%s"}`, cfgHash, manifestURL))
+	env := signManifest(t, fmt.Sprintf(`{"project_id":"proj","config_hash":"%s","hash_version":2,"asset_manifest_url":"%s"}`, cfgHash, manifestURL))
 	server := "https://reddington.example.org"
 	a := &app{
 		App:             "reddington-client-target",
@@ -64,7 +64,7 @@ func runExeClient(t *testing.T, good []byte, args ...string) (string, error) {
 		ManifestFetcher: &fakeManifestFetcher{env: env},
 		AssetFetcher:    mapAssetFetcher{responses: map[string][]byte{assetURL: payload}},
 		LocalConfig: &localConfig{
-			Repo: repo, Server: server, ProjectID: "proj", ConfigHash: cfgHash,
+			Repo: repo, Server: server, ProjectID: "proj", ConfigHash: cfgHash, HashVersion: 2,
 			Pinned: map[string]string{server: mustFingerprint(t, server)},
 		},
 	}

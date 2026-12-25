@@ -21,7 +21,7 @@
 #                           by whoever stages them; nothing here says what they hash to.
 #
 # Everything else is real: the target hash is the second of the sha256 list of .reddington/scaffold.toml in the public repository.
-# Changing any value changes the config hash, so the coordinator must register the new hash.
+# Changing a hashed value (see docs/config-schema.md) changes the config hash, so the coordinator must register the new hash.
 
 [project]
 id = "simant-decomp"

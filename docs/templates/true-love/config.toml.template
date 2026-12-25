@@ -12,8 +12,8 @@
 #
 # Everything else is real: the target hash is the T_LOVE95.EXE pin of the public repository (orig/README.md), and the compiler
 # hash is the hash (verify.HashDir) of the Visual C++ 6.0 tree (BIN, INCLUDE, LIB) the host stages. The project has no symbol map:
-# the gate names its symbols from the function names. Changing any value changes the config hash, so the coordinator must
-# register the new hash.
+# the gate names its symbols from the function names. Changing a hashed value (see docs/config-schema.md) changes the config hash,
+# so the coordinator must register the new hash.
 
 [project]
 id = "true-love-decomp"

@@ -18,11 +18,12 @@ func TestRegisterValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 	valid := Registration{
-		ProjectID:  "project-a",
-		ConfigHash: strings.Repeat("a", 64),
-		Repo:       "https://example.com/a",
-		BaseCommit: strings.Repeat("b", 40),
-		PublicKey:  pub,
+		ProjectID:   "project-a",
+		ConfigHash:  strings.Repeat("a", 64),
+		HashVersion: 2,
+		Repo:        "https://example.com/a",
+		BaseCommit:  strings.Repeat("b", 40),
+		PublicKey:   pub,
 	}
 	cases := []struct {
 		name string

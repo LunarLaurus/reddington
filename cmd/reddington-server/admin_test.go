@@ -33,7 +33,7 @@ func newAdminRig(t *testing.T) *adminRig {
 	cfg := server.Config{
 		ListenAddress: server.DefaultListenAddr, StateDir: dir,
 		Projects: []server.ProjectConfig{{
-			ProjectID: "p", ConfigHash: strings.Repeat("a", 64), Repo: "https://example.com/p", BaseCommit: strings.Repeat("b", 40),
+			ProjectID: "p", ConfigHash: strings.Repeat("a", 64), HashVersion: 2, Repo: "https://example.com/p", BaseCommit: strings.Repeat("b", 40),
 			PublicKey: base64.StdEncoding.EncodeToString(ppub),
 		}},
 	}
@@ -226,7 +226,7 @@ func TestAnOldLabelWithHiddenCharactersIsNeverPrintedRaw(t *testing.T) {
 	srv, err := server.New(server.Config{
 		ListenAddress: server.DefaultListenAddr, StateDir: dir,
 		Projects: []server.ProjectConfig{{
-			ProjectID: "p", ConfigHash: strings.Repeat("a", 64), Repo: "https://example.com/p", BaseCommit: strings.Repeat("b", 40),
+			ProjectID: "p", ConfigHash: strings.Repeat("a", 64), HashVersion: 2, Repo: "https://example.com/p", BaseCommit: strings.Repeat("b", 40),
 			PublicKey: base64.StdEncoding.EncodeToString(ppub),
 		}},
 	})

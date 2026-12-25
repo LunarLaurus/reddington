@@ -223,7 +223,7 @@ functions_sha256 = %q
 	}
 	f.verifierKey = verifierPriv
 	if err := h.srv.RegisterFull(server.Registration{
-		ProjectID: decl.Config.Project.ID, ConfigHash: decl.ConfigHash, Repo: decl.Config.Project.Repo, BaseCommit: decl.Config.Project.BaseCommit,
+		ProjectID: decl.Config.Project.ID, ConfigHash: decl.ConfigHash, HashVersion: decl.HashVersion, Repo: decl.Config.Project.Repo, BaseCommit: decl.Config.Project.BaseCommit,
 		PublicKey: pub, VerifierKey: verifierPub, ShardCount: server.DefaultShardCount, GeneratorVersions: map[string]string{},
 		RequireContributorKeys: requireKeys,
 	}); err != nil {

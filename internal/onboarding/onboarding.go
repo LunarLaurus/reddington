@@ -12,7 +12,10 @@ import (
 type Project struct {
 	Config     *config.Config
 	ConfigHash string `json:"config_hash"`
-	ProjectID  string `json:"project_id"`
+	// HashVersion is the version of ConfigHash (config.HashVersion).
+	HashVersion int `json:"hash_version"`
+	// ProjectID is [project] id of the config.
+	ProjectID string `json:"project_id"`
 }
 
 // LoadProject reads, validates and fingerprints a project config file.
@@ -25,9 +28,5 @@ func LoadProject(path string) (*Project, error) {
 	if err != nil {
 		return nil, err
 	}
-	id, err := config.ProjectID(c)
-	if err != nil {
-		return nil, err
-	}
-	return &Project{Config: c, ConfigHash: hash, ProjectID: id}, nil
+	return &Project{Config: c, ConfigHash: hash, HashVersion: config.HashVersion, ProjectID: c.Project.ID}, nil
 }

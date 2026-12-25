@@ -147,6 +147,7 @@ func New(cfg Config, opts ...Option) (*Server, error) {
 			PRLabels:               labels,
 			ProjectID:              pc.ProjectID,
 			ConfigHash:             pc.ConfigHash,
+			HashVersion:            pc.HashVersion,
 			Repo:                   pc.Repo,
 			BaseCommit:             pc.BaseCommit,
 			CompilerID:             pc.CompilerID,
@@ -166,7 +167,9 @@ func New(cfg Config, opts ...Option) (*Server, error) {
 // config_path has no files to check and declares no labels. A project with one is registered only when the folder passes the
 // same check as the project's CI (reddington-config-check project): the config validates, the function list and the open
 // list are named, present and match their pins, and so does a symbol map the config names. The config must also hash to the
-// registered config_hash, so the labels served are the ones the registration is for.
+// registered config_hash (hash version 2: the identity fields only) and name the registered project_id, so the file is the
+// one the registration is for. The labels are not part of that hash: they are read from the file as it is when the server
+// starts.
 func prLabelsOf(pc ProjectConfig, allowHTTP bool) ([]string, error) {
 	if pc.ConfigPath == "" {
 		return nil, nil
@@ -174,6 +177,10 @@ func prLabelsOf(pc ProjectConfig, allowHTTP bool) ([]string, error) {
 	cfg, err := projectcheck.Config(pc.ConfigPath, config.Options{AllowHTTP: allowHTTP})
 	if err != nil {
 		return nil, fmt.Errorf("config_path: %w", err)
+	}
+	if cfg.Project.ID != pc.ProjectID {
+		return nil, fmt.Errorf("config_path: the file names project %q, but the project is registered as %q",
+			cfg.Project.ID, pc.ProjectID)
 	}
 	hash, err := config.ConfigHash(cfg)
 	if err != nil {
@@ -235,6 +242,7 @@ func (s *Server) appendEventLocked(kind string, reg Registration, jobKey, genera
 		Kind:          kind,
 		ProjectID:     reg.ProjectID,
 		ConfigHash:    reg.ConfigHash,
+		HashVersion:   reg.HashVersion,
 		JobKey:        jobKey,
 		Generator:     generator,
 		ContributorID: contributor,

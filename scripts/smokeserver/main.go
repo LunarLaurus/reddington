@@ -183,6 +183,7 @@ salt = "%s"
 	signed, err := protocol.SignEnvelope(priv, mustCanonical(protocol.Manifest{
 		ProjectID:         "smoke-project",
 		ConfigHash:        configHash,
+		HashVersion:       config.HashVersion,
 		Repo:              "https://example.invalid/smoke-project",
 		BaseCommit:        pinnedPublicCommit,
 		GeneratorVersions: map[string]string{},

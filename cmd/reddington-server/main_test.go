@@ -35,8 +35,8 @@ func serverConfig(t *testing.T, hashOverride string) server.Config {
 	return server.Config{
 		ListenAddress: server.DefaultListenAddr, StateDir: t.TempDir(),
 		Projects: []server.ProjectConfig{
-			{ProjectID: "rom-project", ConfigHash: hash, Repo: cfg.Project.Repo, BaseCommit: strings.Repeat("0", 40), PublicKey: key, ConfigPath: cfgPath},
-			{ProjectID: "no-kit", ConfigHash: strings.Repeat("c", 64), Repo: "https://github.com/example/x", BaseCommit: strings.Repeat("d", 40), PublicKey: key},
+			{ProjectID: "test-project", ConfigHash: hash, HashVersion: 2, Repo: cfg.Project.Repo, BaseCommit: strings.Repeat("0", 40), PublicKey: key, ConfigPath: cfgPath},
+			{ProjectID: "no-kit", ConfigHash: strings.Repeat("c", 64), HashVersion: 2, Repo: "https://github.com/example/x", BaseCommit: strings.Repeat("d", 40), PublicKey: key},
 		},
 	}
 }
@@ -53,11 +53,11 @@ func TestTheServerServesTheKitOfAProjectThatNamesItsConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := srv.Handler()
-	page := fetch(h, "/agents.md?project=rom-project")
+	page := fetch(h, "/agents.md?project=test-project")
 	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "# Contribute to test-project") {
 		t.Fatalf("GET /agents.md = %d %q", page.Code, page.Body.String())
 	}
-	if v := fetch(h, "/kit/version?project=rom-project"); v.Code != http.StatusOK || !strings.Contains(v.Body.String(), `"version"`) {
+	if v := fetch(h, "/kit/version?project=test-project"); v.Code != http.StatusOK || !strings.Contains(v.Body.String(), `"version"`) {
 		t.Fatalf("GET /kit/version = %d %q", v.Code, v.Body.String())
 	}
 }
@@ -119,17 +119,11 @@ func TestTheFunctionViewsAreWired(t *testing.T) {
 	}
 }
 
-func TestTheKitIsServedUnderTheRegisteredProjectID(t *testing.T) {
+// The project id is [project] id and nothing else: a registration whose project_id is not the one in its config is refused.
+func TestTheServerRefusesARegistrationWhoseIDIsNotTheConfigs(t *testing.T) {
 	cfg := serverConfig(t, "")
-	cfg.Projects[0].ProjectID = "github-com-example-rom-decomp-0123456789ab" // the id the server registers differs from the config's
-	srv, err := newServer(cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if rec := fetch(srv.Handler(), "/agents.md?project="+cfg.Projects[0].ProjectID); rec.Code != http.StatusOK {
-		t.Fatalf("GET under the registered id = %d", rec.Code)
-	}
-	if rec := fetch(srv.Handler(), "/agents.md?project=rom-project"); rec.Code != http.StatusNotFound {
-		t.Fatalf("GET under the id written in the config = %d, want 404", rec.Code)
+	cfg.Projects[0].ProjectID = "github-com-example-rom-decomp-0123456789ab"
+	if _, err := newServer(cfg); err == nil || !strings.Contains(err.Error(), `names project "test-project"`) {
+		t.Fatalf("a registration under another id: %v", err)
 	}
 }

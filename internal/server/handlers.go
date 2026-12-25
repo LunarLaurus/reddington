@@ -75,6 +75,7 @@ func (s *Server) handleProjects(w http.ResponseWriter, _ *http.Request) {
 		projects = append(projects, PublicProject{
 			ProjectID:              reg.ProjectID,
 			ConfigHash:             reg.ConfigHash,
+			HashVersion:            reg.HashVersion,
 			Repo:                   reg.Repo,
 			BaseCommit:             reg.BaseCommit,
 			RequireContributorKeys: reg.RequireContributorKeys,
@@ -118,6 +119,7 @@ func (s *Server) handleManifest(w http.ResponseWriter, r *http.Request) {
 	manifest := protocol.Manifest{
 		ProjectID:         reg.ProjectID,
 		ConfigHash:        reg.ConfigHash,
+		HashVersion:       reg.HashVersion,
 		Repo:              reg.Repo,
 		BaseCommit:        reg.BaseCommit,
 		CompilerID:        reg.CompilerID,

@@ -45,8 +45,8 @@ func base64PublicKey(pub ed25519.PublicKey) string {
 }
 
 // project is one registered generation. The server-facing id is the config's
-// declared [project].id: onboarding's derived id is repo-slug:hash-prefix, and
-// the server registry's id grammar is deliberately restricted to [A-Za-z0-9._-].
+// declared [project].id, which onboarding also reports as the project id. The
+// server registry's id grammar is deliberately restricted to [A-Za-z0-9._-].
 // Both identities come from the config file; no project code is involved.
 type project struct {
 	id   string

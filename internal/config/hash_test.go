@@ -79,15 +79,8 @@ func TestCanonicalIsDeterministicAndRoundTrips(t *testing.T) {
 	if string(first) != string(second) {
 		t.Fatal("Canonical is not deterministic")
 	}
-	if !strings.HasPrefix(string(first), "[project]\n") {
-		t.Fatalf("canonical bytes do not start with [project]: %q", first)
-	}
-	back, err := Parse(first)
-	if err != nil {
-		t.Fatalf("canonical bytes are not parseable: %v", err)
-	}
-	if err := Validate(back); err != nil {
-		t.Fatalf("canonical bytes fail validation: %v", err)
+	if !strings.HasPrefix(string(first), "hash_version = 2\n\n[project]\n") {
+		t.Fatalf("canonical bytes do not start with the version and [project]: %q", first)
 	}
 }
 
@@ -138,46 +131,107 @@ func TestHashInvariantToKeyOrderAndWhitespace(t *testing.T) {
 	}
 }
 
-func TestConfigHashChangesWithContent(t *testing.T) {
-	c := mustParseValid(t)
-	base, err := ConfigHash(c)
+// TestHashV2FieldTable changes one field at a time, for every row of the hash v2 field table, and checks that the
+// hash moves for the identity fields and for no other. The ROM fixture carries the optional [landing]-free shape, so
+// the fields that only an x86 config has are covered by TestHashV2FieldTableX86.
+func TestHashV2FieldTable(t *testing.T) {
+	hashed := map[string]func(c *Config){
+		"project.id":                    func(c *Config) { c.Project.ID = "other-project" },
+		"project.repo":                  func(c *Config) { c.Project.Repo = "https://github.com/other/repo" },
+		"rom.sha256":                    func(c *Config) { c.ROM.Hashes = []string{sha64} },
+		"rom.sha256 (a second entry)":   func(c *Config) { c.ROM.Hashes = append(c.ROM.Hashes, sha64) },
+		"toolchain.compiler_id":         func(c *Config) { c.Toolchain.CompilerID = "other-compiler" },
+		"toolchain.compiler_dir_sha256": func(c *Config) { c.Toolchain.CompilerDirSHA256 = sha64 },
+		"toolchain.extra_assets":        func(c *Config) { c.Toolchain.ExtraAssets = []string{"splat"} },
+		"build.command":                 func(c *Config) { c.Build.Command = "make" },
+		"build.verify_command":          func(c *Config) { c.Build.VerifyCommand = "make check" },
+		"build.match_gate":              func(c *Config) { c.Build.MatchGate = "rom-sha256" },
+		"work.shard_count":              func(c *Config) { c.Work.ShardCount = 64 },
+		"work.salt":                     func(c *Config) { c.Work.Salt = "fedcba9876543210" },
+	}
+	notHashed := map[string]func(c *Config){
+		"rom.name":                func(c *Config) { c.ROM.Name = "renamed.z64" },
+		"toolchain.mode":          func(c *Config) { c.Toolchain.Mode = "remote" },
+		"toolchain.runner":        func(c *Config) { c.Toolchain.Runner = RunnerWine },
+		"toolchain.compiler_dir":  func(c *Config) { c.Toolchain.CompilerDir = "elsewhere" },
+		"assets.manifest":         func(c *Config) { c.Assets.Manifest = "other.json" },
+		"work.generators":         func(c *Config) { c.Work.Generators = []string{"permute", "flags"} },
+		"work.functions":          func(c *Config) { c.Work.Functions, c.Work.FunctionsSHA256 = "f.toml", sha64 },
+		"work.open":               func(c *Config) { c.Work.Open, c.Work.OpenSHA256 = "o.toml", sha64 },
+		"work.symbols":            func(c *Config) { c.Work.Symbols, c.Work.SymbolsSHA256 = "s.toml", sha64 },
+		"project.base_commit":     func(c *Config) { c.Project.BaseCommit = sha64 },
+		"server.url":              func(c *Config) { c.Server.URL = "https://other.example.com" },
+		"server.public_key":       func(c *Config) { c.Server.PublicKey = "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB=" },
+		"agent.mcp":               func(c *Config) { c.Agent = &Agent{MCP: "off"} },
+		"landing.pr_labels":       func(c *Config) { c.Landing = &Landing{PRLabels: []string{"minor"}} },
+		"landing.pr_labels (two)": func(c *Config) { c.Landing = &Landing{PRLabels: []string{"minor", "type/x"}} },
+	}
+	assertFieldTable(t, mustParseValid, hashed, notHashed)
+}
+
+// TestHashV2FieldTableX86 is TestHashV2FieldTable for the fields only a target project has.
+func TestHashV2FieldTableX86(t *testing.T) {
+	load := func(t *testing.T) *Config {
+		t.Helper()
+		c, err := Parse([]byte(loadX86Fixture(t)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	hashed := map[string]func(c *Config){
+		"target.kind":   func(c *Config) { c.Target.Kind = "other-kind" },
+		"target.sha256": func(c *Config) { c.Target.Hashes = []string{sha64} },
+	}
+	notHashed := map[string]func(c *Config){
+		"target.name": func(c *Config) { c.Target.Name = "RENAMED.EXE" },
+	}
+	assertFieldTable(t, load, hashed, notHashed)
+}
+
+func assertFieldTable(
+	t *testing.T, load func(*testing.T) *Config, hashed, notHashed map[string]func(*Config),
+) {
+	t.Helper()
+	base, err := ConfigHash(load(t))
 	if err != nil {
 		t.Fatalf("ConfigHash: %v", err)
 	}
-	c.Project.BaseCommit = sha64
-	changed, err := ConfigHash(c)
-	if err != nil {
-		t.Fatalf("ConfigHash(changed): %v", err)
+	for name, mutate := range hashed {
+		c := load(t)
+		mutate(c)
+		got, err := ConfigHash(c)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got == base {
+			t.Errorf("%s: the hash did not change, but this field is identity", name)
+		}
 	}
-	if base == changed {
-		t.Fatal("hash did not change when base_commit changed")
+	for name, mutate := range notHashed {
+		c := load(t)
+		mutate(c)
+		got, err := ConfigHash(c)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got != base {
+			t.Errorf("%s: the hash changed, but this field is not identity", name)
+		}
 	}
 }
 
-func TestProjectIDGoldenAndStability(t *testing.T) {
-	c := mustParseValid(t)
-	got, err := ProjectID(c)
+func TestCanonicalBytesCarryTheVersionAndOnlyIdentity(t *testing.T) {
+	canon, err := Canonical(mustParseValid(t))
 	if err != nil {
-		t.Fatalf("ProjectID: %v", err)
+		t.Fatal(err)
 	}
-	if *updateGolden {
-		writeGolden(t, "project-id.golden", got)
-		t.Logf("updated project id golden to %s", got)
-		return
+	if !strings.Contains(string(canon), "hash_version = 2\n") {
+		t.Fatalf("the canonical bytes do not carry the version:\n%s", canon)
 	}
-	want := readGolden(t, "project-id.golden")
-	if got != want {
-		t.Fatalf("project id = %q, golden = %q", got, want)
-	}
-	hash, err := ConfigHash(c)
-	if err != nil {
-		t.Fatalf("ConfigHash: %v", err)
-	}
-	if !strings.HasSuffix(got, "-"+hash[:12]) {
-		t.Fatalf("project id %q does not end with first 12 hash chars %q", got, hash[:12])
-	}
-	again, err := ProjectID(c)
-	if err != nil || again != got {
-		t.Fatalf("ProjectID not stable: %q / %v", again, err)
+	for _, left := range []string{"base_commit", "url", "public_key", "mode", "compiler_dir =", "manifest", "generators", "name"} {
+		if strings.Contains(string(canon), left) {
+			t.Errorf("the canonical bytes carry %q:\n%s", left, canon)
+		}
 	}
 }

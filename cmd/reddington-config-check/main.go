@@ -53,12 +53,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintf(stderr, "config check: %v\n", err)
 		return 1
 	}
-	id, err := config.ProjectID(c)
-	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "config check: %v\n", err)
-		return 1
-	}
-	_, _ = fmt.Fprintf(stdout, "project_id: %s\nconfig_hash: %s\n", id, hash)
+	_, _ = fmt.Fprintf(stdout, "project_id: %s\nconfig_hash: %s\nhash_version: %d\n", c.Project.ID, hash, config.HashVersion)
 	if c.Landing != nil {
 		_, _ = fmt.Fprintf(stdout, "pr_labels: %s\n", strings.Join(c.Landing.PRLabels, ", "))
 	}

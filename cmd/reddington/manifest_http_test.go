@@ -19,7 +19,7 @@ import (
 // payload, not as a top-level envelope field.
 func realManifestServer(t *testing.T, pub ed25519.PublicKey, priv ed25519.PrivateKey, project, hash string) *httptest.Server {
 	t.Helper()
-	payload := []byte(fmt.Sprintf(`{"project_id":%q,"config_hash":%q,"asset_manifest_url":"https://assets.example/assets.json","server_public_key":%q}`,
+	payload := []byte(fmt.Sprintf(`{"project_id":%q,"config_hash":%q,"hash_version":2,"asset_manifest_url":"https://assets.example/assets.json","server_public_key":%q}`,
 		project, hash, base64.StdEncoding.EncodeToString(pub)))
 	env, err := protocol.SignEnvelope(priv, payload)
 	if err != nil {

@@ -38,7 +38,7 @@ func newRealServer(t *testing.T, require bool, wrap func(http.Handler) http.Hand
 	cfg := server.Config{
 		ListenAddress: server.DefaultListenAddr, StateDir: t.TempDir(), LeaseTTLSeconds: 300,
 		Projects: []server.ProjectConfig{{
-			ProjectID: "ww", ConfigHash: hash, Repo: "https://example.com/ww", BaseCommit: strings.Repeat("b", 40),
+			ProjectID: "ww", ConfigHash: hash, HashVersion: 2, Repo: "https://example.com/ww", BaseCommit: strings.Repeat("b", 40),
 			PublicKey: b64(pub), RequireContributorKeys: require,
 		}},
 	}

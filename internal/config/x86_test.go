@@ -30,9 +30,8 @@ func TestX86FixtureValidates(t *testing.T) {
 	if c.Toolchain.Runner != RunnerWine {
 		t.Fatalf("runner = %q, want %q", c.Toolchain.Runner, RunnerWine)
 	}
-	id, err := ProjectID(c)
-	if err != nil || !strings.HasPrefix(id, "github-com-lunarlaurus-widget-workshop-decomp-") {
-		t.Fatalf("ProjectID = %q, %v", id, err)
+	if c.Project.ID != "widget-workshop-decomp" {
+		t.Fatalf("project id = %q", c.Project.ID)
 	}
 }
 
@@ -298,7 +297,7 @@ func TestSymbolMapFieldsDoNotChangeTheHashOfAConfigWithoutThem(t *testing.T) {
 		t.Fatalf("an unset symbol map changed the config hash: %s vs %s", h1, h2)
 	}
 	b.Work.Symbols, b.Work.SymbolsSHA256 = "symbols.toml", strings.Repeat("5", 64)
-	if h3, _ := ConfigHash(b); h3 == h1 {
-		t.Fatal("a pinned symbol map does not change the config hash")
+	if h3, _ := ConfigHash(b); h3 != h1 {
+		t.Fatal("a pinned symbol map changes the config hash: the lists are generation, not identity")
 	}
 }

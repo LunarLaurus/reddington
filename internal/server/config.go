@@ -28,10 +28,13 @@ const (
 type ProjectConfig struct {
 	ProjectID  string `json:"project_id"`
 	ConfigHash string `json:"config_hash"`
-	Repo       string `json:"repo"`
-	BaseCommit string `json:"base_commit"`
-	CompilerID string `json:"compiler_id"`
-	PublicKey  string `json:"public_key"`
+	// HashVersion is the version of ConfigHash. It must be config.HashVersion (2): a project registered with the hash of
+	// an older version is refused and must be registered again with the hash that reddington-config-check prints.
+	HashVersion int    `json:"hash_version"`
+	Repo        string `json:"repo"`
+	BaseCommit  string `json:"base_commit"`
+	CompilerID  string `json:"compiler_id"`
+	PublicKey   string `json:"public_key"`
 	// VerifierPublicKey (base64, optional) is the key of the project's trusted verifier, which alone may confirm a claimed match.
 	VerifierPublicKey string `json:"verifier_public_key,omitempty"`
 	// ConfigPath is the project's .reddington/config.toml on this machine. It is optional: the command loads it to serve

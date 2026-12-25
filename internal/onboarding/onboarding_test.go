@@ -2,7 +2,6 @@ package onboarding
 
 import (
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -17,8 +16,8 @@ func TestLoadProjectAcceptsBodyHarvestConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(p.ProjectID, "github-com-jaytheham-body-harvest-decompilation-") {
-		t.Fatalf("project id = %q", p.ProjectID)
+	if p.ProjectID != "body-harvest" || p.HashVersion != 2 {
+		t.Fatalf("project id = %q, hash version = %d", p.ProjectID, p.HashVersion)
 	}
 	if len(p.ConfigHash) != 64 {
 		t.Fatalf("config hash = %q", p.ConfigHash)

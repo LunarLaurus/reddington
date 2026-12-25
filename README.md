@@ -55,7 +55,7 @@ telemetry and no JavaScript:
 
 ```
 Reddington status
-Project: github-com-example-some-decomp-d1c54e1a4542
+Project: some-decomp
 Server: https://coordinator.example
 
 Downloaded assets
@@ -87,7 +87,7 @@ Files live in one OS-appropriate user-data folder:
 ## Try it
 
 ```sh
-reddington-config-check path/to/config.toml       # prints project_id and config_hash
+reddington-config-check path/to/config.toml       # prints project_id, config_hash and hash_version
 reddington-config-check project path/to/checkout  # checks a project's committed files (its CI runs this)
 reddington --repo <decomp repo> --target <your copy>  # set up and show the status page
 reddington --tidy                                 # preview asset clean-up
@@ -153,7 +153,9 @@ Nothing in this section works yet. It records the maintainer's decisions of 2026
 - **The server manages the project.** Leases persist, the client sends a heartbeat about every 60 s, the server gates every
   pull request, lands it and keeps the progress files, and the operator gets a web UI. See
   [Server](docs/server.md#planned-server-management-not-built).
-- **Config.** The server URL becomes optional, and the project id comes from three groups of fields. See
+- **Config.** The config hash covers the identity fields only and the project id is `[project] id` (built, hash version 2; see
+  [Config schema](docs/config-schema.md#canonical-bytes-config-hash-and-project-id)). Still planned: the server URL becomes
+  optional, the coordinator owns the base commit, and clients take the base commit and list hashes from the server. See
   [Config schema](docs/config-schema.md#planned-three-groups-and-an-optional-server-url-not-built).
 - **Native compilers.** Anachron-R `-r` programs run on every OS with no Wine, and the server cross-checks them against the
   original compiler under Wine. See [x86 projects](docs/X86.md#planned-native-compilers-and-the-wine-cross-check-not-built).

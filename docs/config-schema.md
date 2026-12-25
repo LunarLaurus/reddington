@@ -10,7 +10,7 @@ The schema is implemented in `internal/config` and checked by:
 reddington-config-check <path-to-config.toml>
 ```
 
-which prints `project_id` and `config_hash`, and exits `0` on success, `1` on a
+which prints `project_id` (the `[project] id`), `config_hash` and `hash_version`, and exits `0` on success, `1` on a
 parse/validation failure, or `2` on a wrong number of arguments.
 
 ```
@@ -45,8 +45,8 @@ checks a whole project checkout, which is what the project's CI runs (see "Commi
 | `repo` | string | HTTPS URL with a non-empty host. `http://`, bare hostnames and non-URLs are rejected. |
 | `base_commit` | string | Exactly 40 or 64 hexadecimal characters (case-insensitive). |
 
-`id` is the human-readable project slug. The derived identity `project_id`
-(described below) is computed from `repo`, not from `id`.
+`id` is the project id: the server, the ledger, the clients and the asset cache all use it as it is written here. It is
+part of the config hash (see "Canonical bytes, config hash and project id").
 
 ### `[rom]`
 
@@ -127,9 +127,10 @@ generator.
 |---|---|---|
 | `pr_labels` | array of string | *Optional.* At most 16 labels, each 1 to 100 characters with no surrounding white space or control character, and no two that differ only in case. These are put on every pull request `reddington-landing` opens, for example a version label (`patch`, `minor` or `major`) and a `type/*` label. Each must be defined in the project's repository on the forge (on Gitea, the organization's labels count). A real landing refuses to run when the list is empty. |
 
-The labels are part of the canonical bytes, so changing them changes the config hash. The coordinator reads them from the
-project's config file (`config_path`, which must hash to `config_hash`) and serves them in the signed manifest as
-`pr_labels`; `reddington-landing` reads them there for its `--project` and `--config-hash`.
+The labels are not part of the config hash: they are presentation, so changing them changes nothing about the registration.
+The coordinator reads them from the project's config file (`config_path`, which must name the registered project and hash
+to `config_hash`) when it starts, and serves them in the signed manifest as `pr_labels`; `reddington-landing` reads them
+there for its `--project` and `--config-hash`. A changed label list reaches the coordinator at its next start.
 
 ## Committed project files
 
@@ -148,24 +149,64 @@ check, `internal/projectcheck`:
   copy, which names it by its LAN address.
 
 Every problem is named in one error. A project that fails is not registered, and the server does not start. A project entry
-without a `config_path` is not checked. The check changes nothing about the config hash or the project id.
+without a `config_path` is not checked. The check changes nothing about the config hash or the project id. The
+coordinator also refuses a `config_path` whose `[project] id` is not the entry's `project_id`.
 
 ## Canonical bytes, config hash and project id
 
-- `Canonical(c)` re-serialises the parsed struct with `toml.Marshal`. Field and
-  table order follow the struct declaration order above, not the input file, so
-  comments, whitespace and key order cannot affect the bytes.
-- `ConfigHash(c)` is the lowercase hex SHA-256 of the canonical bytes (64 hex
-  characters). Changing any pinned value changes it, so old results become
-  stale automatically.
-- `repoSlug(repo)` lowercases the URL host and path and collapses every run of
-  non-alphanumeric characters to a single `-`, trimming leading/trailing `-`.
-  For `https://github.com/example/some-decomp` it is
-  `github-com-example-some-decomp`.
-- `ProjectID(c)` is `repoSlug(repo) + "-" + first12(ConfigHash)` and is stable
-  across runs. A hyphen (not a colon) keeps the derived id compatible with the
-  server registry pattern and with Windows paths. It validates the config first
-  and fails closed on an invalid config or an un-sluggable repository URL.
+A field is hashed when changing it would make results made before the change wrong or not comparable.
+
+- `Canonical(c)` serialises the identity fields of the parsed config (the table below) with `toml.Marshal`, through a
+  struct of their own. The first key is `hash_version = 2`. Field and table order follow that struct, not the input file,
+  so comments, whitespace and key order cannot affect the bytes. A field that is not in the table is not in the bytes.
+  The bytes are not a config file and do not parse back into one.
+- `ConfigHash(c)` is the lowercase hex SHA-256 of the canonical bytes (64 hex characters). Changing an identity field
+  changes it, so results made before the change are no longer served under the new hash. It is version 2 of the hash
+  (`config.HashVersion`). Version 1 was the hash of the whole config, with the base commit, the list pins, the server and
+  the labels inside it. It is retired: the coordinator refuses a registration of any other version.
+- The project id is `[project] id`, as written. There is no derived id: the old one (`repoSlug(repo)` plus the first 12
+  characters of the hash) is gone, and so is `config.ProjectID`. Where a use needs the generation as well as the project,
+  it takes the config hash with the id.
+
+| Field | Hashed | Why |
+|---|---|---|
+| `project.id`, `project.repo` | yes | which project the work is for |
+| `target.kind` | yes | a different kind of target is different work |
+| `target.sha256`, `rom.sha256` | yes | exactly which binary (in the order written) |
+| `toolchain.compiler_id`, `toolchain.compiler_dir_sha256` | yes | which compiler and exact toolset |
+| `toolchain.extra_assets` | yes | build inputs; they can change the output (in the order written) |
+| `build.command`, `build.verify_command`, `build.match_gate` | yes | how results are made and judged |
+| `work.shard_count`, `work.salt` | yes | job keys and shards are computed from them |
+| `target.name`, `rom.name` | no | a label; the hashes already pin the binary |
+| `toolchain.mode`, `toolchain.runner`, `toolchain.compiler_dir` | no | how and where the tools run, not what they produce |
+| `assets.manifest` | no | where to download; the toolset hash pins what arrives |
+| `work.generators` | no | a new generator adds jobs; old results stay valid |
+| `work.functions`, `work.open`, `work.symbols` and their `_sha256` | no | generation, not identity |
+| `project.base_commit` | no | generation |
+| `server.url`, `server.public_key` | no | where and whom to trust, not the work |
+| `agent.mcp`, `landing.pr_labels` | no | presentation and tooling |
+
+The fields that are not hashed stay in the config and are parsed and validated as before. `internal/config` tests change
+one field at a time for every row of this table and check that the hash moves for the "yes" rows and for no other.
+
+**Hash version.** The places that record a config hash for good record its version beside it, as an integer named
+`hash_version`: the coordinator's registrations (`projects[].hash_version` in its JSON config file, which must be `2`), the
+project directory (`GET /projects`), the signed manifest, every ledger event, and the client's saved state
+(`state/local.json`). A ledger row written before the field existed has none, and that means version 1; such rows are read
+as they are and never rewritten. Leases, results on the wire, the metrics feed and job keys do not carry it: the ledger rows
+the server writes from them do. The hash itself stays 64 hex characters, so the asset cache path
+`<project>/<config_hash>/` and the `hash=` query keep their shape.
+
+**Migration.** A project registered with a version 1 hash is refused ("config hash version 0 is not accepted ..."). Run
+`reddington-config-check` on its config, put the `config_hash` it prints and `"hash_version": 2` in the coordinator's
+entry, and start the coordinator. The entry's `project_id` must be the config's `[project] id`; if the old entry used another
+id (the derived one), the project is now known by the new id, and anything keyed on the old id (a contributor's connection, a
+worker's `--project-id`) is made again under the new one. The old registration's ledger rows stay in the ledger under the old
+hash; they are not counted for the new one.
+
+A client keeps the project id and hash it resolved in `state/local.json`. State saved before hash version 2 has no
+`hash_version`; the client drops the saved id and hash and reads the repository's config again, so nothing needs deleting. A
+hand-written `project_id` or `config_hash` in that file must say `hash_version = 2` (or `"hash_version": 2`) to be kept.
 
 Golden values for the fixture are in `internal/config/testdata/*.golden`. They
 are reviewed in PR and only regenerated with the explicit test flag:
@@ -176,22 +217,17 @@ go test ./internal/config/... -update
 
 ## Planned: three groups and an optional server URL (not built)
 
-Everything in this section is planned, not built. It records the maintainer's decisions of 2026-12-24. Today `[server] url` is
-required, and `ConfigHash` is the SHA-256 of the canonical bytes of the whole struct, as described above.
+The hash groups are built as described above (identity fields only, version 2, one project id). What is still planned
+records the maintainer's decisions of 2026-12-24 and 2026-12-25. Today `[server] url` is required.
 
-**Committed config.** The config is committed to the project repository. The server URL is an optional field. If the config
-gives no public hostname, the user must set one.
+**Committed config.** The server URL becomes an optional field. If the config gives no public hostname, the user must set
+one.
 
-**Three groups.**
-- Identity, hashed, and it forms the project id: the target hashes, the compiler id, the toolset hash, the build and verify
-  commands, and the gate.
-- Generation, carried on each result row and not part of the id: `base_commit` and the list hashes.
-- Never hashed: the server URL and key, the runner, the compiler path and the MCP settings. Empty optional fields are left
-  out.
-
-**Migration.** Changing the hash is a migration. The registrations, `config_hash` on ledger rows, the template goldens and
-the workers already running all change with it. How to carry it (a hash version, or a period in which both hashes are
-accepted) is not decided.
+**Generation.** `base_commit` and the list hashes are generation: they are no longer in the hash, but they are still
+fields of the committed config, and the list hashes are not yet carried on result rows. Planned: the base commit becomes
+state of the coordinator, served in the manifest and the heartbeat reply, and the list pins leave the committed file.
+Until then the coordinator reads the lists once, when it starts, from the folder of `config_path`, and nothing ties that
+folder to `base_commit`.
 
 ## Public boundary
 

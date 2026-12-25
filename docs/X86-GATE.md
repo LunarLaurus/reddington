@@ -261,8 +261,8 @@ it as a file name), so the conversion is for Wine's sake, not to avoid a switch.
 
 Planned, not built: the gate's native runner would run Anachron-R `-r` programs on every OS, and `--runner wine` would remain
 as a fallback for a compiler without a `-r` build and as the server's cross-check of the original compiler. See
-[x86 projects](X86.md#planned-native-compilers-and-the-wine-cross-check-not-built). The runner would also move out of the
-hashed config, as [the config schema](config-schema.md#planned-three-groups-and-an-optional-server-url-not-built) plans.
+[x86 projects](X86.md#planned-native-compilers-and-the-wine-cross-check-not-built). The runner is already outside the
+hashed config (hash version 2; see [the config schema](config-schema.md#canonical-bytes-config-hash-and-project-id)).
 
 ## Trust boundary
 

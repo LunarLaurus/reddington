@@ -48,11 +48,11 @@ Golden fixture: `internal/protocol/testdata/canonical.golden` pins the encoded
 
 | Type | Purpose | Key fields |
 |---|---|---|
-| `Manifest` | signed, public job description | `project_id`, `config_hash`, `generator_versions`, `shard_count`, `asset_manifest_url`, `server_public_key` |
+| `Manifest` | signed, public job description | `project_id`, `config_hash`, `hash_version`, `generator_versions`, `shard_count`, `asset_manifest_url`, `server_public_key` |
 | `Lease` | time-limited shard claim | `id`, `job_key`, `shard_index`, `shard_count`, `expires_at_unix` |
 | `ResultRow` | compact outcome (no file bodies) | `name`, `key`, `outcome`, `score`, `shape`, `build_error`, `regression`, `cached`, `elapsed_ms`, `toolchain_hash` |
 | `Result` | one idempotent submission | `lease_id`, `job_key`, `rows`, `contributor_id` |
-| `LedgerEvent` | one authoritative JSONL line | `ts_unix`, `kind`, `project_id`, `config_hash`, `job_key`, `contributor_id`, `detail` |
+| `LedgerEvent` | one authoritative JSONL line | `ts_unix`, `kind`, `project_id`, `config_hash`, `hash_version` (omitted on rows written before version 2, which means version 1), `job_key`, `contributor_id`, `detail` |
 | `SignedEnvelope` | canonical bytes + Ed25519 signature | `payload`, `signature` |
 
 `Result` submissions are keyed by `(job_key, row.key)`; every row's key comes
