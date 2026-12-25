@@ -1,0 +1,60 @@
+{
+  "matched": 4,
+  "matched_bytes": 50,
+  "open": 0,
+  "program_functions": 10,
+  "program_bytes": 1044424,
+  "library_functions": 0,
+  "thunk_functions": 0,
+  "percent": 0.004787327751947485,
+  "problems": [
+    "dup.cpp: duplicate address 0x00401040 (also in many.cpp)",
+    "lib.cpp: 0x00401100 is library code, not the program's own code",
+    "lib.cpp: 0x00401155 is not a function start in tables/functions.csv",
+    "nohdr.cpp: no header line (expected `// 0xVA MATCH flags=... size=N`)",
+    "nosize.cpp: MATCH with no size (add `size=N`)",
+    "zz_00409999.cpp: the file name says 0x00409999 but the header says 0x00401150"
+  ],
+  "parts": {
+    "program": {
+      "functions": 8,
+      "bytes": 150,
+      "matched": 5,
+      "matched_bytes": 90,
+      "passed": 4,
+      "passed_bytes": 78
+    },
+    "mfc": {
+      "functions": 2,
+      "bytes": 48,
+      "matched": 1,
+      "matched_bytes": 24,
+      "passed": 1,
+      "passed_bytes": 24
+    },
+    "runtime": {
+      "functions": 1,
+      "bytes": 50,
+      "matched": 1,
+      "matched_bytes": 50,
+      "passed": 1,
+      "passed_bytes": 50
+    },
+    "imports": {
+      "functions": 1,
+      "bytes": 6,
+      "matched": 0,
+      "matched_bytes": 0,
+      "passed": 0,
+      "passed_bytes": 0
+    },
+    "made": {
+      "functions": 1,
+      "bytes": 14,
+      "matched": 0,
+      "matched_bytes": 0,
+      "passed": 0,
+      "passed_bytes": 0
+    }
+  }
+}

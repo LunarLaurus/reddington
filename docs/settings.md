@@ -217,20 +217,31 @@ changed on the way, but anyone on the network can read them. project.repo always
 |---|---|---|---|---|---|
 | tools.branch | --branch | flag only: a per-run argument | gh-pages | string | publish-pages: the branch to publish on |
 | tools.check | --check | flag only: a per-run mode | empty | boolean | function-list: exit 1 if the list differs from what the headers say (CI runs this) |
+| tools.commit | --commit | flag only: a per-run argument | empty | string | progress: the commit id for the report (default: git HEAD) |
 | tools.dir | --dir | flag only: a per-run argument | empty | string | public-check: check a folder outside this repository, before importing it |
+| tools.generated | --generated | flag only: a per-run argument | empty | string | progress: the time stamp for the report (default: now, UTC) |
+| tools.ghidra | --ghidra | flag only: a per-run argument | empty | string | progress: the function start list exported from Ghidra (default: ghidra_functions.txt in the repository); another list belongs to another exe, so the tables do not apply |
 | tools.history | --history | flag only: a per-run mode | empty | boolean | public-check: check every blob and commit message on every ref, and list the names and addresses in the history |
+| tools.json | --json | flag only: a per-run mode | empty | boolean | progress: print the summary as JSON |
+| tools.library_end | --library-end | flag only: a per-run argument | empty | string | progress: the last run-time library address, in hex; function starts after it are import thunks (default: the library start) |
+| tools.library_start | --library-start | flag only: a per-run argument | empty | string | progress: the first run-time library address, in hex (default: code_end in .reddington/scaffold.toml) |
+| tools.main_line | --main-line | flag only: a per-run argument | empty | string | progress: carve, the default (take out the run-time library functions the tables name, the scaffold's way) or union (count over the function starts of Ghidra and the tables together); default: main_line in .reddington/scaffold.toml |
 | tools.message | --message | flag only: a per-run argument | chore: update progress data | string | publish-pages: the commit message |
 | tools.out | --out | flag only: a per-run output path | empty | string | function-list: the list (default: .reddington/functions.toml in the repository) |
+| tools.output | --output | flag only: a per-run output path | empty | string | progress: write the public progress report (JSON) here; nothing is written when there are problems |
 | tools.pages_repo | --repo | flag only: a per-run argument | empty | string | publish-pages: the source repository, whose origin and git identity are used (default: the current one) |
 | tools.prefix | --prefix | flag only: a per-run argument | empty | string | function-list: the project's file prefix, the tl of tl_00401000.cpp (default: prefix in .reddington/scaffold.toml) |
 | tools.push | --push | flag only: an explicit opt-in: nothing may be published by default | empty | boolean | publish-pages: commit and push; without it nothing leaves this machine |
+| tools.queue | --queue | flag only: a per-run argument | empty | string | progress: the work queue of the project's next tool (default: queue.csv in the tables folder) |
 | tools.remote | --remote | flag only: a per-run argument | empty | string | publish-pages: the URL or path of the repository to publish to (default: the origin of the source repository) |
 | tools.repo | --repo | flag only: a per-run argument | empty | string | public-check: run the git modes on this repository instead of the current one |
 | tools.sha256 | --sha256 | flag only: a per-run mode | empty | boolean | function-list: print the SHA-256 of the list, the value to give reddington-x86gate --functions-sha256 by hand |
 | tools.site | --site | flag only: a per-run argument | empty | string | publish-pages: the folder to publish (default: site in the repository) |
 | tools.src | --src | flag only: a per-run argument | empty | string | function-list: the folder of the sources (default: src in the repository) |
 | tools.staged | --staged | flag only: a per-run mode | empty | boolean | public-check: check only the files changed in the index (the pre-commit hook) |
+| tools.status | --status | flag only: a per-run argument | empty | string | progress: the STATUS.md to check against the computed numbers |
 | tools.symbol | --symbol | flag only: a per-run argument | source | string | function-list: source (name fn_ADDRESS only when the source mentions it) or multi (always, except for a function of a file with several functions whose source does not mention it) |
+| tools.tables | --tables | flag only: a per-run argument | empty | string | progress: the folder with functions.csv and the others (default: tables in the repository; none when --ghidra is given) |
 | tools.write | --write | flag only: a per-run mode | empty | boolean | function-list: write the list |
 
 ## reddington-worker

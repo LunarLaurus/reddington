@@ -24,6 +24,7 @@ const usageText = "usage: reddington-tools public-check [--staged | --history | 
 // commands are the subcommands, each a function of its arguments and the two output streams that returns the exit code.
 var commands = map[string]func(args []string, stdout, stderr io.Writer) int{
 	"function-list": runFunctionList,
+	"progress":      runProgress,
 	"public-check":  runPublicCheck,
 	"publish-pages": runPublishPages,
 }

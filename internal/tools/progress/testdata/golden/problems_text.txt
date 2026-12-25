@@ -1,0 +1,21 @@
+matched: 4 functions, 50 bytes of 1,044,424 (0.00 percent); open: 0
+program functions: 10; library: 0; import thunks: 0
+own code: 6 functions, 90 bytes of 150 (60.00 percent); open: 4
+| part | functions | bytes | MATCH in a header line, or inline and proved by the gate | of these `check.py` passes | figures |
+|---|---|---|---|---|---|
+| All code below the run-time library (main line) | 10 | 1,044,424 | 4, 50 bytes (0.00 percent) | 3, 38 bytes | reproduced |
+| The program's own code | 8 | 150 | 5, 90 bytes (60.00 percent) | 4, 78 bytes | contributor-claimed |
+| of the program's own code: inline functions and those that the compiler writes | 1 | 14 | 0, 0 bytes | 0, 0 bytes | contributor-claimed |
+| Microsoft's MFC library | 2 | 48 | 1, 24 bytes (50.00 percent) | 1, 24 bytes | reproduced |
+| Fix run-time | 1 | 50 | 1, 50 bytes (100.00 percent) | 1, 50 bytes | contributor-claimed |
+| Import thunks | 1 | 6 | 0, 0 bytes | 0, 0 bytes | contributor-claimed |
+note: zz_00401000.cpp is not counted here, because a file with several functions holds 0x00401000 too
+note: many.cpp is not counted: 0x004010a0 says size=3, the function has 16 bytes
+note: tables/inline.csv: 0x004010e0 is not the program's own code, so it is not counted
+note: tables/inline.csv: 0x00401160 was proved over 9 bytes, the function has 14, so it is not counted
+PROBLEM dup.cpp: duplicate address 0x00401040 (also in many.cpp)
+PROBLEM lib.cpp: 0x00401100 is library code, not the program's own code
+PROBLEM lib.cpp: 0x00401155 is not a function start in tables/functions.csv
+PROBLEM nohdr.cpp: no header line (expected `// 0xVA MATCH flags=... size=N`)
+PROBLEM nosize.cpp: MATCH with no size (add `size=N`)
+PROBLEM zz_00409999.cpp: the file name says 0x00409999 but the header says 0x00401150

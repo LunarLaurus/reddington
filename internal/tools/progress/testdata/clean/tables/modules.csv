@@ -1,0 +1,3 @@
+file,code,start_from,kind
+main.cpp,0x00401000,,game
+guess.cpp,0x00401080,probable,game

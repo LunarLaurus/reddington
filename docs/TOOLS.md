@@ -78,3 +78,34 @@ tool says what it would publish (`would publish N changed file(s) to gh-pages (u
 Checked against the script on True Love, SimAnt, SWAT 2 and Widget Workshop, each with two empty local bare repositories: the
 dry-run line, the push line, the 5, 5, 5 and 4 files of the resulting `gh-pages` tree (identical object ids), the commit's author,
 address and message, and the second run (`up to date`) are the same.
+
+## progress
+
+`reddington-tools progress [--src src] [--ghidra FILE] [--library-start HEX] [--library-end HEX] [--tables DIR] [--prefix tl]
+[--main-line carve|union] [--queue FILE] [--status STATUS.md] [--json] [--output FILE] [--commit ID] [--generated TIME]` and
+`progress --check` count the matched functions and bytes from the `// 0xVA MATCH flags=... size=N` header lines of the `.cpp`
+files under `src`, check STATUS.md against the counts, and write the public progress report. It replaces `tools/progress.py`
+and gives the same figures, the same STATUS.md lines, the same `--json` and the same report.
+
+- `--check` is the command for CI: `PASS` or `FAIL` first, then the counts, the table of STATUS.md, `note:` lines and one
+  `PROBLEM` line each. Exit 0 when every file is sound and STATUS.md agrees, 1 when not, 2 when no header line was found or an
+  input could not be read.
+- With `tables/functions.csv` (and `mfc_functions.csv`, `modules.csv`, `check_fail.csv`, `inline.csv`) the figures are by part:
+  the program's own code, MFC, the run-time library and the import thunks, plus the inline functions the gate proves. Without
+  it every file counts against the Ghidra list. `--ghidra FILE` names another list; the tables then do not apply.
+- `--output FILE` writes the report (`schema`, `site`, the bands, the functions, the modules, the history of the branch, the
+  documents and, with `.reddington/modules.toml`, `programs`), and writes nothing while there are problems. `--commit` and
+  `--generated` pin the two values that change between runs.
+- The project's constants come from `.reddington/scaffold.toml`: `prefix`, `code_end` (the first run-time library address),
+  `runtime_label` and `[basis]`; `--prefix` and `--library-start` give them on the command line. Two optional keys carry what
+  a hand-written script had in its code: `library_end` (the last library address; function starts after it are import thunks;
+  default: `code_end`) and `main_line` (`carve`, the scaffold's way: functions the tables name as run-time library or import
+  thunk are taken out of the main line wherever the linker put them; `union`: the line counts over the function starts of
+  Ghidra and the tables together, which is Widget Workshop's way).
+
+Checked against the script on True Love, SimAnt, SWAT 2 and Widget Workshop: `--check`, the text, `--json` and the report are the
+same (the report byte for byte, with the time and commit pinned), against the scaffold's template filled in for the project; and
+for Widget Workshop against its own script, apart from the keys it does not write (`schema`, `site`, `programs`). A fixture of
+every problem the script reports gives the same lines. Differences: a missing `ghidra_functions.txt` or STATUS.md is exit 2
+with a message (the script died with a traceback); keys of a `[[module.library]]` table that are not `start`, `end`, `name`
+and `basis` come after those, sorted; a file name matches the prefix pattern with its case.

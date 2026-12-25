@@ -1,0 +1,189 @@
+package progress
+
+import (
+	"bytes"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// copyTree copies a folder of the testdata into a fresh temporary one, outside any git checkout.
+func copyTree(t *testing.T, from string) string {
+	t.Helper()
+	to := t.TempDir()
+	err := filepath.WalkDir(from, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(from, path)
+		target := filepath.Join(to, rel)
+		if d.IsDir() {
+			return os.MkdirAll(target, 0o755)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(target, data, 0o600)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return to
+}
+
+func golden(t *testing.T, name string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("testdata", "golden", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.ReplaceAll(string(data), "\r\n", "\n")
+}
+
+func run(t *testing.T, o Options) (int, string, string) {
+	t.Helper()
+	var stdout, stderr bytes.Buffer
+	code := Run(o, &stdout, &stderr)
+	return code, strings.ReplaceAll(stdout.String(), "\r\n", "\n"), stderr.String()
+}
+
+// The golden files are what the scaffold's Python tools/progress.py printed for the same project, so these tests hold the Go
+// port to the script's output.
+
+func TestTheCheckSaysEveryProblemTheScriptSaid(t *testing.T) {
+	root := copyTree(t, filepath.Join("testdata", "problems"))
+	code, out, errText := run(t, Options{Root: root, Check: true})
+	if code != 1 || errText != "" || out != golden(t, "problems_check.txt") {
+		t.Fatalf("exit %d, stderr %q\n%s", code, errText, out)
+	}
+}
+
+func TestTheSummaryTextAndJSONAreTheScripts(t *testing.T) {
+	root := copyTree(t, filepath.Join("testdata", "problems"))
+	if code, out, _ := run(t, Options{Root: root}); code != 1 || out != golden(t, "problems_text.txt") {
+		t.Fatalf("text: exit %d\n%s", code, out)
+	}
+	if code, out, _ := run(t, Options{Root: root, JSON: true}); code != 1 || out != golden(t, "problems_json.txt") {
+		t.Fatalf("json: exit %d\n%s", code, out)
+	}
+}
+
+func TestTheReportIsTheScriptsToTheByte(t *testing.T) {
+	root := copyTree(t, filepath.Join("testdata", "clean"))
+	out := filepath.Join(t.TempDir(), "site", "progress.json")
+	code, text, errText := run(t, Options{Root: root, Output: out, Commit: "c", Generated: "t"})
+	if code != 0 || errText != "" {
+		t.Fatalf("exit %d, stderr %q\n%s", code, errText, text)
+	}
+	data, err := os.ReadFile(out) //nolint:gosec // G304: a file the test wrote
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.ReplaceAll(string(data), "\r\n", "\n"); got != golden(t, "clean_report.json") {
+		t.Fatalf("the report differs from the script's:\n%s", got)
+	}
+}
+
+func TestNothingIsWrittenWhileThereAreProblems(t *testing.T) {
+	root := copyTree(t, filepath.Join("testdata", "problems"))
+	out := filepath.Join(t.TempDir(), "progress.json")
+	if code, _, _ := run(t, Options{Root: root, Output: out, Commit: "c", Generated: "t"}); code != 1 {
+		t.Fatalf("exit %d", code)
+	}
+	if _, err := os.Stat(out); err == nil {
+		t.Fatal("a report was written")
+	}
+}
+
+func TestAnotherGhidraListLeavesTheTablesOut(t *testing.T) {
+	root := copyTree(t, filepath.Join("testdata", "problems"))
+	code, out, _ := run(t, Options{Root: root, Check: true, Ghidra: filepath.Join(root, "ghidra_functions.txt")})
+	if code != 1 || strings.Contains(out, "own code:") || !strings.HasPrefix(out, "FAIL: ") {
+		t.Fatalf("exit %d\n%s", code, out)
+	}
+}
+
+func TestTheUnionMainLineCountsTheLibraryFunctionsToo(t *testing.T) {
+	root := copyTree(t, filepath.Join("testdata", "problems"))
+	_, carve, _ := run(t, Options{Root: root})
+	_, union, _ := run(t, Options{Root: root, MainLine: "union"})
+	if !strings.Contains(carve, "program functions: 10; library: 0") || !strings.Contains(union, "program functions: 12; library: 0") ||
+		!strings.Contains(union, "bytes of 1,044,480 (") {
+		t.Fatalf("carve:\n%s\nunion:\n%s", carve, union)
+	}
+}
+
+func TestBadInputIsExitTwoWithAMessage(t *testing.T) {
+	root := copyTree(t, filepath.Join("testdata", "problems"))
+	for name, o := range map[string]Options{
+		"no prefix":  {Root: t.TempDir()},
+		"bad mode":   {Root: root, MainLine: "other"},
+		"no ghidra":  {Root: root, Ghidra: filepath.Join(root, "missing.txt")},
+		"no status":  {Root: root, Status: filepath.Join(root, "missing.md")},
+		"bad number": {Root: root, LibraryStart: "zz"},
+	} {
+		var stdout, stderr bytes.Buffer
+		if code := Run(o, &stdout, &stderr); code != 2 || stderr.Len() == 0 {
+			t.Errorf("%s: exit %d, stderr %q", name, code, stderr.String())
+		}
+	}
+	// A check that found no header line at all fails, with its own exit code.
+	empty := t.TempDir()
+	for name, text := range map[string]string{"ghidra_functions.txt": "", "STATUS.md": "Matched functions: 0, 0 bytes of at most 0\n",
+		filepath.Join(".reddington", "scaffold.toml"): "prefix = 'zz'\ncode_end = '0x500000'\n"} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(empty, name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(empty, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Mkdir(filepath.Join(empty, "src"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var stdout bytes.Buffer
+	if code := Run(Options{Root: empty, Check: true}, &stdout, io.Discard); code != 2 ||
+		!strings.HasPrefix(stdout.String(), "FAIL: nothing to check, no header line under src/") {
+		t.Fatalf("exit %d\n%s", code, stdout.String())
+	}
+}
+
+func TestPythonsFloatsAndStringsInTheReport(t *testing.T) {
+	floats := map[float64]string{0: "0.0", 1: "1.0", 100: "100.0", 13.590123456789: "13.590123456789", 0.1: "0.1", 1e-5: "1e-05",
+		1.5e-4: "0.00015", 1e16: "1e+16", 123456789.125: "123456789.125", 17.67263264788017: "17.67263264788017", -2.5: "-2.5"}
+	for f, want := range floats {
+		if got := pyFloat(f); got != want {
+			t.Errorf("pyFloat(%v) = %q, want %q", f, got, want)
+		}
+	}
+	if got := quote("a\"b\\c\n\t\x01\u00e9\U0001F600", false); got != "\"a\\\"b\\\\c\\n\\t\\u0001\u00e9\U0001F600\"" {
+		t.Errorf("quote = %s", got)
+	}
+	if got := quote("\u00e9\U0001F600\x7f", true); got != `"\u00e9\ud83d\ude00\u007f"` {
+		t.Errorf("quote ascii = %s", got)
+	}
+}
+
+func TestDumpPutsOneListItemOnALine(t *testing.T) {
+	data := Obj{{"a", 1}, {"list", []any{Obj{{"x", 1}}, []any{2, "t"}}}, {"empty", []any{}}, {"none", nil}, {"o", Obj{{"k", 1.0}}}}
+	want := "{\n\"a\": 1,\n\"list\": [\n{\"x\":1},\n[2,\"t\"]\n],\n\"empty\": [],\n\"none\": null,\n\"o\": {\"k\":1.0}\n}\n"
+	if got := Dump(data); got != want {
+		t.Fatalf("dump:\n%s", got)
+	}
+	got := Indented(Obj{{"n", 1}, {"e", Obj{}}, {"l", []any{}}, {"p", Obj{{"q", []any{1}}}}}, 0)
+	if want := "{\n  \"n\": 1,\n  \"e\": {},\n  \"l\": [],\n  \"p\": {\n    \"q\": [\n      1\n    ]\n  }\n}"; got != want {
+		t.Fatalf("indented:\n%s", got)
+	}
+}
+
+func TestCommasGroupThousands(t *testing.T) {
+	for n, want := range map[int]string{0: "0", 999: "999", 1000: "1,000", 1306456: "1,306,456", -12345: "-12,345"} {
+		if got := commas(n); got != want {
+			t.Errorf("commas(%d) = %q, want %q", n, got, want)
+		}
+	}
+}

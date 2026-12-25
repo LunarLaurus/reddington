@@ -1,0 +1,5 @@
+# regress run 2026-01-01
+address,size,verdict,resolved,masked
+0x00010000,6,SAME,1,0
+0x00401100,50,SAME,1,0
+0x00401160,9,DIFFERENT,0,0

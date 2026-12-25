@@ -1,0 +1,9 @@
+prefix = 'zz'
+code_end = '0x500000'
+exe = 'ZZ.EXE'
+title = 'Fix'
+runtime_label = 'Fix run-time'
+[basis]
+main = 'reproduced'
+mfc = 'reproduced'
+bogus = 'x'

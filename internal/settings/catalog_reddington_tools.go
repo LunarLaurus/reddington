@@ -63,3 +63,40 @@ var (
 	ToolsPush = define(Spec{Key: "tools.push", Command: "reddington-tools", Flag: "push", Kind: KindBool, FlagOnly: "an explicit opt-in: nothing may be published by default",
 		Help: "publish-pages: commit and push; without it nothing leaves this machine"})
 )
+
+// Settings of reddington-tools progress.
+var (
+	// ToolsGhidra is the list of function starts.
+	ToolsGhidra = define(Spec{Key: "tools.ghidra", Command: "reddington-tools", Flag: "ghidra", FlagOnly: "a per-run argument",
+		Help: "progress: the function start list exported from Ghidra (default: ghidra_functions.txt in the repository); another list belongs to another exe, so the tables do not apply"})
+	// ToolsMainLine picks how the main line counts.
+	ToolsMainLine = define(Spec{Key: "tools.main_line", Command: "reddington-tools", Flag: "main-line", FlagOnly: "a per-run argument",
+		Help: "progress: carve, the default (take out the run-time library functions the tables name, the scaffold's way) or union (count over the function starts of Ghidra and the tables together); default: main_line in .reddington/scaffold.toml"})
+	// ToolsLibraryStart is the first address of the run-time library.
+	ToolsLibraryStart = define(Spec{Key: "tools.library_start", Command: "reddington-tools", Flag: "library-start", FlagOnly: "a per-run argument",
+		Help: "progress: the first run-time library address, in hex (default: code_end in .reddington/scaffold.toml)"})
+	// ToolsLibraryEnd is the end of the run-time library.
+	ToolsLibraryEnd = define(Spec{Key: "tools.library_end", Command: "reddington-tools", Flag: "library-end", FlagOnly: "a per-run argument",
+		Help: "progress: the last run-time library address, in hex; function starts after it are import thunks (default: the library start)"})
+	// ToolsTables is the folder of the tables.
+	ToolsTables = define(Spec{Key: "tools.tables", Command: "reddington-tools", Flag: "tables", FlagOnly: "a per-run argument",
+		Help: "progress: the folder with functions.csv and the others (default: tables in the repository; none when --ghidra is given)"})
+	// ToolsQueue is the work queue.
+	ToolsQueue = define(Spec{Key: "tools.queue", Command: "reddington-tools", Flag: "queue", FlagOnly: "a per-run argument",
+		Help: "progress: the work queue of the project's next tool (default: queue.csv in the tables folder)"})
+	// ToolsStatus is the STATUS.md to check.
+	ToolsStatus = define(Spec{Key: "tools.status", Command: "reddington-tools", Flag: "status", FlagOnly: "a per-run argument",
+		Help: "progress: the STATUS.md to check against the computed numbers"})
+	// ToolsJSON prints the summary as JSON.
+	ToolsJSON = define(Spec{Key: "tools.json", Command: "reddington-tools", Flag: "json", Kind: KindBool, FlagOnly: "a per-run mode",
+		Help: "progress: print the summary as JSON"})
+	// ToolsOutput is the public report.
+	ToolsOutput = define(Spec{Key: "tools.output", Command: "reddington-tools", Flag: "output", FlagOnly: "a per-run output path",
+		Help: "progress: write the public progress report (JSON) here; nothing is written when there are problems"})
+	// ToolsCommit is the commit id of the report.
+	ToolsCommit = define(Spec{Key: "tools.commit", Command: "reddington-tools", Flag: "commit", FlagOnly: "a per-run argument",
+		Help: "progress: the commit id for the report (default: git HEAD)"})
+	// ToolsGenerated is the time stamp of the report.
+	ToolsGenerated = define(Spec{Key: "tools.generated", Command: "reddington-tools", Flag: "generated", FlagOnly: "a per-run argument",
+		Help: "progress: the time stamp for the report (default: now, UTC)"})
+)
