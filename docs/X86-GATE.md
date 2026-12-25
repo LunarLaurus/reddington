@@ -95,9 +95,10 @@ masked as before and limited by `--max-masked`. Names are the compiler's own (`_
 A map is refused when it names a symbol twice, spells an address in any form but `0x` and one to eight hex digits (no decimal,
 octal, binary, sign or separator), uses address 0, or places a name outside every section of the target (the gate reads the
 section table before it compiles). An entry in the map wins over an address spelled in the same name.
-In a project config the map is `work.symbols` (a bare file name in `.reddington`) with `work.symbols_sha256`, both or neither;
-the worker, the agent bridge and the trusted verifier take the file with `--symbols` and fill `{symbols}` and `{symbols_sha256}`
-in the pinned verify command, and the pin always comes from the config, never from the caller.
+In a project config the map is `work.symbols` (a bare file name in `.reddington`); the config pins no digest of it. The worker,
+the agent bridge and the trusted verifier take the file with `--symbols`, check it against the SHA-256 the coordinator serves for
+it in the signed manifest, and fill `{symbols}` and `{symbols_sha256}` in the pinned verify command. The digest always comes
+from the verified manifest, never from the config or the caller.
 
 ## Data tables
 
@@ -271,9 +272,11 @@ contributor-controlled, except what the verifier pins or places outside it:
 
 - Pass `--functions` and `--symbols` as paths outside the patched tree and add `--strict-paths`, which refuses a list or map
   that lies inside the working directory, whether it is written there or only reaches there through a link (a link in the tree that points out is still refused, because a patch can repoint it). The scratch copy of either file is then never read.
-- Pass `--functions-sha256` and `--symbols-sha256` with the hashes pinned in the project config. The gate hashes the bytes it
-  is about to use and refuses a mismatch (exit 3), so a patch that replaces the list (for example to change a size) is caught
-  even if the verifier forgets `--strict-paths`.
+- Pass `--functions-sha256` and `--symbols-sha256` with the digests the coordinator serves for the lists in its signed manifest
+  (a run's verify command gets them as `{functions_sha256}` and `{symbols_sha256}`; the project config pins none). The gate
+  hashes the bytes it is about to use and refuses a mismatch (exit 3), so a patch that replaces the list (for example to change
+  a size) is caught even if the verifier forgets `--strict-paths`. Run by hand, offline, the gate takes whatever digest the
+  flags give.
 - `.reddington/flags` is read from the tree on purpose (the `flags` generator writes it), but every switch in it must be on
   the allow list.
 - The gate cannot tell which files a patch changed (it has no baseline); the verifier decides which paths a patch may write

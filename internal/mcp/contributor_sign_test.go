@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"reddington/internal/platform"
+	"reddington/internal/protocol"
 )
 
 // packetStub answers /packet the way a kit-serving coordinator would and leaves every other route to the real server.
@@ -58,12 +59,12 @@ func newSignedRig(t *testing.T, require, connect bool) *signedRig {
 		t.Fatal(err)
 	}
 	rig.b = &HTTPBackend{
-		Client: r.http.Client(), ServerURL: r.http.URL, Identity: "ada@example.com",
+		Client: r.http.Client(), ServerURL: r.http.URL, Identity: "ada@example.com", ServerKey: r.serverKey,
 		Contributors: &ContributorStore{Keyring: ring, ServerURL: r.http.URL},
 		Scoring: &Scoring{
 			TreeDir: tree,
 			Base:    func(string) (map[string][]byte, error) { return map[string][]byte{"README": []byte("tree")}, nil },
-			Scorer:  func(string, string) (Scorer, error) { return rig.scorer, nil },
+			Scorer:  func(string, string, protocol.RunData) (Scorer, error) { return rig.scorer, nil },
 		},
 	}
 	return rig

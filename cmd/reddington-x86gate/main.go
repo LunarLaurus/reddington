@@ -42,7 +42,9 @@ func run(args []string, stdout, stderr io.Writer, runner gate.Runner) int {
 		case "survey":
 			return runSurvey(args[1:], stdout, stderr)
 		case "libmap":
-			return runLibmap(args[1:], stdout, stderr)
+			return runLibmatch(args[1:], stdout, stderr) // the 16-bit mode of libmatch
+		case "libmatch":
+			return runLibmatch(args[1:], stdout, stderr)
 		case "census":
 			return runCensus(args[1:], stdout, stderr)
 		case "twins":

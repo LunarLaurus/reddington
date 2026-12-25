@@ -66,7 +66,7 @@ func TestX86OmittedFieldsLeaveRomConfigsUnchanged(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, field := range []string{"[target]", "[agent]", "runner", "functions", "functions_sha256"} {
+	for _, field := range []string{"[target]", "[agent]", "runner", "functions"} {
 		if strings.Contains(string(canon), field) {
 			t.Errorf("ROM config canonical bytes contain %q", field)
 		}
@@ -95,12 +95,11 @@ func TestX86Rejects(t *testing.T) {
 		}, "needs a [target]"},
 		{"target with rom gate", func(s string) string { return strings.Replace(s, `"func-bytes"`, `"rom-sha1"`, 1) }, "needs match_gate"},
 		{"func gate without function list", func(s string) string {
-			s = strings.Replace(s, `functions = "functions.toml"`+"\n", "", 1)
-			return strings.Replace(s, `functions_sha256 = "2222222222222222222222222222222222222222222222222222222222222222"`+"\n", "", 1)
-		}, "pinned function list"},
-		{"functions without hash", func(s string) string {
-			return strings.Replace(s, `functions_sha256 = "2222222222222222222222222222222222222222222222222222222222222222"`+"\n", "", 1)
-		}, "both or neither"},
+			return strings.Replace(s, `functions = "functions.toml"`+"\n", "", 1)
+		}, "needs a function list"},
+		{"a retired list pin", func(s string) string {
+			return strings.Replace(s, `functions = "functions.toml"`, "functions = \"functions.toml\"\nfunctions_sha256 = \""+strings.Repeat("2", 64)+"\"", 1)
+		}, "work.functions_sha256: the config no longer pins the lists"},
 		{"functions path", func(s string) string {
 			return strings.Replace(s, `functions = "functions.toml"`, `functions = "../functions.toml"`, 1)
 		}, "work.functions"},
@@ -166,8 +165,8 @@ func TestTheAuthorGeneratorIsAllowed(t *testing.T) {
 	}
 }
 
-func TestAProjectMayPinAnOpenFunctionList(t *testing.T) {
-	good := strings.Replace(loadX86Fixture(t), `salt = "0b5e11"`, "salt = \"0b5e11\"\nopen = \"open.toml\"\nopen_sha256 = \""+strings.Repeat("4", 64)+"\"", 1)
+func TestAProjectMayNameAnOpenFunctionList(t *testing.T) {
+	good := strings.Replace(loadX86Fixture(t), `salt = "0b5e11"`, "salt = \"0b5e11\"\nopen = \"open.toml\"", 1)
 	c, err := Parse([]byte(good))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
@@ -175,14 +174,12 @@ func TestAProjectMayPinAnOpenFunctionList(t *testing.T) {
 	if err := Validate(c); err != nil {
 		t.Fatalf("Validate: %v", err)
 	}
-	if c.Work.Open != "open.toml" || c.Work.OpenSHA256 != strings.Repeat("4", 64) {
+	if c.Work.Open != "open.toml" {
 		t.Fatalf("work = %+v", c.Work)
 	}
 	for name, doc := range map[string]string{
-		"open without a pin": strings.Replace(loadX86Fixture(t), `salt = "0b5e11"`, "salt = \"0b5e11\"\nopen = \"open.toml\"", 1),
-		"a pin without open": strings.Replace(loadX86Fixture(t), `salt = "0b5e11"`, "salt = \"0b5e11\"\nopen_sha256 = \""+strings.Repeat("4", 64)+"\"", 1),
-		"a path":             strings.Replace(good, `open = "open.toml"`, `open = "../open.toml"`, 1),
-		"a short pin":        strings.Replace(good, strings.Repeat("4", 64), "abcd", 1),
+		"a retired pin": strings.Replace(good, `open = "open.toml"`, "open = \"open.toml\"\nopen_sha256 = \""+strings.Repeat("4", 64)+"\"", 1),
+		"a path":        strings.Replace(good, `open = "open.toml"`, `open = "../open.toml"`, 1),
 	} {
 		c, err := Parse([]byte(doc))
 		if err == nil {
@@ -201,7 +198,7 @@ func TestOpenListFieldsDoNotChangeTheHashOfAConfigWithoutThem(t *testing.T) {
 	}
 	h1, _ := ConfigHash(a)
 	b, _ := Parse([]byte(loadX86Fixture(t)))
-	b.Work.Open, b.Work.OpenSHA256 = "", ""
+	b.Work.Open = ""
 	h2, _ := ConfigHash(b)
 	if h1 != h2 {
 		t.Fatalf("an unset open list changed the config hash: %s vs %s", h1, h2)
@@ -256,8 +253,8 @@ func TestRomProjectsKeepTheTreeWideGenerators(t *testing.T) {
 	}
 }
 
-func TestAProjectMayPinASymbolMap(t *testing.T) {
-	good := strings.Replace(loadX86Fixture(t), `salt = "0b5e11"`, "salt = \"0b5e11\"\nsymbols = \"symbols.toml\"\nsymbols_sha256 = \""+strings.Repeat("5", 64)+"\"", 1)
+func TestAProjectMayNameASymbolMap(t *testing.T) {
+	good := strings.Replace(loadX86Fixture(t), `salt = "0b5e11"`, "salt = \"0b5e11\"\nsymbols = \"symbols.toml\"", 1)
 	c, err := Parse([]byte(good))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
@@ -265,14 +262,12 @@ func TestAProjectMayPinASymbolMap(t *testing.T) {
 	if err := Validate(c); err != nil {
 		t.Fatalf("Validate: %v", err)
 	}
-	if c.Work.Symbols != "symbols.toml" || c.Work.SymbolsSHA256 != strings.Repeat("5", 64) {
+	if c.Work.Symbols != "symbols.toml" {
 		t.Fatalf("work = %+v", c.Work)
 	}
 	for name, doc := range map[string]string{
-		"symbols without a pin": strings.Replace(loadX86Fixture(t), `salt = "0b5e11"`, "salt = \"0b5e11\"\nsymbols = \"symbols.toml\"", 1),
-		"a pin without symbols": strings.Replace(loadX86Fixture(t), `salt = "0b5e11"`, "salt = \"0b5e11\"\nsymbols_sha256 = \""+strings.Repeat("5", 64)+"\"", 1),
-		"a path":                strings.Replace(good, `symbols = "symbols.toml"`, `symbols = "../symbols.toml"`, 1),
-		"a short pin":           strings.Replace(good, strings.Repeat("5", 64), "abcd", 1),
+		"a retired pin": strings.Replace(good, `symbols = "symbols.toml"`, "symbols = \"symbols.toml\"\nsymbols_sha256 = \""+strings.Repeat("5", 64)+"\"", 1),
+		"a path":        strings.Replace(good, `symbols = "symbols.toml"`, `symbols = "../symbols.toml"`, 1),
 	} {
 		c, err := Parse([]byte(doc))
 		if err == nil {
@@ -291,13 +286,13 @@ func TestSymbolMapFieldsDoNotChangeTheHashOfAConfigWithoutThem(t *testing.T) {
 	}
 	h1, _ := ConfigHash(a)
 	b, _ := Parse([]byte(loadX86Fixture(t)))
-	b.Work.Symbols, b.Work.SymbolsSHA256 = "", ""
+	b.Work.Symbols = ""
 	h2, _ := ConfigHash(b)
 	if h1 != h2 {
 		t.Fatalf("an unset symbol map changed the config hash: %s vs %s", h1, h2)
 	}
-	b.Work.Symbols, b.Work.SymbolsSHA256 = "symbols.toml", strings.Repeat("5", 64)
+	b.Work.Symbols = "symbols.toml"
 	if h3, _ := ConfigHash(b); h3 != h1 {
-		t.Fatal("a pinned symbol map changes the config hash: the lists are generation, not identity")
+		t.Fatal("a named symbol map changes the config hash: the lists are generation, not identity")
 	}
 }

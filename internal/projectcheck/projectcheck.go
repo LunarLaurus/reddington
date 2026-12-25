@@ -29,8 +29,8 @@ func ConfigPath(checkout string) string {
 // server.url names no private or loopback address and no single-label name, because a public repository must name the
 // project's public coordinator. The project's CI runs this through reddington-config-check project.
 func Checkout(dir string, opts config.Options) (*config.Config, error) {
-	configPath := ConfigPath(dir)
-	return check(configPath, opts, true, true)
+	cfg, _, err := check(ConfigPath(dir), opts, true, true)
+	return cfg, err
 }
 
 // Config checks the project whose config is the file configPath, with the lists next to it. The coordinator runs it on a
@@ -38,18 +38,27 @@ func Checkout(dir string, opts config.Options) (*config.Config, error) {
 // address, so the server.url rule of Checkout does not apply here.
 //
 // It returns the config when it can be read, and an error that names every problem found: the config missing or invalid,
-// a required list not named, a named list missing, a list that does not match its pinned SHA-256 or that does not parse. A
-// project whose gate works one function at a time (func-bytes) must name a function list and an open list; a project of
-// another gate is not required to have either, but a list it names is checked like any other. A symbol map is checked when
-// the config names one.
+// a required list not named, a named list missing, or a function list that does not parse. A project whose gate works one
+// function at a time (func-bytes) must name a function list and an open list; a project of another gate is not required to
+// have either, but a list it names is checked like any other. A symbol map must be present when the config names one. The
+// config pins no digest of a list: the coordinator serves the SHA-256 of each list at its base commit in the signed
+// manifest, and the clients check the lists they read against that.
 func Config(configPath string, opts config.Options) (*config.Config, error) {
+	cfg, _, err := ConfigLists(configPath, opts)
+	return cfg, err
+}
+
+// ConfigLists is Config, and also returns the text of the lists it read from the folder of configPath. A coordinator that
+// keeps no clone of the project serves their digests in the manifest.
+func ConfigLists(configPath string, opts config.Options) (*config.Config, Lists, error) {
 	return check(configPath, opts, false, true)
 }
 
 // ConfigOnly checks the config file configPath and nothing next to it. The coordinator uses it when it reads the lists from
 // its own clone of the project's repository (see CheckLists) and the file is only its host copy of the config.
 func ConfigOnly(configPath string, opts config.Options) (*config.Config, error) {
-	return check(configPath, opts, false, false)
+	cfg, _, err := check(configPath, opts, false, false)
+	return cfg, err
 }
 
 // Lists holds the text of the lists a config names, as read and checked by CheckLists. A list the config does not name is nil;
@@ -57,7 +66,7 @@ func ConfigOnly(configPath string, opts config.Options) (*config.Config, error) 
 type Lists struct {
 	// Functions is the function list (work.functions) and Open the open list (work.open).
 	Functions, Open []byte
-	// Symbols is the symbol map (work.symbols). It is checked against its pin by CheckLists (not by ReadLists) and kept as text; it is not parsed here.
+	// Symbols is the symbol map (work.symbols). It must be present; it is kept as text and not parsed here.
 	Symbols []byte
 }
 
@@ -66,35 +75,19 @@ type Lists struct {
 type ReadFunc func(name string) ([]byte, error)
 
 // CheckLists checks the lists cfg names, read through read, as the project's CI does: a func-bytes project must name a
-// function list and an open list, every named list must be readable and match its pinned SHA-256, and the function lists must
-// parse. It returns the checked text, and one error that names every problem found.
+// function list and an open list, every named list must be readable, and the function lists must parse. It returns the
+// checked text, and one error that names every problem found. The project's CI runs it on the checkout; the coordinator runs
+// it on its own clone at the base commit, then computes the SHA-256 of each list itself.
 func CheckLists(cfg *config.Config, read ReadFunc) (Lists, error) {
-	return checkLists(cfg, read, true)
-}
-
-// ReadLists is CheckLists without the pins: the config's `*_sha256` fields are ignored. The coordinator uses it on its own
-// clone, where it computes the hashes of the lists itself. A list the config names must still be readable, a func-bytes
-// project must still name both lists, and the function lists must still parse.
-func ReadLists(cfg *config.Config, read ReadFunc) (Lists, error) {
-	return checkLists(cfg, read, false)
-}
-
-func checkLists(cfg *config.Config, read ReadFunc, pins bool) (Lists, error) {
 	var out Lists
 	var problems []error
 	needLists := cfg.Build.MatchGate == config.MatchGateFuncBytes
-	list := func(field, name, pin string, required bool) []byte {
-		if !pins {
-			pin = ""
-		}
+	list := func(field, name string, required bool) []byte {
 		switch {
 		case name == "" && required:
 			problems = append(problems, fmt.Errorf("work.%s: the config must name it, a project commits this list", field))
 		case name != "":
 			raw, err := read(name)
-			if err == nil {
-				err = gate.VerifyPinned(name, raw, pin)
-			}
 			if err != nil {
 				problems = append(problems, fmt.Errorf("work.%s: function list: %w", field, err))
 				return nil
@@ -107,15 +100,10 @@ func checkLists(cfg *config.Config, read ReadFunc, pins bool) (Lists, error) {
 		}
 		return nil
 	}
-	out.Functions = list("functions", cfg.Work.Functions, cfg.Work.FunctionsSHA256, needLists)
-	out.Open = list("open", cfg.Work.Open, cfg.Work.OpenSHA256, needLists)
+	out.Functions = list("functions", cfg.Work.Functions, needLists)
+	out.Open = list("open", cfg.Work.Open, needLists)
 	if cfg.Work.Symbols != "" {
 		raw, err := read(cfg.Work.Symbols)
-		if err == nil {
-			if pins {
-				err = gate.VerifyPinned(cfg.Work.Symbols, raw, cfg.Work.SymbolsSHA256)
-			}
-		}
 		if err != nil {
 			problems = append(problems, fmt.Errorf("work.symbols: %w", err))
 		} else {
@@ -149,23 +137,24 @@ func folderReader(dir string) ReadFunc {
 }
 
 // check is Config, plus the committed server.url rule when committed is true, and the lists when lists is true.
-func check(configPath string, opts config.Options, committed, lists bool) (*config.Config, error) {
+func check(configPath string, opts config.Options, committed, lists bool) (*config.Config, Lists, error) {
 	cfg, err := config.LoadWith(configPath, opts)
 	if err != nil {
-		return nil, fmt.Errorf("projectcheck: %w", err)
+		return nil, Lists{}, fmt.Errorf("projectcheck: %w", err)
 	}
 	var problems []error
 	if u, err := url.Parse(cfg.Server.URL); committed && err == nil && config.HTTPHostAllowed(u.Hostname()) {
 		problems = append(problems, fmt.Errorf("server.url: the host %q is a private or loopback address or a single-label name; "+
 			"a committed config names the project's public coordinator, and a machine on the LAN sets its own with --server", u.Hostname()))
 	}
+	var read Lists
 	if lists {
-		if _, err := CheckLists(cfg, folderReader(filepath.Dir(configPath))); err != nil {
+		if read, err = CheckLists(cfg, folderReader(filepath.Dir(configPath))); err != nil {
 			problems = append(problems, err)
 		}
 	}
 	if len(problems) > 0 {
-		return cfg, fmt.Errorf("projectcheck: %s: %w", configPath, errors.Join(problems...))
+		return cfg, Lists{}, fmt.Errorf("projectcheck: %s: %w", configPath, errors.Join(problems...))
 	}
-	return cfg, nil
+	return cfg, read, nil
 }

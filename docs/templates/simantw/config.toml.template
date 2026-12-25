@@ -1,4 +1,4 @@
-# SimAnt's game, the 16-bit Windows program SIMANTW.EXE, on a Reddington host. A TEMPLATE: replace the six placeholders below and
+# SimAnt's game, the 16-bit Windows program SIMANTW.EXE, on a Reddington host. A TEMPLATE: replace the three placeholders below and
 # nothing else, then keep the result on the host as /data/config.toml in the worker volume (REDDINGTON_CONFIG names another
 # file). Do NOT commit the filled file to the public project repository: <SERVER_URL> is a host name that does not belong there.
 # The operator registers the hash of the filled file with the coordinator. See docs/DEPLOYMENT-X86.md, section "A host for a
@@ -7,18 +7,18 @@
 # The 32-bit launcher SIMANT.EXE is a different target with a different compiler: docs/templates/simant/.
 #
 #   <SERVER_URL>            the coordinator's https URL
-#   <BASE_COMMIT>           the full 40-character commit of the project repository at which the pins below hold. The worker
-#                           container checks out exactly this commit (REDDINGTON_PROJECT_REF overrides it).
-#   <FUNCTIONS_SHA256>      sha256sum .reddington/functions_simantw.toml, the 16-bit matched list (functions.toml is the launcher's)
-#   <OPEN_SHA256>           sha256sum .reddington/open_simantw.toml, written by: reddington-x86gate open --target orig/SIMANTW.EXE
-#                           --symbols orig/SIMANTW.SYM --source-dir src/simantw --matched .reddington/functions_simantw.toml
-#                           --out .reddington/open_simantw.toml (open.toml is the launcher's)
-#   <SYMBOLS_SHA256>        sha256sum .reddington/symbols_simantw.toml: the program's public names and their segment<<16 | offset
-#                           addresses (0x0001552a for 1:552a), names and addresses only. The .SYM file is game data and stays
-#                           out of the repository; the gate reads either form.
+#   <BASE_COMMIT>           a full 40-character commit of the project repository. The config check requires one, but no client
+#                           reads it: the coordinator serves the base commit in its signed manifest, and the worker container
+#                           checks out that commit and checks the lists against the SHA-256 digests served with it.
 #   <COMPILER_DIR_SHA256>   the hash (verify.HashDir) of the folder the host stages: Anachron-R's msc7-r with its toolset, and the
 #                           Windows import library LIBW.LIB at lib/LIBW.LIB. Both are supplied by the maintainer and measured
 #                           by whoever stages them; nothing here says what they hash to.
+#
+# The lists are named, not pinned, all in .reddington: functions_simantw.toml, the 16-bit matched list (functions.toml is the
+# launcher's); open_simantw.toml, written by: reddington-x86gate open --target orig/SIMANTW.EXE --symbols orig/SIMANTW.SYM
+# --source-dir src/simantw --matched .reddington/functions_simantw.toml --out .reddington/open_simantw.toml (open.toml is the
+# launcher's); and symbols_simantw.toml, the program's public names and their segment<<16 | offset addresses (0x0001552a for
+# 1:552a), names and addresses only. The .SYM file is game data and stays out of the repository; the gate reads either form.
 #
 # Everything else is real: the target hash is the second of the sha256 list of .reddington/scaffold.toml in the public repository.
 # Changing a hashed value (see docs/config-schema.md) changes the config hash, so the coordinator must register the new hash.
@@ -57,11 +57,8 @@ generators = ["flags", "author"]
 shard_count = 1
 salt = "7c4e19"
 functions = "functions_simantw.toml"
-functions_sha256 = "<FUNCTIONS_SHA256>"
 open = "open_simantw.toml"
-open_sha256 = "<OPEN_SHA256>"
 symbols = "symbols_simantw.toml"
-symbols_sha256 = "<SYMBOLS_SHA256>"
 
 [agent]
 mcp = "suggested"

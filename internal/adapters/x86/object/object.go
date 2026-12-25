@@ -83,6 +83,9 @@ type Public struct {
 	Offset uint32
 	// Local is true for a file-local symbol (OMF LPUBDEF, COFF static).
 	Local bool
+	// Untyped is true for a COFF symbol that does not carry the function type, such as a label in hand-written assembler.
+	// Readers that find functions by their type skip it; the zero value is a function.
+	Untyped bool
 }
 
 // Object is a parsed relocatable object file.

@@ -223,14 +223,17 @@ func TestParseOptionsAcceptsTheFunctionListFlag(t *testing.T) {
 func TestBuildSubmissionCarriesTheFuncBytesData(t *testing.T) {
 	cfg := &config.Config{}
 	cfg.Build.MatchGate = "func-bytes"
-	res := worker.Result{ProjectID: "p", ConfigHash: "h", ContributorID: "ada", Config: cfg, Lease: protocol.Lease{JobKey: "job"}}
+	runData := protocol.RunData{BaseCommit: strings.Repeat("c", 40), Functions: strings.Repeat("d", 64)}
+	res := worker.Result{ProjectID: "p", ConfigHash: "h", ContributorID: "ada", Config: cfg, Lease: protocol.Lease{JobKey: "job"},
+		RunData: runData}
 	opts := options{Function: "ww_1", Target: "/t/WIDGET.EXE", FunctionsFile: "/l/functions.toml", ContributorName: "Ada", ContributorEmail: "ada@example.org"}
 	sub, err := buildSubmission(res, opts, protocol.ResultRow{Key: "k"}, engine.Candidate{Name: "c"})
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The verification checks the lists against the manifest the run verified, never against a fresh one.
 	if sub.FuncBytes == nil || sub.FuncBytes.Function != "ww_1" || sub.FuncBytes.Target != "/t/WIDGET.EXE" ||
-		sub.FuncBytes.FunctionsFile != "/l/functions.toml" {
+		sub.FuncBytes.FunctionsFile != "/l/functions.toml" || sub.FuncBytes.RunData != runData {
 		t.Fatalf("typed data = %+v", sub.FuncBytes)
 	}
 	if sub.ProjectID != "p" || sub.JobKey != "job" || sub.Identity.Name != "Ada" || sub.Row.Key != "k" {

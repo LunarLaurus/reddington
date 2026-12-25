@@ -65,3 +65,25 @@ func TestACallThroughTheImportTableIsResolved(t *testing.T) {
 		t.Error("a plain name was resolved to an import slot")
 	}
 }
+
+// MSVCRT.dll exports both exit and _exit. A C call to exit is __imp__exit and must resolve to exit, never to _exit.
+func TestAnImportIsNotTakenForTheOneWithAnUnderscoreMore(t *testing.T) {
+	both := importAddresses(map[uint32]string{0x1000: "MSVCRT.dll!exit", 0x1004: "MSVCRT.dll!_exit"})
+	for name, want := range map[string]uint32{"__imp__exit": 0x1000, "__imp___exit": 0x1004} {
+		if got, ok := both(name); !ok || got != want {
+			t.Errorf("%s = 0x%x, %v; want 0x%x", name, got, ok, want)
+		}
+	}
+	only := importAddresses(map[uint32]string{0x1004: "MSVCRT.dll!_exit"})
+	if got, ok := only("__imp__exit"); ok {
+		t.Errorf("__imp__exit resolved to 0x%x in a target that imports only _exit", got)
+	}
+}
+
+// mspdb60.dll exports its __stdcall functions under their decorated names.
+func TestAnImportExportedUnderItsDecoratedNameResolves(t *testing.T) {
+	lookup := importAddresses(map[uint32]string{0x1000: "mspdb60.dll!_MREFClose@8"})
+	if got, ok := lookup("__imp__MREFClose@8"); !ok || got != 0x1000 {
+		t.Errorf("__imp__MREFClose@8 = 0x%x, %v; want 0x1000", got, ok)
+	}
+}

@@ -12,6 +12,7 @@ import (
 	"reddington/internal/adapters/x86/x86fixture"
 	"reddington/internal/config"
 	"reddington/internal/engine"
+	"reddington/internal/protocol"
 )
 
 // countedCtor is a Borland constructor that only counts the object (push ebp; mov ebp,esp; mov eax,[0x401040];
@@ -27,8 +28,9 @@ func sha(text string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// seedsFixture is a func-bytes project with one open function at 0x401000 in a fixture target, and a pinned matched list
-// beside the config (host-staged, outside the tree) whose switch sets the seeds generator tries.
+// seedsFixture is a func-bytes project with one open function at 0x401000 in a fixture target, and a matched list beside the
+// config (host-staged, outside the tree) whose switch sets the seeds generator tries. The run data served for the two lists
+// is their digests.
 func seedsFixture(t *testing.T, matched string) (map[string][]byte, *config.Config, Options) {
 	t.Helper()
 	dir := t.TempDir()
@@ -47,12 +49,10 @@ func seedsFixture(t *testing.T, matched string) (map[string][]byte, *config.Conf
 	cfg := &config.Config{}
 	cfg.Toolchain.CompilerID = "borland-4.52"
 	cfg.Work.Functions = "functions.toml"
-	cfg.Work.FunctionsSHA256 = sha(matched)
-	cfg.Work.OpenSHA256 = sha(openText)
 	// The tree a func-bytes job sees holds no list: only src/ and include/.
 	base := map[string][]byte{"src/other.cpp": []byte("int g;\n")}
 	return base, cfg, Options{Function: "ww_1", FunctionsFile: open, OpenList: true, Target: target,
-		ConfigPath: filepath.Join(dir, "config.toml")}
+		ConfigPath: filepath.Join(dir, "config.toml"), served: protocol.RunData{Functions: sha(matched), Open: sha(openText)}}
 }
 
 // The worker's seeds generator reads the open function's gap from the target and offers each reader's whole source file,
@@ -119,7 +119,7 @@ func TestTheSeedsGeneratorStartsFromTheFamilyOfAConfigsCompilerName(t *testing.T
 }
 
 // In the worker container the config is the host's /data/config.toml and the lists are in the checkout's .reddington/
-// (docker/worker-x86/checkout.sh pins them there): the matched list is found in the checkout when it is not beside the
+// (docker/worker-x86/checkout.sh checks them out there): the matched list is found in the checkout when it is not beside the
 // config.
 func TestTheSeedsGeneratorFindsTheMatchedListInTheCheckout(t *testing.T) {
 	matched := "[[function]]\nname = \"ww_2\"\nsource = \"src/ww_2.cpp\"\naddress = \"0x00401050\"\nsize = 4\n" +
@@ -147,7 +147,7 @@ func TestTheSeedsGeneratorFindsTheMatchedListInTheCheckout(t *testing.T) {
 	}
 }
 
-// The seeds generator works only on the pinned open list, and only with the matched list the config pins.
+// The seeds generator works only on the open list, and only with the matched list the coordinator serves.
 func TestTheSeedsGeneratorRefusesWhatItCannotTrust(t *testing.T) {
 	base, cfg, opts := seedsFixture(t, "")
 	noOpen := opts
@@ -158,8 +158,9 @@ func TestTheSeedsGeneratorRefusesWhatItCannotTrust(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(filepath.Dir(opts.ConfigPath), "functions.toml"), []byte("# changed\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := newGenerator("seeds", base, cfg, opts); err == nil || !strings.Contains(err.Error(), "functions_sha256") {
-		t.Errorf("a matched list that does not match its pin: err = %v", err)
+	if _, err := newGenerator("seeds", base, cfg, opts); err == nil || !strings.Contains(err.Error(), "the coordinator serves") ||
+		!strings.Contains(err.Error(), "function list (work.functions)") {
+		t.Errorf("a matched list that is not the served one: err = %v", err)
 	}
 	noTarget := opts
 	noTarget.Target = ""
@@ -195,7 +196,7 @@ func TestAFunctionMatchedWithItsParentIsNotWorkedOnAlone(t *testing.T) {
 	if err := os.WriteFile(opts.FunctionsFile, []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	cfg.Work.OpenSHA256 = sha(text)
+	opts.served.Open = sha(text)
 	_, err := newGenerator("seeds", base, cfg, opts)
 	if err == nil || !strings.Contains(err.Error(), "matched with its parent function ww_2") {
 		t.Fatalf("err = %v", err)
@@ -219,15 +220,16 @@ func TestTheSeedsGeneratorOffersANewExpressionOnlyWithTheFrameHandlerInTheProjec
 	}
 	cfg := &config.Config{}
 	cfg.Toolchain.CompilerID = "msvc-5.0-sp3"
-	cfg.Work.OpenSHA256 = sha(open)
 	build := func(symbols string) (engine.Generator, error) {
-		opts := Options{Function: "ww_1", FunctionsFile: openFile, OpenList: true, Target: target, ConfigPath: filepath.Join(dir, "config.toml")}
+		opts := Options{Function: "ww_1", FunctionsFile: openFile, OpenList: true, Target: target, ConfigPath: filepath.Join(dir, "config.toml"),
+			served: protocol.RunData{Open: sha(open)}}
 		if symbols != "" {
 			opts.SymbolsFile = filepath.Join(dir, "symbols.toml")
 			if err := os.WriteFile(opts.SymbolsFile, []byte(symbols), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			cfg.Work.Symbols, cfg.Work.SymbolsSHA256 = "symbols.toml", sha(symbols)
+			cfg.Work.Symbols = "symbols.toml"
+			opts.served.Symbols = sha(symbols)
 		}
 		return newGenerator("seeds", map[string][]byte{"src/other.cpp": []byte("int g;\n")}, cfg, opts)
 	}

@@ -1,6 +1,6 @@
 // Command reddington-config-check parses, validates and identifies one .reddington/config.toml file. With the word
 // "project" and a checkout it also checks the files the config names: a project must commit its function list and its
-// open list, and each must match its pinned SHA-256.
+// open list, and each must parse. The config pins no list; the coordinator serves their SHA-256 in its signed manifest.
 //
 //	reddington-config-check [--allow-http] <path-to-config.toml>
 //	reddington-config-check [--allow-http] project <checkout>

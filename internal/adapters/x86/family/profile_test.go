@@ -79,3 +79,10 @@ func TestTheReleaseBuildOfVisualCpp6IsRunnable(t *testing.T) {
 		}
 	}
 }
+
+func TestBorland402IsRunnableWithItsRecompiledProgram(t *testing.T) {
+	p, ok := Lookup("borland-4.02")
+	if !ok || !p.Runnable || p.Family != "borland" || len(p.Programs) != 3 || !p.Programs[2].Recompiled {
+		t.Fatalf("borland-4.02 = %+v, %v", p, ok)
+	}
+}

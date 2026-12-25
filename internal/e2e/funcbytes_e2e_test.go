@@ -11,11 +11,12 @@ import (
 	"reddington/internal/adapters/x86/gate"
 	"reddington/internal/adapters/x86/x86fixture"
 	"reddington/internal/engine"
+	"reddington/internal/protocol"
 	"reddington/internal/worker"
 )
 
-// funcBytesVerifyCommand is the pinned verify command of a func-bytes project: the function list, its pin and the runner
-// come from outside the scratch tree, and --strict-paths makes the gate refuse a list that lies inside it.
+// funcBytesVerifyCommand is the pinned verify command of a func-bytes project: the function list, its served digest and the
+// runner come from outside the scratch tree, and --strict-paths makes the gate refuse a list that lies inside it.
 const funcBytesVerifyCommand = "{gate} --target {target} --function {function} --compiler-dir {compiler_dir} " +
 	"--functions {functions} --functions-sha256 {functions_sha256} --runner {runner} --strict-paths --symbols-from-names " +
 	"--flags-from-header"
@@ -116,7 +117,7 @@ func TestAFuncBytesRunSeesOnlyTheScopeOfTheTree(t *testing.T) {
 		}
 	}
 	opts := f.options("flags")
-	inner, err := worker.NewFuncBytesScorer(f.decl.Config, opts)
+	inner, err := worker.NewFuncBytesScorer(f.decl.Config, opts, protocol.RunData{Functions: f.functionsSHA256})
 	if err != nil {
 		t.Fatal(err)
 	}

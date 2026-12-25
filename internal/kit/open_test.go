@@ -96,13 +96,13 @@ func TestTheOpenCountIsTheOpenListMinusWhatTheVerifierConfirmed(t *testing.T) {
 	}
 }
 
-func TestTheOpenListIsPinned(t *testing.T) {
+func TestTheOpenListIsReadFromTheFolderAndRequired(t *testing.T) {
 	_, _, hash, cfgPath := openSource(t)
 	listPath := filepath.Join(filepath.Dir(cfgPath), "open.toml")
 	if err := os.WriteFile(listPath, []byte(openList+"\n# edited\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := NewSource(&fakeLedger{}).Add("kit-project", cfgPath, hash); err == nil || !strings.Contains(err.Error(), "pinned SHA-256") {
+	if err := NewSource(&fakeLedger{}).Add("kit-project", cfgPath, hash); err != nil {
 		t.Fatalf("an edited open list: %v", err)
 	}
 	if err := os.Remove(listPath); err != nil {

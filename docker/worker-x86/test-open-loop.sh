@@ -115,7 +115,7 @@ NO_WORK=1 run_open_cycle >/dev/null
 [ ! -s "$tmp/calls" ] || fail "the worker ran with no open work"
 
 # A config that names a symbol map: the worker gets it from the checkout; a named map that is missing stops the cycle with 64.
-printf '[work]\nsymbols = "symbols.toml"\nsymbols_sha256 = "%s"\n' "$(printf 'x' | sha256sum | cut -d' ' -f1)" > "$tmp/cfg-symbols.toml"
+printf '[work]\nsymbols = "symbols.toml"\n' > "$tmp/cfg-symbols.toml"
 printf '[[symbol]]\nname = "_g"\naddress = "0x00401000"\n' > "$tmp/tree/.reddington/symbols.toml"
 : > "$tmp/calls"
 PROJECT_CONFIG="$tmp/cfg-symbols.toml" REDDINGTON_FUNCTION_BATCH=1 run_open_cycle >/dev/null
@@ -129,7 +129,7 @@ status=0
 PROJECT_CONFIG="$tmp/cfg-symbols.toml" REDDINGTON_FUNCTION_BATCH=1 run_open_cycle >/dev/null 2>"$tmp/err" || status=$?
 [ "$status" -eq 64 ] || fail "a missing symbol map ended with status $status, want 64"
 grep -q 'symbols.toml' "$tmp/err" || fail "the missing symbol map is not named: $(cat "$tmp/err")"
-[ ! -s "$tmp/calls" ] || fail "the worker ran without the pinned symbol map"
+[ ! -s "$tmp/calls" ] || fail "the worker ran without the named symbol map"
 
 # The seeds generator writes the whole source file, so it works on an open function whose source does not exist yet; a path
 # that leaves the checkout is still refused, and flags (which edits an existing file) still skips such a function.
@@ -144,7 +144,7 @@ cp "$tmp/cursor.saved" "$tmp/data/open-cursor"
 
 # A config that names its open list (work.open) is worked from that file, so one repository can hold the open lists of two
 # programs (a 32-bit launcher's open.toml and a 16-bit game's own). A named list that is missing stops the cycle with 2.
-printf '[work]\nopen = "open_win16.toml"\nopen_sha256 = "%s"\n' "$(printf 'x' | sha256sum | cut -d' ' -f1)" > "$tmp/cfg-open.toml"
+printf '[work]\nopen = "open_win16.toml"\n' > "$tmp/cfg-open.toml"
 cat > "$tmp/tree/.reddington/open_win16.toml" <<'TOML'
 [[function]]
 name = "Done"

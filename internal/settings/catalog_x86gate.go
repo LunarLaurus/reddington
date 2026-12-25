@@ -118,12 +118,27 @@ var (
 	// X86Dir is the game's folder.
 	X86Dir = define(Spec{Key: "x86gate.dir", Command: "reddington-x86gate", Flag: "dir", FlagOnly: "a per-run argument",
 		Help: "the game's folder, as installed (read only)"})
-	// X86Segment is the code segment libmap searches.
+	// X86Segment is the code segment libmatch searches in a 16-bit program.
 	X86Segment = define(Spec{Key: "x86gate.segment", Command: "reddington-x86gate", Flag: "segment", Kind: KindInt, Default: "0",
 		FlagOnly: "a per-run argument", Help: "the number of the code segment to search"})
 	// X86Lib is an OMF library libmap reads.
 	X86Lib = define(Spec{Key: "x86gate.lib", Command: "reddington-x86gate", Flag: "lib", Kind: KindList, FlagOnly: "a per-run argument",
-		Help: "an OMF library; give it once per library"})
+		Help: "a library; give it once per library (COFF archives or OMF libraries; for a 16-bit program, OMF)"})
+	// X86Label is the word libmatch uses for the library in its last line.
+	X86Label = define(Spec{Key: "x86gate.label", Command: "reddington-x86gate", Flag: "label", Default: "run-time library",
+		FlagOnly: "a per-run argument", Help: "libmatch: what the library is called in the summary line, such as MFC"})
+	// X86Write is the table libmatch writes.
+	X86Write = define(Spec{Key: "x86gate.write", Command: "reddington-x86gate", Flag: "write", FlagOnly: "a per-run output path",
+		Help: "libmatch: write the table of address,name here"})
+	// X86CheckTable is the table libmatch checks its result against.
+	X86CheckTable = define(Spec{Key: "x86gate.check_table", Command: "reddington-x86gate", Flag: "check", FlagOnly: "a per-run argument",
+		Help: "libmatch: check that every function found is a row of this table (address,name) at the same address with the same name; rows only the table has are allowed. Prints OK or DIFFERENT; exit 0, 1, or 2 when an input cannot be read"})
+	// X86CheckKind filters the table libmatch checks against.
+	X86CheckKind = define(Spec{Key: "x86gate.check_kind", Command: "reddington-x86gate", Flag: "check-kind", FlagOnly: "a per-run argument",
+		Help: "libmatch --check: keep only the rows of the table whose kind column is this, such as function"})
+	// X86Callees turns on the second pass of libmatch.
+	X86Callees = define(Spec{Key: "x86gate.callees", Command: "reddington-x86gate", Flag: "callees", Kind: KindBool,
+		FlagOnly: "a per-run mode", Help: "libmatch: also name the functions below the 8-byte floor that a named library function calls"})
 	// X86RTL is the run-time library symbol table of map.
 	X86RTL = define(Spec{Key: "x86gate.rtl", Command: "reddington-x86gate", Flag: "rtl", FlagOnly: "a per-run argument",
 		Help: "optional tables/rtl_symbols.csv: address,name of the run-time library's functions"})

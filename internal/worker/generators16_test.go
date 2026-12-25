@@ -7,6 +7,7 @@ import (
 
 	"reddington/internal/adapters/x86/x86fixture"
 	"reddington/internal/config"
+	"reddington/internal/protocol"
 )
 
 const openList16 = "[[function]]\nname = \"Foo\"\nsource = \"src/simantw/Foo.c\"\naddress = \"1:552a\"\ngap = 32\nsymbol = \"_Foo\"\n"
@@ -14,10 +15,10 @@ const openList16 = "[[function]]\nname = \"Foo\"\nsource = \"src/simantw/Foo.c\"
 func TestTheFlagsGeneratorVariesAnMSCHeadersOwnSwitches(t *testing.T) {
 	path, sum := listFile(t, openList16)
 	cfg := &config.Config{}
-	cfg.Work.OpenSHA256 = sum
 	cfg.Toolchain.CompilerID = "msc-7.0"
 	base := map[string][]byte{"src/simantw/Foo.c": []byte("// 1:552a OPEN flags=/AM /G2 /Ox /Gs\nint Foo(void);\n")}
-	gen, err := newGenerator("flags", base, cfg, Options{Function: "Foo", FunctionsFile: path, OpenList: true})
+	gen, err := newGenerator("flags", base, cfg, Options{Function: "Foo", FunctionsFile: path, OpenList: true,
+		served: protocol.RunData{Open: sum}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,11 +43,11 @@ func TestTheSeedsGeneratorSaysItReadsOnly32BitPrograms(t *testing.T) {
 func TestTheFlagsGeneratorRefusesAnMSCHeaderWithNoSwitchesAndNoMatchedSets(t *testing.T) {
 	path, sum := listFile(t, openList16)
 	cfg := &config.Config{}
-	cfg.Work.OpenSHA256 = sum
 	cfg.Toolchain.CompilerID = "msc-7.0"
 	base := map[string][]byte{"src/simantw/Foo.c": []byte("// 1:552a OPEN\nint Foo(void);\n")}
 	// No matched list and no starting switches for the family: there is nothing to start from, and the error says so.
-	_, err := newGenerator("flags", base, cfg, Options{Function: "Foo", FunctionsFile: path, OpenList: true})
+	_, err := newGenerator("flags", base, cfg, Options{Function: "Foo", FunctionsFile: path, OpenList: true,
+		served: protocol.RunData{Open: sum}})
 	if err == nil || !strings.Contains(err.Error(), "no flags=") {
 		t.Fatalf("err = %v, want one that says the header has no flags=", err)
 	}
@@ -57,12 +58,11 @@ func TestTheFlagsGeneratorStartsAnMSCHeaderWithNoSwitchesFromTheMatchedSets(t *t
 	matched := "[[function]]\nname = \"Done\"\nsource = \"src/simantw/Done.c\"\naddress = \"1:0000\"\nsize = 4\nflags = \"/AM /G2 /Ox /Gs\"\n"
 	matchedPath, matchedSum := listFile(t, matched)
 	cfg := &config.Config{}
-	cfg.Work.OpenSHA256 = sum
 	cfg.Work.Functions = matchedPath
-	cfg.Work.FunctionsSHA256 = matchedSum
 	cfg.Toolchain.CompilerID = "msc-7.0"
 	base := map[string][]byte{"src/simantw/Foo.c": []byte("// 1:552a OPEN\nint Foo(void);\n")}
-	gen, err := newGenerator("flags", base, cfg, Options{Function: "Foo", FunctionsFile: path, OpenList: true})
+	gen, err := newGenerator("flags", base, cfg, Options{Function: "Foo", FunctionsFile: path, OpenList: true,
+		served: protocol.RunData{Open: sum, Functions: matchedSum}})
 	if err != nil {
 		t.Fatal(err)
 	}

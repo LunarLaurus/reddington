@@ -1,8 +1,6 @@
 package kit
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -46,28 +44,26 @@ func progress(verified, bytes, claimed, open int) string {
 const twoFunctions = "[[function]]\nname = \"fn_a\"\nsource = \"src/a.cpp\"\naddress = \"0x00401000\"\nsize = 6\nflags = \"-3\"\n\n" +
 	"[[function]]\nname = \"fn_b\"\nsource = \"src/b.cpp\"\naddress = \"0x00402000\"\nsize = 10\nflags = \"-3\"\n"
 
-// writeProject writes a func-bytes config and its pinned function list into <dir>/.reddington and returns the config path
+// writeProject writes a func-bytes config and its function list into <dir>/.reddington and returns the config path
 // and its hash.
 func writeProject(t *testing.T, list string) (cfgPath, hash string) {
 	t.Helper()
 	return writeProjectWithOpen(t, list, "")
 }
 
-// writeProjectWithOpen is writeProject with a pinned open list too (none when open is empty).
+// writeProjectWithOpen is writeProject with an open list too (none when open is empty).
 func writeProjectWithOpen(t *testing.T, list, open string) (cfgPath, hash string) {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), ".reddington")
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		t.Fatal(err)
 	}
-	listSum := sha256.Sum256([]byte(list))
 	openLines := ""
 	if open != "" {
-		openSum := sha256.Sum256([]byte(open))
 		if err := os.WriteFile(filepath.Join(dir, "open.toml"), []byte(open), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		openLines = fmt.Sprintf("open = %q\nopen_sha256 = %q\n", "open.toml", hex.EncodeToString(openSum[:]))
+		openLines = fmt.Sprintf("open = %q\n", "open.toml")
 	}
 	if err := os.WriteFile(filepath.Join(dir, "functions.toml"), []byte(list), 0o600); err != nil {
 		t.Fatal(err)
@@ -104,8 +100,7 @@ generators = ["flags"]
 shard_count = 1
 salt = "0123456789abcdef"
 functions = "functions.toml"
-functions_sha256 = %q
-%s`, strings.Repeat("1", 64), strings.Repeat("2", 64), hex.EncodeToString(listSum[:]), openLines)
+%s`, strings.Repeat("1", 64), strings.Repeat("2", 64), openLines)
 	cfgPath = filepath.Join(dir, "config.toml")
 	if err := os.WriteFile(cfgPath, []byte(doc), 0o600); err != nil {
 		t.Fatal(err)
@@ -142,13 +137,14 @@ func TestSourceRefusesAConfigThatIsNotTheRegisteredOne(t *testing.T) {
 	}
 }
 
-func TestSourceRefusesAListThatBreaksItsPin(t *testing.T) {
+// The config pins no list: an edited list is served as it is (the coordinator serves its digest), a missing one is refused.
+func TestSourceServesTheListOfTheFolderAndRefusesAMissingOne(t *testing.T) {
 	cfgPath, hash := writeProject(t, twoFunctions)
 	listPath := filepath.Join(filepath.Dir(cfgPath), "functions.toml")
 	if err := os.WriteFile(listPath, []byte(twoFunctions+"\n# edited\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := NewSource(&fakeLedger{}).Add("kit-project", cfgPath, hash); err == nil || !strings.Contains(err.Error(), "pinned SHA-256") {
+	if err := NewSource(&fakeLedger{}).Add("kit-project", cfgPath, hash); err != nil {
 		t.Fatalf("an edited list: %v", err)
 	}
 	if err := os.Remove(listPath); err != nil {

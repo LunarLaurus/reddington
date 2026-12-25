@@ -44,6 +44,10 @@ type Registration struct {
 	AssetManifestURL       string
 	// PRLabels are the labels the project's config declares for the pull requests of its landings, served in the manifest.
 	PRLabels []string
+	// FunctionsSHA256, OpenSHA256 and SymbolsSHA256 are the SHA-256 of the lists, served in the manifest when the coordinator
+	// keeps no clone (with the clone the digests of the lists at the current base are served instead). New fills them from
+	// the lists in the folder of config_path; a registration made in code gives its own. Empty means no such list.
+	FunctionsSHA256, OpenSHA256, SymbolsSHA256 string
 }
 
 func (r Registration) key() registrationKey {
@@ -121,6 +125,7 @@ func sameRegistration(a, b Registration) bool {
 		a.AssetManifestURL == b.AssetManifestURL &&
 		a.RequireContributorKeys == b.RequireContributorKeys &&
 		slices.Equal(a.PRLabels, b.PRLabels) &&
+		a.FunctionsSHA256 == b.FunctionsSHA256 && a.OpenSHA256 == b.OpenSHA256 && a.SymbolsSHA256 == b.SymbolsSHA256 &&
 		equalStringMap(a.GeneratorVersions, b.GeneratorVersions)
 }
 

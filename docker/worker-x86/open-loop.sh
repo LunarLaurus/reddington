@@ -1,7 +1,7 @@
 #!/bin/sh
 # The open-function loop of the Reddington x86 worker. Sourced by entrypoint.sh; also usable on its own for a test.
 #
-# One cycle: ask the coordinator whether the project has open work (GET /bands), then walk the project's pinned open list
+# One cycle: ask the coordinator whether the project has open work (GET /bands), then walk the project's open list
 # (.reddington/open.toml in the checkout), starting where the last cycle stopped, and for each function the coordinator still
 # offers (GET /packet answers 200; a function the trusted verifier confirmed answers 404) run reddington-worker once: it claims
 # a lease for that function, generates candidates, scores them with the pinned gate command and submits the signed rows.
@@ -73,7 +73,7 @@ open_function_offered() {
 
 run_open_cycle() {
     # The open list is .reddington/open.toml unless the config names another (work.open), so one repository can hold the open
-    # lists of two programs. The name is one plain file name: the checkout's pin covers the file, not a path out of it.
+    # lists of two programs. The name is one plain file name: the served digest covers the file, not a path out of it.
     open_name="open.toml"
     open_config="${PROJECT_CONFIG:-$TREE/.reddington/config.toml}"
     if [ -f "$open_config" ]; then
@@ -111,8 +111,9 @@ run_open_cycle() {
         return 0
     fi
 
-    # A config that names a symbol map (work.symbols) is worked with it: the file comes from the checkout, whose pin the
-    # entrypoint has already checked, and the worker passes the config's pin to the gate. Named but missing is a stop.
+    # A config that names a symbol map (work.symbols) is worked with it: the file comes from the checkout, which the entrypoint
+    # has already checked against the coordinator's digest, and the worker passes that digest to the gate. Named but missing is
+    # a stop.
     config_file="${PROJECT_CONFIG:-$TREE/.reddington/config.toml}"
     symbols_name=""
     if [ -f "$config_file" ]; then

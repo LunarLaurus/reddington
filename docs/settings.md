@@ -50,7 +50,7 @@ Two families of variables are not single settings:
 ## Container entrypoint variables
 
 The worker image's entrypoint scripts read a few variables of their own and turn them into flags. They are not settings of a
-command, and the commands ignore them: REDDINGTON_PROJECT_REPO, REDDINGTON_PROJECT_REF, REDDINGTON_LOOP_SLEEP,
+command, and the commands ignore them: REDDINGTON_PROJECT_REPO, REDDINGTON_LOOP_SLEEP,
 REDDINGTON_FUNCTION_BATCH, REDDINGTON_NICE, REDDINGTON_ASSET_MANIFEST, REDDINGTON_COMPILER_ASSET, REDDINGTON_COMPILER_SUBDIR
 and REDDINGTON_SUBMISSION_KEY_FILE (a Docker secret the entrypoint reads into REDDINGTON_SUBMISSION_KEY). The server image sets
 REDDINGTON_CONFIG for its entrypoint, which passes it as --config; the server itself reads REDDINGTON_SERVER_CONFIG. Where a
@@ -151,6 +151,47 @@ changed on the way, but anyone on the network can read them. project.repo always
 | mcp.rate_window | --rate-window | REDDINGTON_MCP_RATE_WINDOW_SECONDS | 3600 | integer | rate window in seconds |
 | mcp.submit | --submit | flag only: an explicit opt-in: the environment must never let the bridge sign results | empty | boolean | let the submit tool score your source and sign the result row with your contributor key (environment or OS keychain) |
 
+## reddington-release keygen
+
+| Setting | Flag | Variable | Default | Type | Description |
+|---|---|---|---|---|---|
+| release.keygen_private_key | --private-key | flag only: a per-run argument: each key gets its own file | empty | string | the new file (mode 600; keygen refuses on Windows) the Ed25519 private key seed is written to; an existing file is never replaced (required) |
+| release.keygen_public_key | --public-key | flag only: a per-run argument: each key gets its own file | empty | string | the new file (mode 600) the public key is written to, in base64; an existing file is never replaced (required) |
+
+## reddington-release root-sign
+
+| Setting | Flag | Variable | Default | Type | Description |
+|---|---|---|---|---|---|
+| release.root_sign_key | --root-key | flag only: a per-run argument | empty | string | the root key's private key file (required) |
+| release.root_sign_key_id | --key-id | flag only: a per-run argument | empty | string | revoke or unblock: the key id of the release key |
+| release.root_sign_new_key | --new-key | flag only: a per-run argument | empty | string | key-change: the new release public key file |
+| release.root_sign_out | --out | flag only: a per-run argument | empty | string | the new file the statement is written to; the signature goes to the same name plus .sig (required) |
+| release.root_sign_sequence | --sequence | flag only: a per-run argument | empty | integer | the statement's sequence number, exactly one above the last root-signed statement's (required) |
+| release.root_sign_type | --type | flag only: a per-run argument | empty | string | key-change, revoke or unblock (required) |
+| release.root_sign_version | --version | flag only: a per-run argument | empty | string | unblock: the version to unblock |
+
+## reddington-release sign
+
+| Setting | Flag | Variable | Default | Type | Description |
+|---|---|---|---|---|---|
+| release.sign_draft | --draft | flag only: a per-run argument | empty | string | the draft release JSON: version, sequence, clients and server_image; type, key_id and channel are filled in (required) |
+| release.sign_key | --key | flag only: a per-run argument | empty | string | the release key's private key file, as keygen wrote it (required) |
+| release.sign_out | --out | flag only: a per-run argument | empty | string | the new file the canonical release file is written to; the signature goes to the same name plus .sig (required) |
+
+## reddington-release verify
+
+| Setting | Flag | Variable | Default | Type | Description |
+|---|---|---|---|---|---|
+| release.verify_file | --file | flag only: a per-run argument | empty | string | the release file or root-signed statement to verify (required) |
+| release.verify_installed | --installed | flag only: a per-run argument | 0.0.0 | string | the version to treat as installed; the release must be above it |
+| release.verify_pre_releases | --pre-releases | flag only: a per-run argument | empty | boolean | verify as a client opted into pre-releases |
+| release.verify_release_key | --release-key | flag only: a per-run argument | empty | string | the current release public key file (required for a release file) |
+| release.verify_release_sequence | --release-sequence | flag only: a per-run argument | 0 | integer | the release sequence to treat as last accepted; the release must be above it |
+| release.verify_root_key | --root-key | flag only: a per-run argument | empty | string | the root public key file (required) |
+| release.verify_root_sequence | --root-sequence | flag only: a per-run argument | 0 | integer | the root sequence to treat as last applied; a statement must be exactly one above it |
+| release.verify_signature | --signature | flag only: a per-run argument | empty | string | the detached signature file (default: --file plus .sig) |
+| release.verify_zip | --zip | flag only: a per-run argument | empty | list | a client zip to check against the release file by name and SHA-256 (repeatable) |
+
 ## reddington-server
 
 | Setting | Flag | Variable | Default | Type | Description |
@@ -169,6 +210,22 @@ changed on the way, but anyone on the network can read them. project.repo always
 | server.signature_window_seconds | --signature-window | REDDINGTON_SIGNATURE_WINDOW_SECONDS; file key signature_window_seconds | 300 | integer | seconds a signed request's timestamp may differ from the server clock |
 | server.signing_key_path | --signing-key | REDDINGTON_SIGNING_KEY_PATH; file key signing_key_path | <state dir>/signing.key | string | path of the server's signing key file |
 | server.state_dir | --state-dir | REDDINGTON_STATE_DIR; file key state_dir | <user state dir>/reddington | string | directory the ledger and state are kept in |
+
+## reddington-tools
+
+| Setting | Flag | Variable | Default | Type | Description |
+|---|---|---|---|---|---|
+| tools.check | --check | flag only: a per-run mode | empty | boolean | function-list: exit 1 if the list differs from what the headers say (CI runs this) |
+| tools.dir | --dir | flag only: a per-run argument | empty | string | public-check: check a folder outside this repository, before importing it |
+| tools.history | --history | flag only: a per-run mode | empty | boolean | public-check: check every blob and commit message on every ref, and list the names and addresses in the history |
+| tools.out | --out | flag only: a per-run output path | empty | string | function-list: the list (default: .reddington/functions.toml in the repository) |
+| tools.prefix | --prefix | flag only: a per-run argument | empty | string | function-list: the project's file prefix, the tl of tl_00401000.cpp (default: prefix in .reddington/scaffold.toml) |
+| tools.repo | --repo | flag only: a per-run argument | empty | string | public-check: run the git modes on this repository instead of the current one |
+| tools.sha256 | --sha256 | flag only: a per-run mode | empty | boolean | function-list: print the SHA-256 of the list, the value to give reddington-x86gate --functions-sha256 by hand |
+| tools.src | --src | flag only: a per-run argument | empty | string | function-list: the folder of the sources (default: src in the repository) |
+| tools.staged | --staged | flag only: a per-run mode | empty | boolean | public-check: check only the files changed in the index (the pre-commit hook) |
+| tools.symbol | --symbol | flag only: a per-run argument | source | string | function-list: source (name fn_ADDRESS only when the source mentions it) or multi (always, except for a function of a file with several functions whose source does not mention it) |
+| tools.write | --write | flag only: a per-run mode | empty | boolean | function-list: write the list |
 
 ## reddington-worker
 
@@ -216,8 +273,11 @@ changed on the way, but anyone on the network can read them. project.repo always
 | scaffold.publisher | --publisher | REDDINGTON_SCAFFOLD_PUBLISHER | empty | string | the game's publisher |
 | scaffold.rights | --rights | REDDINGTON_SCAFFOLD_RIGHTS | empty | string | who holds the rights, for the disclaimer (default: the publisher) |
 | scaffold.title | --title | flag only: a per-run argument | empty | string | the game's name |
+| x86gate.callees | --callees | flag only: a per-run mode | empty | boolean | libmatch: also name the functions below the 8-byte floor that a named library function calls |
 | x86gate.candidates | --candidates | flag only: a per-run output path | tables/candidates.csv | string | the table of candidates |
 | x86gate.check | --check | flag only: a per-run mode | empty | boolean | write nothing; exit 1 when the files are not current |
+| x86gate.check_kind | --check-kind | flag only: a per-run argument | empty | string | libmatch --check: keep only the rows of the table whose kind column is this, such as function |
+| x86gate.check_table | --check | flag only: a per-run argument | empty | string | libmatch: check that every function found is a row of this table (address,name) at the same address with the same name; rows only the table has are allowed. Prints OK or DIFFERENT; exit 0, 1, or 2 when an input cannot be read |
 | x86gate.compiler | --compiler | flag only: it selects what the gate compares | empty | string | compiler profile, for example msvc-7.1; checked once against the target's Rich header. Empty runs the default profile of --obj-format |
 | x86gate.compiler_dir | --compiler-dir | flag only: it selects what the gate compiles with | empty | string | root of the unpacked compiler |
 | x86gate.compiler_program | --compiler-program | flag only: it selects what the gate compiles with | REDDINGTON_COMPILER_<PROFILE>, then the profile's programs under the compiler directory | string | the program that runs the compiler, original or an Anachron-R -r build |
@@ -243,9 +303,10 @@ changed on the way, but anyone on the network can read them. project.repo always
 | x86gate.json | --json | flag only: a per-run mode | empty | boolean | write a machine-readable report instead of one line per function |
 | x86gate.keep | --keep | REDDINGTON_X86GATE_KEEP | 3 | integer | how many matched functions to list per function |
 | x86gate.keep_marks | --keep-marks | flag only: a per-run mode | empty | boolean | open: take the lease = with-parent marks from the file on disk instead of reading the program, so a check needs no program |
+| x86gate.label | --label | flag only: a per-run argument | run-time library | string | libmatch: what the library is called in the summary line, such as MFC |
 | x86gate.last | --last | flag only: a per-run argument | empty | string | open: a file of addresses (0x... first on a line, or a CSV with an address column) to list after all others |
 | x86gate.last_note | --last-note | flag only: a per-run argument | empty | string | open: a file with the comment to put above the first of the --last entries; {count} and {bytes} are filled in |
-| x86gate.lib | --lib | flag only: a per-run argument | empty | list | an OMF library; give it once per library |
+| x86gate.lib | --lib | flag only: a per-run argument | empty | list | a library; give it once per library (COFF archives or OMF libraries; for a 16-bit program, OMF) |
 | x86gate.matched | --matched | flag only: a per-run argument | empty | list | open: a function list of matched functions to leave out, such as .reddington/functions.toml; repeat for several |
 | x86gate.max_masked | --max-masked | flag only: a gate strictness: the environment must not loosen a verdict | 0 | integer | how many fixup-covered bytes a SAME may contain |
 | x86gate.max_rounds | --max-rounds | REDDINGTON_X86GATE_MAX_ROUNDS | 32 | integer | the most candidates of each function to try |
@@ -268,6 +329,7 @@ changed on the way, but anyone on the network can read them. project.repo always
 | x86gate.table | --table | REDDINGTON_X86GATE_TABLE | empty | string | the project's table of trusted functions, tables/functions.csv |
 | x86gate.target | --target | flag only: it selects what the gate compares | empty | string | path of the target PE executable |
 | x86gate.with_matched | --with-matched | flag only: a per-run mode | empty | boolean | propose for matched functions too (to measure the generator) |
+| x86gate.write | --write | flag only: a per-run output path | empty | string | libmatch: write the table of address,name here |
 
 ## Settings several commands share
 

@@ -1,18 +1,18 @@
-# Police Quest: SWAT 2 (Sierra On-Line, Windows 95 build) on a Reddington host. A TEMPLATE: replace the four placeholders below and
+# Police Quest: SWAT 2 (Sierra On-Line, Windows 95 build) on a Reddington host. A TEMPLATE: replace the two placeholders below and
 # nothing else, then keep the result on the host as /data/config.toml in the worker volume (REDDINGTON_CONFIG names another file).
 # Do NOT commit the filled file to the public project repository: <SERVER_URL> is a host name that does not belong there. The
 # operator registers the hash of the filled file with the coordinator. See docs/DEPLOYMENT-X86.md, section "A host for a Visual C++
 # project".
 #
 #   <SERVER_URL>         the coordinator's https URL
-#   <BASE_COMMIT>        the full 40-character commit of the project repository at which the two list pins below hold. The worker
-#                        container checks out exactly this commit (REDDINGTON_PROJECT_REF overrides it).
-#   <FUNCTIONS_SHA256>   sha256sum .reddington/functions.toml
-#   <OPEN_SHA256>        sha256sum .reddington/open.toml, written by: reddington-x86gate open --table tables/functions.csv
-#                        --matched .reddington/functions.toml
-#   <SYMBOLS_SHA256>     sha256sum .reddington/symbols.toml: the project's symbol map, one name for now, ___CxxFrameHandler, the
-#                        run-time library's frame handler that a function's exception handler jumps to (reddington-x86gate rounds
-#                        writes it as accepted-symbols.toml)
+#   <BASE_COMMIT>        a full 40-character commit of the project repository. The config check requires one, but no client
+#                        reads it: the coordinator serves the base commit in its signed manifest, and the worker container checks
+#                        out that commit and checks the lists against the SHA-256 digests served with it.
+#
+# The lists are named, not pinned: .reddington/functions.toml; .reddington/open.toml, written by: reddington-x86gate open --table
+# tables/functions.csv --matched .reddington/functions.toml; and .reddington/symbols.toml, the project's symbol map, one name for
+# now, ___CxxFrameHandler, the run-time library's frame handler that a function's exception handler jumps to
+# (reddington-x86gate rounds writes it as accepted-symbols.toml).
 #
 # Everything else is real: the target hash is the SWAT.EXE pin of the public repository (orig/README.md), and the compiler hash is
 # the hash (verify.HashDir) of the Visual C++ 5.0 SP3 tree (bin, include, lib) the host stages. Symbols are named from the function
@@ -51,11 +51,8 @@ generators = ["seeds", "flags", "author"]
 shard_count = 1
 salt = "5a2b01"
 functions = "functions.toml"
-functions_sha256 = "<FUNCTIONS_SHA256>"
 open = "open.toml"
-open_sha256 = "<OPEN_SHA256>"
 symbols = "symbols.toml"
-symbols_sha256 = "<SYMBOLS_SHA256>"
 
 [agent]
 mcp = "suggested"

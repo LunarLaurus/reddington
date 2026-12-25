@@ -1,5 +1,5 @@
-// Package projecttest writes a complete project checkout for tests: a func-bytes config with a pinned function list and a
-// pinned open list, and a public server URL.
+// Package projecttest writes a complete project checkout for tests: a func-bytes config that names a function list and an
+// open list, the two lists, and a public server URL.
 package projecttest
 
 import (
@@ -17,10 +17,16 @@ const (
 	open      = "[[function]]\nname = \"fn_b\"\nsource = \"src/b.cpp\"\naddress = \"0x00402000\"\ngap = 16\n"
 )
 
-func pin(text string) string {
+func digest(text string) string {
 	sum := sha256.Sum256([]byte(text))
 	return hex.EncodeToString(sum[:])
 }
+
+// FunctionsSHA256 and OpenSHA256 are the SHA-256 of the two lists Write lays out: what a coordinator serves for them.
+func FunctionsSHA256() string { return digest(functions) }
+
+// OpenSHA256 is the SHA-256 of the open list Write lays out.
+func OpenSHA256() string { return digest(open) }
 
 // Write lays a passing project out in a new temporary directory and returns the checkout's root. extra is TOML appended to
 // the config, for example a [landing] table.
@@ -63,12 +69,10 @@ generators = ["flags"]
 shard_count = 1
 salt = "0123456789abcdef"
 functions = "functions.toml"
-functions_sha256 = %q
 open = "open.toml"
-open_sha256 = %q
 
 %s
-`, strings.Repeat("1", 64), strings.Repeat("2", 64), pin(functions), pin(open), extra)
+`, strings.Repeat("1", 64), strings.Repeat("2", 64), extra)
 	for name, text := range map[string]string{"config.toml": doc, "functions.toml": functions, "open.toml": open} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
 			t.Fatal(err)

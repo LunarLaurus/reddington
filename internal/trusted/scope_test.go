@@ -16,14 +16,16 @@ func TestTheDeclaredSourceComesFromThePinnedListNotFromTheSubmission(t *testing.
 	}
 }
 
-func TestAListThatDoesNotMatchItsPinIsRefused(t *testing.T) {
+func TestAListThatIsNotTheServedOneIsRefused(t *testing.T) {
 	dir, run, target := funcBytesSetup(t)
+	runData := served(t, dir) // the manifest the run verified, before the list was swapped
 	if err := os.WriteFile(filepath.Join(dir, "functions.toml"), []byte(listText("ww_1", "evil.cpp", 6)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	runner := &recordingRunner{}
-	_, err := run(runner, &FuncBytes{Function: "ww_1", Target: target, FunctionsFile: filepath.Join(dir, "functions.toml"), Symbols: filepath.Join(dir, "s.toml")})
-	if err == nil || !strings.Contains(err.Error(), "pinned SHA-256") || len(runner.commands) != 0 {
+	_, err := run(runner, &FuncBytes{Function: "ww_1", Target: target, FunctionsFile: filepath.Join(dir, "functions.toml"), Symbols: filepath.Join(dir, "s.toml"),
+		RunData: runData})
+	if err == nil || !strings.Contains(err.Error(), "the coordinator serves") || len(runner.commands) != 0 {
 		t.Fatalf("err = %v, commands %v", err, runner.commands)
 	}
 }

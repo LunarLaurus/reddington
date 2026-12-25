@@ -96,6 +96,16 @@ and records only the fingerprint locally. It never copies or uploads ROM bytes.
 | `generators` | array of string | Non-empty. Every entry must be in the allowlist below. |
 | `shard_count` | integer | Strictly greater than zero. |
 | `salt` | string | Non-empty hexadecimal string. Changes to it change every candidate key. |
+| `functions` | string | *Optional* (required by `func-bytes`). Bare file name of the function list in `.reddington/`. |
+| `open` | string | *Optional* (a `func-bytes` project commits one). Bare file name of the open list in `.reddington/`. |
+| `symbols` | string | *Optional.* Bare file name of the symbol map in `.reddington/`. |
+
+**No list pins.** The config names the lists and pins none of them. The coordinator serves the SHA-256 of each list at its
+base commit in the signed manifest (`functions_sha256`, `open_sha256`, `symbols_sha256`), and every client checks the lists it
+reads against those digests (see [Server](server.md#the-base-commit-and-the-lists)). The keys `work.functions_sha256`,
+`work.open_sha256` and `work.symbols_sha256` are retired: a config that still carries one is refused with a message that names
+each key, says that the coordinator serves the digests, and says to remove the lines. They were never part of the config hash
+(version 2), so removing them changes neither the hash nor the project id.
 
 **Generator allowlist** (the single source of truth is
 `config.AllowedGenerators`):
@@ -137,14 +147,14 @@ there for its `--project` and `--config-hash`. A changed label list reaches the 
 A project repository commits `.reddington/config.toml` and the files it names. `reddington-config-check project <checkout>`
 (for the project's CI) and a coordinator that keeps no clone of the repository (before it registers a project whose entry names
 a `config_path`) run the same check, `internal/projectcheck`. The server binary keeps a clone: it checks only the config file
-and reads the lists from the clone at the base commit, without checking the pins (see
+and reads the lists from the clone at the base commit, with the same list rules (see
 [Server](server.md#the-base-commit-and-the-lists)).
 
-- the config exists and validates;
-- a project whose gate works one function at a time (`build.match_gate = "func-bytes"`) names, commits and pins `work.functions`
-  and `work.open`: each must exist next to the config, parse, and match its SHA-256. A project of another gate is not required
-  to have either, but a list it names is checked in the same way;
-- a symbol map the config names (`work.symbols`) exists and matches its pin;
+- the config exists and validates (a retired list pin is refused, see "No list pins");
+- a project whose gate works one function at a time (`build.match_gate = "func-bytes"`) names and commits `work.functions`
+  and `work.open`: each must exist next to the config and parse. A project of another gate is not required to have either, but
+  a list it names is checked in the same way;
+- a symbol map the config names (`work.symbols`) exists;
 - in the project check only (`reddington-config-check project`): a committed `server.url` does not name a private, loopback
   or link-local address or a one-label name. A committed config names the project's public coordinator; a machine on the LAN
   sets its own with `--server` or `REDDINGTON_SERVER`. The coordinator does not apply this rule to its own `config_path`
@@ -225,16 +235,15 @@ records the maintainer's decisions of 2026-12-24 and 2026-12-25. Today `[server]
 **Committed config.** The server URL becomes an optional field. If the config gives no public hostname, the user must set
 one.
 
-**Generation.** `base_commit` and the list hashes are generation: they are no longer in the hash, but they are still
-fields of the committed config, and the list hashes are not yet carried on result rows. Built (slice 3): the base commit is
-state of the coordinator, kept per registration, served in the manifest and `GET /projects`, and moved by a landing's signed
-report; the coordinator reads the lists from its own clone at that commit, computes their SHA-256 itself and serves the
-digests in the signed manifest beside `base_commit` (see [Server](server.md#the-base-commit-and-the-lists)). The coordinator
-ignores the `*_sha256` pins of the config: they remain in the schema, still required beside any list the config names, until slice 4 removes them. The
-`base_commit` of the committed file is not read by the coordinator either: its initial base is the `base_commit` of its own
-server config file. Still planned: the base commit is carried in the heartbeat reply (the heartbeat is not built), slice 4
-removes the list pins from the config and moves the worker to the served hashes, and the list hashes are carried on result
-rows.
+**Generation.** `base_commit` and the list hashes are generation, not identity. Built: the base commit is state of the
+coordinator, kept per registration, served in the manifest and `GET /projects`, and moved by a landing's signed report; the
+coordinator reads the lists from its own clone at that commit, computes their SHA-256 itself and serves the digests in the
+signed manifest beside `base_commit` (see [Server](server.md#the-base-commit-and-the-lists)). The config pins no list (see "No
+list pins"), and the clients take the base and the digests from the verified manifest: the worker checks its lists against
+them, and the worker container checks out the served base before every cycle. The `base_commit` of the committed file is read
+by no client and not by the coordinator: its initial base is the `base_commit` of its own server config file. The field is still
+required by the schema. Still planned: `project.base_commit` leaves the committed config, the base commit is carried in the
+heartbeat reply (the heartbeat is not built), and the base and the list hashes are carried on result rows.
 
 ## Public boundary
 

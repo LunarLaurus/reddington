@@ -58,7 +58,7 @@ Two families of variables are not single settings:
 ## Container entrypoint variables
 
 The worker image's entrypoint scripts read a few variables of their own and turn them into flags. They are not settings of a
-command, and the commands ignore them: REDDINGTON_PROJECT_REPO, REDDINGTON_PROJECT_REF, REDDINGTON_LOOP_SLEEP,
+command, and the commands ignore them: REDDINGTON_PROJECT_REPO, REDDINGTON_LOOP_SLEEP,
 REDDINGTON_FUNCTION_BATCH, REDDINGTON_NICE, REDDINGTON_ASSET_MANIFEST, REDDINGTON_COMPILER_ASSET, REDDINGTON_COMPILER_SUBDIR
 and REDDINGTON_SUBMISSION_KEY_FILE (a Docker secret the entrypoint reads into REDDINGTON_SUBMISSION_KEY). The server image sets
 REDDINGTON_CONFIG for its entrypoint, which passes it as --config; the server itself reads REDDINGTON_SERVER_CONFIG. Where a

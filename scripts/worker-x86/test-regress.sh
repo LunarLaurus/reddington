@@ -38,7 +38,7 @@ for want in "run --rm" "--cpus 16" "--cpu-shares 2" "--memory 16g" "--read-only"
     "-v reddington-worker-x86-data:/data" "nice -n 19" "reddington-x86gate regress" "--runner wine" "--strict-paths" "REGRESS_JOBS=2"; do
     case "$calls" in *"$want"*) ;; *) fail "the docker command lacks '$want': $calls" ;; esac
 done
-# The pin of the function list comes from the host's own config in the volume, then the checkout's.
+# The config comes from the host's own config in the volume, then the checkout's.
 # shellcheck disable=SC2016
 case "$calls" in *'$DATA/config.toml'*'$DATA/tree/.reddington/config.toml'*) ;; *) fail "the config lookup order is missing: $calls" ;; esac
 case "$calls" in *"-e REDDINGTON_CONFIG"*) ;; *) fail "REDDINGTON_CONFIG is not passed on: $calls" ;; esac
@@ -83,36 +83,32 @@ cat > "$tmp/gatebin/reddington-x86gate" <<STUB
 printf '%s\n' "\$*" >> "$tmp/gate-calls"
 STUB
 chmod +x "$tmp/gatebin/reddington-x86gate"
-fpin=$(printf 'f' | sha256sum | cut -d' ' -f1)
-spin=$(printf 's' | sha256sum | cut -d' ' -f1)
 inner_run() {
     rm -f "$tmp/gate-calls"
     env -i PATH="$tmp/gatebin:/usr/bin:/bin" REGRESS_DATA="$data" REGRESS_TMP="$tmp/tmpdir" WINEPREFIX="$tmp/wine" \
         REGRESS_COMPILER_DIR="$data/compiler" REGRESS_JOBS=2 REDDINGTON_CONFIG="$data/config.toml" sh "$inner" 2>&1
 }
-# A config without a symbol map: the gate gets no --symbols.
-printf '[work]\nfunctions = "functions.toml"\nfunctions_sha256 = "%s"\n' "$fpin" > "$data/config.toml"
+# A config without a symbol map: the gate gets no --symbols. The check is offline, so no list digest is passed.
+printf '[work]\nfunctions = "functions.toml"\n' > "$data/config.toml"
 inner_run >/dev/null || fail "a config without a symbol map was refused"
-grep -q -- "--functions-sha256 $fpin" "$tmp/gate-calls" || fail "the function pin was not passed: $(cat "$tmp/gate-calls")"
+grep -q -- "--functions $tmp/tmpdir/functions.toml" "$tmp/gate-calls" || fail "the function list was not passed: $(cat "$tmp/gate-calls")"
+grep -q -- '-sha256' "$tmp/gate-calls" && fail "a list digest was passed to the offline check: $(cat "$tmp/gate-calls")"
 grep -q -- '--symbols ' "$tmp/gate-calls" && fail "--symbols was passed although the config names no map"
-# A config that pins a symbol map: the gate gets the file from the checkout and the config's pin.
-printf '[work]\nfunctions = "functions.toml"\nfunctions_sha256 = "%s"\nsymbols = "symbols.toml"\nsymbols_sha256 = "%s"\n' "$fpin" "$spin" > "$data/config.toml"
+# A config that names a symbol map: the gate gets the file from the checkout.
+printf '[work]\nfunctions = "functions.toml"\nsymbols = "symbols.toml"\n' > "$data/config.toml"
 inner_run >/dev/null || fail "a config with a symbol map was refused"
-grep -q -- "--symbols $tmp/tmpdir/symbols.toml --symbols-sha256 $spin" "$tmp/gate-calls" || fail "the symbol map was not passed: $(cat "$tmp/gate-calls")"
+grep -q -- "--symbols $tmp/tmpdir/symbols.toml " "$tmp/gate-calls" || fail "the symbol map was not passed: $(cat "$tmp/gate-calls")"
 [ -f "$tmp/tmpdir/symbols.toml" ] || fail "the symbol map was not copied out of the checkout"
-# A pinned map that is not in the checkout stops the run before the gate, and the message names the file.
+# A named map that is not in the checkout stops the run before the gate, and the message names the file.
 rm "$data/tree/.reddington/symbols.toml"
 status=0
 out=$(inner_run) || status=$?
-[ "$status" -eq 2 ] || fail "a pinned symbol map with no file ended with status $status, want 2: $out"
-case "$out" in *"pins the symbol map .reddington/symbols.toml"*) ;; *) fail "the missing symbol map is not named: $out" ;; esac
-[ ! -e "$tmp/gate-calls" ] || fail "the gate ran without the pinned symbol map"
+[ "$status" -eq 2 ] || fail "a named symbol map with no file ended with status $status, want 2: $out"
+case "$out" in *"names the symbol map .reddington/symbols.toml"*) ;; *) fail "the missing symbol map is not named: $out" ;; esac
+[ ! -e "$tmp/gate-calls" ] || fail "the gate ran without the named symbol map"
 printf '[[symbol]]\nname = "_g"\naddress = "0x00401000"\n' > "$data/tree/.reddington/symbols.toml"
-# Half a declaration, or a path instead of a file name, is refused.
-printf '[work]\nfunctions = "functions.toml"\nfunctions_sha256 = "%s"\nsymbols = "symbols.toml"\n' "$fpin" > "$data/config.toml"
-out=$(inner_run) && fail "symbols without symbols_sha256 was accepted: $out"
-[ ! -e "$tmp/gate-calls" ] || fail "the gate ran with half a symbol map declaration"
-printf '[work]\nfunctions = "functions.toml"\nfunctions_sha256 = "%s"\nsymbols = "../symbols.toml"\nsymbols_sha256 = "%s"\n' "$fpin" "$spin" > "$data/config.toml"
+# A path instead of a file name is refused.
+printf '[work]\nfunctions = "functions.toml"\nsymbols = "../symbols.toml"\n' > "$data/config.toml"
 printf '[[symbol]]
 name = "_g"
 address = "0x00401000"

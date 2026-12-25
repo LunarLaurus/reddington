@@ -30,13 +30,18 @@ func TestAnAgentDrivesAFunctionThroughTheBridge(t *testing.T) {
 	bridge := &mcp.HTTPBackend{
 		Client: h.httpServer.Client(), ServerURL: h.httpServer.URL, Identity: "ada@example.com",
 		Keys: worker.ExplicitKey{Seed: f.seed},
+		// The bridge's pinned key: the manifest a submission is scored with is verified with it.
+		ServerKey: h.signer.PublicKey(),
 		Scoring: &mcp.Scoring{
 			TreeDir: f.treeDir,
 			Base:    func(source string) (map[string][]byte, error) { return treescope.Load(f.treeDir, source) },
-			Scorer: func(_, function string) (mcp.Scorer, error) {
+			Scorer: func(_, function string, run protocol.RunData) (mcp.Scorer, error) {
+				if run.Functions != f.functionsSHA256 {
+					t.Errorf("the bridge scored with the digest %q, the coordinator serves %q", run.Functions, f.functionsSHA256)
+				}
 				return worker.NewFuncBytesScorer(f.decl.Config, worker.Options{
 					Function: function, Target: f.target, CompilerDir: f.compilerDir, FunctionsFile: f.functions,
-				})
+				}, run)
 			},
 		},
 	}

@@ -17,6 +17,7 @@ import (
 
 	"reddington/internal/config"
 	"reddington/internal/mcp"
+	"reddington/internal/protocol"
 	"reddington/internal/settings"
 	"reddington/internal/treescope"
 	"reddington/internal/worker"
@@ -32,7 +33,7 @@ type backendOptions struct {
 	RateWindow int
 	// Submit lets the submit tool score the agent's source and sign the result row with the contributor key from the
 	// environment or the OS keychain. It needs everything the worker scores with: the project config, the checkout, the
-	// target executable, the compiler directory and the pinned function list.
+	// target executable, the compiler directory and the function list (checked against the served digest on each submit).
 	Submit        bool
 	ConfigPath    string
 	TreeDir       string
@@ -134,11 +135,11 @@ func (o backendOptions) scoring() (*mcp.Scoring, error) {
 	return &mcp.Scoring{
 		TreeDir: o.TreeDir,
 		Base:    func(source string) (map[string][]byte, error) { return treescope.Load(o.TreeDir, source) },
-		Scorer: func(_, function string) (mcp.Scorer, error) {
+		Scorer: func(_, function string, run protocol.RunData) (mcp.Scorer, error) {
 			return worker.NewFuncBytesScorer(cfg, worker.Options{
 				Function: function, Target: o.Target, CompilerDir: o.CompilerDir, FunctionsFile: o.FunctionsFile,
 				SymbolsFile: o.SymbolsFile,
-			})
+			}, run)
 		},
 	}, nil
 }

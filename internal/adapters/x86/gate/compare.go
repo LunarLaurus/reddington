@@ -206,10 +206,11 @@ func fixupValue(fx object.Fixup, code []byte, address, addr uint32) uint32 {
 }
 
 // withoutPadding cuts the object's function to size when everything after size is alignment padding: the declared bytes
-// end in ret and each byte after them is nop (0x90) or int3 (0xcc), with no relocation over it. Visual C++ 6.0 pads each
-// function's COMDAT section to 16 bytes with nop inside the object, so without this a 4-byte getter is 16 bytes long.
+// end in ret or in a tail jump and each byte after them is nop (0x90) or int3 (0xcc), with no relocation over it. Visual
+// C++ 6.0 pads each function's COMDAT section to 16 bytes with nop inside the object, so without this a 4-byte getter is
+// 16 bytes long.
 func withoutPadding(f object.Function, size int) (object.Function, bool) {
-	if size < 1 || len(f.Bytes) <= size || !endsInRet(f.Bytes[:size]) {
+	if size < 1 || len(f.Bytes) <= size || (!endsInRet(f.Bytes[:size]) && !endsInTailJump(f, size)) {
 		return f, false
 	}
 	for i := size; i < len(f.Bytes); i++ {
@@ -219,6 +220,21 @@ func withoutPadding(f object.Function, size int) (object.Function, bool) {
 	}
 	f.Bytes, f.Mask = f.Bytes[:size], f.Mask[:size]
 	return f, true
+}
+
+// endsInTailJump reports whether the first size bytes end in a jump out of the function: jmp rel32 (e9) whose displacement
+// is a relocation. The relocation proves that the last four bytes are an operand and that control never runs into what
+// follows, so a jump inside the function, or an e9 that is part of another instruction, does not count.
+func endsInTailJump(f object.Function, size int) bool {
+	if size < 5 || f.Bytes[size-5] != 0xe9 {
+		return false
+	}
+	for _, fx := range f.Fixups {
+		if int(fx.Offset) == size-4 && fx.Width == 4 && fx.Relative && fx.TargetSegment == 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // endsInRet reports whether code ends in a ret instruction: c3, or c2 followed by a 16-bit count. Borland compiles a function

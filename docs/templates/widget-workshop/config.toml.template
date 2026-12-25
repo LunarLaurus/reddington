@@ -1,16 +1,15 @@
-# Widget Workshop (Maxis, 1996, Win95 build) on a Reddington host. A TEMPLATE: replace the four placeholders below and nothing else,
+# Widget Workshop (Maxis, 1996, Win95 build) on a Reddington host. A TEMPLATE: replace the two placeholders below and nothing else,
 # then keep the result on the host as /data/config.toml in the worker volume (REDDINGTON_CONFIG names another file). Do NOT
 # commit the filled file to the public project repository: <SERVER_URL> is a host name that does not belong there. The operator
 # registers the hash of the filled file with the coordinator. See docs/DEPLOYMENT-X86.md, section "A host for Widget Workshop".
 #
 #   <SERVER_URL>         the coordinator's https URL
-#   <BASE_COMMIT>        the full 40-character commit of the project repository at which the two list pins below hold. The worker
-#                        container checks out exactly this commit (REDDINGTON_PROJECT_REF overrides it), so a later push to the
-#                        project repository cannot make the pins fail.
-#   <FUNCTIONS_SHA256>   sha256sum .reddington/functions.toml
-#   <OPEN_SHA256>        sha256sum .reddington/open.toml
-#   <SYMBOLS_SHA256>     sha256sum .reddington/symbols.toml (the project's symbol map: public names and addresses of the compiler
-#                        helpers and class constructors the address-named gate cannot resolve)
+#   <BASE_COMMIT>        a full 40-character commit of the project repository. The config check requires one, but no client
+#                        reads it: the coordinator serves the base commit in its signed manifest, and the worker container checks
+#                        out that commit and checks the lists against the SHA-256 digests served with it.
+#
+# The lists are named, not pinned: functions.toml, open.toml and symbols.toml (the project's symbol map: public names and addresses
+# of the compiler helpers and class constructors the address-named gate cannot resolve) in .reddington of the project repository.
 #
 # Everything else is real: the target hash is the Win95 WIDGET.EXE pin of the public repository, and the compiler hash is the
 # hash (verify.HashDir) of the BC45 tree that reddington-assets unpacks from the Borland C++ 4.5 CD image with the rule in
@@ -52,11 +51,8 @@ generators = ["seeds", "flags", "author"]
 shard_count = 1
 salt = "0b5e11"
 functions = "functions.toml"
-functions_sha256 = "<FUNCTIONS_SHA256>"
 open = "open.toml"
-open_sha256 = "<OPEN_SHA256>"
 symbols = "symbols.toml"
-symbols_sha256 = "<SYMBOLS_SHA256>"
 
 [agent]
 mcp = "suggested"

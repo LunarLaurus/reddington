@@ -56,6 +56,9 @@ func Parse(data []byte) (*Image, error) {
 	if pe+24 > uint64(len(data)) || string(data[pe:pe+4]) != "PE\x00\x00" {
 		return nil, fmt.Errorf("%w: no PE signature (a DOS program?)", ErrNotPE32)
 	}
+	if pe+24 <= uint64(len(data)) && le.Uint16(data[pe+4:]) == 0 && le.Uint16(data[pe+20:]) == 0 {
+		return parseEarly(data, pe)
+	}
 	if m := le.Uint16(data[pe+4:]); m != machineI386 {
 		return nil, fmt.Errorf("%w: machine is %#x, want 0x14c", ErrNotPE32, m)
 	}

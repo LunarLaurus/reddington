@@ -77,8 +77,8 @@ Rules:
   and declares no pull request labels. The server also reads `[landing] pr_labels` from this file and serves them in the signed
   manifest, which is where `reddington-landing` learns the labels of its pull requests (see [Landing](LANDING.md#labels)).
   A server built without the clone (the library default, used by tests) still reads the lists from the folder of
-  `config_path` and checks them as the project's CI does (`reddington-config-check project`, see
-  [Committed project files](config-schema.md#committed-project-files)).
+  `config_path`, checks them as the project's CI does (`reddington-config-check project`, see
+  [Committed project files](config-schema.md#committed-project-files)) and serves their digests in the manifest.
 - `SaveConfig` writes atomically with owner-only permissions. Config files never
   contain private keys, contributor PATs or tokens.
 
@@ -273,13 +273,24 @@ A commit the repository does not hold, or one that is not a full 40-digit id, st
 **The lists.** The coordinator reads `.reddington/<list>` with `git show <base>:.reddington/<list>`: the function list, the
 open list and the symbol map that the config (the host copy at `config_path`) names. A list the config names that is missing at
 the commit, or a function list that does not parse (the symbol map must be present; it is not parsed), stops the start and
-refuses a move of the base. The coordinator ignores the `functions_sha256`,
-`open_sha256` and `symbols_sha256` pins of the config: it computes the SHA-256 of each list it read and serves the digests in
-the signed manifest, as `functions_sha256`, `open_sha256` and `symbols_sha256` beside `base_commit` (a field is left out when
-the project names no such list). A landing therefore needs no pin change to move the base, and the manifest then serves the
-new digest. The pin fields stay in the config schema, and the loader still requires a pin beside every list the config names
-(both or neither); the coordinator does not read their values. Slice 4 removes them and moves the worker to the served hashes. The host copy of the config stays what it was: the coordinator reads the
-labels, the kit and the identity from it.
+refuses a move of the base. The config pins no list: the coordinator computes the SHA-256 of each list it read and serves the
+digests in the signed manifest, as `functions_sha256`, `open_sha256` and `symbols_sha256` beside `base_commit` (a field is left
+out when the project names no such list). A landing therefore moves the base without touching the config, and the manifest then
+serves the new digests. The host copy of the config stays what it was: the coordinator reads the labels, the kit and the
+identity from it. A server without the clone serves the digests of the lists in the folder of `config_path`, read at start.
+
+**The clients.** Every client takes the base and the digests from the manifest, after it has verified the manifest's signature,
+and never from its own config. The worker (`reddington-worker`) checks every list it reads (`--functions`, the matched list of an
+open run, `--symbols`) against the served digest and passes that digest to the gate command (`{functions_sha256}`,
+`{symbols_sha256}`); the trusted verifier of `--process` checks the lists against the same manifest, the one the run verified.
+The agent bridge (`reddington-mcp`) fetches the manifest for every submission and verifies it with its pinned key. The worker
+container runs `reddington-worker manifest` before every cycle, moves its checkout to the served base and checks the lists there
+(see [The worker container](DEPLOYMENT-X86.md)). A list whose SHA-256 is not the served one is refused with an error that names
+the file, both digests and the base, and so is a list the coordinator serves no digest for. The worker and `reddington-worker
+manifest` verify the manifest with the key it carries, and when the project's config declares `[server] public_key` they
+require that key and refuse a manifest signed with any other. `reddington-x86gate` and its offline subcommands (`census`,
+`seeds`, `similar`, `twins`, `regress` and the others) contact no coordinator and read no config pin: a digest reaches them only
+as an explicit flag (`--functions-sha256`, `--symbols-sha256`), which the gate command of a run is given from the manifest.
 
 **Moving the base: POST /base.** When a landing merges, `reddington-landing` reports the merge commit. The body is
 `{"claim": {"project", "hash", "commit"}, "signature"}`; the signature is Ed25519 over the canonical JSON of the claim (the

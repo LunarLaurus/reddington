@@ -19,7 +19,10 @@ landed, and it deliberately keeps agents in the role of **candidate producers**.
 - `submit_candidate` writes to a local outbox JSONL. The trusted launcher signs
   and submits those rows; an agent never holds the project submission key.
 - `submit` scores and signs a result row only when the person who starts the bridge passes `--submit` together with `--config`,
-  `--tree`, `--target`, `--compiler-dir` and `--functions` (everything the worker scores with); the agent supplies no outcome and no hash. The key comes from the
+  `--tree`, `--target`, `--compiler-dir` and `--functions` (everything the worker scores with); the agent supplies no outcome and no hash.
+  For every submission the bridge fetches the project's signed manifest, verifies it with its pinned key (`--key`), and refuses
+  a `--functions` or `--symbols` file whose SHA-256 is not the one the manifest serves for it (the config pins no list); the
+  gate command gets the served digests. The key comes from the
   environment or a key file the way the worker finds it (the OS keychain only when the bridge is started with `--use-keyring`),
   is loaded at submit time, and never appears in an argument or a
   result. The lease signature the server returns for a `claim` stays inside the bridge. A row is a claim: the trusted verifier

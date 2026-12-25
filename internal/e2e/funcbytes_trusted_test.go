@@ -66,7 +66,7 @@ func TestTrustedProcessorVerifiesAFlagsMatchWithTheRealGate(t *testing.T) {
 		CreateOptions: prbot.CreateOptions{
 			Repo: "example/repo", Base: "master", Head: "reddington/flags", Title: "Reddington: verified match",
 		},
-		FuncBytes: &trusted.FuncBytes{Function: fbFunction, Target: f.target, FunctionsFile: f.functions},
+		FuncBytes: &trusted.FuncBytes{Function: fbFunction, Target: f.target, FunctionsFile: f.functions, RunData: res.RunData},
 	}
 	out, err := processor.Process(context.Background(), res.Config, f.treeDir, f.compilerDir, sub)
 	if err != nil {
@@ -85,7 +85,11 @@ func TestTrustedProcessorVerifiesAFlagsMatchWithTheRealGate(t *testing.T) {
 	if len(rec.commands) == 0 {
 		t.Fatal("the verifier ran no command")
 	}
-	for _, want := range []string{"--functions " + filepath.ToSlash(f.functions), "--functions-sha256 " + f.decl.Config.Work.FunctionsSHA256, "--runner native", "--strict-paths"} {
+	// The digest the verifier passes is the one the coordinator served in the manifest the worker verified.
+	if res.RunData.Functions != f.functionsSHA256 {
+		t.Fatalf("the run carries the digest %q, the coordinator serves %q", res.RunData.Functions, f.functionsSHA256)
+	}
+	for _, want := range []string{"--functions " + filepath.ToSlash(f.functions), "--functions-sha256 " + f.functionsSHA256, "--runner native", "--strict-paths"} {
 		if !strings.Contains(filepath.ToSlash(rec.commands[0]), want) {
 			t.Errorf("the verified command lacks %q: %s", want, rec.commands[0])
 		}
@@ -116,7 +120,7 @@ func TestTrustedProcessorRefusesAHeaderThatSmugglesASwitch(t *testing.T) {
 		ProjectID: res.ProjectID, ConfigHash: res.ConfigHash, JobKey: res.Lease.JobKey, Row: row, Candidate: candidate,
 		Identity:      attribution.Identity{Name: "Ada Lovelace", Email: "ada@example.org", Login: "ada"},
 		CreateOptions: prbot.CreateOptions{Repo: "example/repo", Base: "master", Head: "h", Title: "t"},
-		FuncBytes:     &trusted.FuncBytes{Function: fbFunction, Target: f.target, FunctionsFile: f.functions},
+		FuncBytes:     &trusted.FuncBytes{Function: fbFunction, Target: f.target, FunctionsFile: f.functions, RunData: res.RunData},
 	}
 	out, err := processor.Process(context.Background(), res.Config, f.treeDir, f.compilerDir, sub)
 	if !errors.Is(err, trusted.ErrNotVerified) || out.AcceptedRows != 0 || out.PR.URL != "" {

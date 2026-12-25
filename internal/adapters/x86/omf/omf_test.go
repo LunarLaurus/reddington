@@ -389,3 +389,30 @@ func TestSixteenBitFixupsKeepTheirKind(t *testing.T) {
 		}
 	}
 }
+
+func TestAComentRecordWithAWrongChecksumIsAccepted(t *testing.T) {
+	raw := x86fixture.OMF(twoFuncs)
+	const theadr = 10 // 3 header bytes, 6 body bytes, 1 checksum
+	// A library-module comment as Borland's librarian writes it: class 0xa3, a name, and a checksum that is wrong.
+	coment := []byte{recCOMENT, 0x09, 0x00, 0x00, 0xa3, 0x05, 'c', 'g', 'e', 't', 's', 0x72}
+	withComent := append(append(append([]byte(nil), raw[:theadr]...), coment...), raw[theadr:]...)
+	if _, err := Parse(withComent); err != nil {
+		t.Fatalf("a wrong COMENT checksum: %v", err)
+	}
+	// Any other record is still checked.
+	bad := append([]byte(nil), withComent...)
+	bad[4] ^= 0x01
+	if _, err := Parse(bad); !errors.Is(err, ErrCorrupt) {
+		t.Fatalf("want ErrCorrupt for a bad THEADR checksum, got %v", err)
+	}
+}
+
+func TestOnlyALibraryModuleCommentSkipsTheChecksum(t *testing.T) {
+	raw := x86fixture.OMF(twoFuncs)
+	const theadr = 10
+	other := []byte{recCOMENT, 0x09, 0x00, 0x00, 0xa0, 0x05, 'c', 'g', 'e', 't', 's', 0x72} // an import comment, class 0xa0
+	bad := append(append(append([]byte(nil), raw[:theadr]...), other...), raw[theadr:]...)
+	if _, err := Parse(bad); !errors.Is(err, ErrCorrupt) {
+		t.Fatalf("want ErrCorrupt for another comment class, got %v", err)
+	}
+}

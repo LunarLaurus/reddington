@@ -309,6 +309,7 @@ the Wine originals. Detail: [Client](client.md#planned-one-client-binary-not-bui
 - [Server](server.md) - endpoints, key roles, ledger and metrics
 - [Architecture](ARCHITECTURE.md) - component diagram and invariants
 - [Protocol](protocol.md) - canonical JSON, signatures, sharding, row format
+- [Release signing](release-signing.md) - signed release files and release keys, for the planned auto-update
 - [Tier 1 MCP](mcp.md) - optional agent surface and its safety envelope
 - [N64 projects (IDO 5.3)](N64-IDO53.md) - compiler assets, ROM gate, generator contract
 - [x86 projects](X86.md) - executables matched one function at a time

@@ -44,6 +44,34 @@ func TestParseRejectsUnknownFields(t *testing.T) {
 	}
 }
 
+// A config that still pins a list is refused with a message that names every retired key and says to remove it: the
+// coordinator serves the digests now, and a pin left in a config would only mislead.
+func TestParseRefusesTheRetiredListPinsByName(t *testing.T) {
+	pin := strings.Repeat("a", 64)
+	one := mustReplace(validFixtureTOML, "shard_count = 512", "shard_count = 512\nfunctions_sha256 = \""+pin+"\"")
+	_, err := Parse(one)
+	if err == nil || !strings.Contains(err.Error(), "work.functions_sha256") || !strings.Contains(err.Error(), "remove that line") ||
+		!strings.Contains(err.Error(), "signed manifest") {
+		t.Fatalf("one retired pin: %v", err)
+	}
+	all := mustReplace(validFixtureTOML, "shard_count = 512", "shard_count = 512\nfunctions_sha256 = \""+pin+"\"\nopen_sha256 = \""+
+		pin+"\"\nsymbols_sha256 = \""+pin+"\"")
+	_, err = Parse(all)
+	if err == nil || !strings.Contains(err.Error(), "remove those lines") {
+		t.Fatalf("three retired pins: %v", err)
+	}
+	for _, key := range []string{"work.functions_sha256", "work.open_sha256", "work.symbols_sha256"} {
+		if !strings.Contains(err.Error(), key) {
+			t.Errorf("the refusal does not name %s: %v", key, err)
+		}
+	}
+	// The same key outside [work] is an ordinary unknown field.
+	_, err = Parse(mustReplace(validFixtureTOML, "[project]\n", "[project]\nfunctions_sha256 = \""+pin+"\"\n"))
+	if err == nil || !strings.Contains(err.Error(), "unknown field") {
+		t.Fatalf("a pin key in [project]: %v", err)
+	}
+}
+
 func TestParseRejectsMalformedTOML(t *testing.T) {
 	tests := []struct {
 		name string

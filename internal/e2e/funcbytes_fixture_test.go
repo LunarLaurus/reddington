@@ -48,6 +48,8 @@ type funcBytesFixture struct {
 	// open is the open list beside the config, when the fixture has one.
 	open                     string
 	cfgPath, seed, projectID string
+	// functionsSHA256 and openSHA256 are the digests of the two lists, which the coordinator serves in the manifest.
+	functionsSHA256, openSHA256 string
 	// verifierKey is the key of the project\'s trusted verifier, registered with the server.
 	verifierKey ed25519.PrivateKey
 	decl        *onboarding.Project
@@ -147,7 +149,9 @@ func buildFuncBytesFixture(t *testing.T, h *harness, generators []string, verify
 	if err := os.WriteFile(f.functions, []byte(list), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// The coordinator serves the digests of the lists in its signed manifest; the config pins none.
 	listSum := sha256.Sum256([]byte(list))
+	f.functionsSHA256 = hex.EncodeToString(listSum[:])
 	openLines := ""
 	if openList != "" {
 		f.open = filepath.Join(dir, "project", "open.toml")
@@ -155,7 +159,8 @@ func buildFuncBytesFixture(t *testing.T, h *harness, generators []string, verify
 			t.Fatal(err)
 		}
 		openSum := sha256.Sum256([]byte(openList))
-		openLines = fmt.Sprintf("open = \"open.toml\"\nopen_sha256 = %q\n", hex.EncodeToString(openSum[:]))
+		f.openSHA256 = hex.EncodeToString(openSum[:])
+		openLines = "open = \"open.toml\"\n"
 	}
 
 	// The contributor's checkout.
@@ -200,10 +205,9 @@ generators = [%s]
 shard_count = 64
 salt = "0123456789abcdef"
 functions = "functions.toml"
-functions_sha256 = %q
 %s`, f.projectID, hex.EncodeToString(targetSum[:]), toolchainHash,
 		strings.ReplaceAll(verifyCommand, "{gate}", f.gate), strings.ReplaceAll(verifyCommand, "{gate}", f.gate),
-		strings.Join(quoted(generators), ", "), hex.EncodeToString(listSum[:]), openLines)
+		strings.Join(quoted(generators), ", "), openLines)
 	if err := os.WriteFile(cfgPath, []byte(document), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -225,7 +229,7 @@ functions_sha256 = %q
 	if err := h.srv.RegisterFull(server.Registration{
 		ProjectID: decl.Config.Project.ID, ConfigHash: decl.ConfigHash, HashVersion: decl.HashVersion, Repo: decl.Config.Project.Repo, BaseCommit: decl.Config.Project.BaseCommit,
 		PublicKey: pub, VerifierKey: verifierPub, ShardCount: server.DefaultShardCount, GeneratorVersions: map[string]string{},
-		RequireContributorKeys: requireKeys,
+		RequireContributorKeys: requireKeys, FunctionsSHA256: f.functionsSHA256, OpenSHA256: f.openSHA256,
 	}); err != nil {
 		t.Fatalf("Register: %v", err)
 	}

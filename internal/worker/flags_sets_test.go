@@ -9,6 +9,7 @@ import (
 
 	"reddington/internal/config"
 	"reddington/internal/engine"
+	"reddington/internal/protocol"
 )
 
 // matchedList writes a function list of one entry per switch set, the first being ww_1 (the function the run works on).
@@ -37,8 +38,7 @@ func flagNames(t *testing.T, gen engine.Generator) []string {
 func flagsConfig(compilerID, list string) (*config.Config, Options, string) {
 	cfg := &config.Config{}
 	cfg.Toolchain.CompilerID = compilerID
-	cfg.Work.FunctionsSHA256 = sha(list)
-	return cfg, Options{Function: "ww_1"}, list
+	return cfg, Options{Function: "ww_1", served: protocol.RunData{Functions: sha(list)}}, list
 }
 
 func runFlags(t *testing.T, compilerID, list string) ([]string, error) {
@@ -156,9 +156,9 @@ func TestFlagsOnAnOpenFunctionTakesItsSetsFromTheMatchedListBesideTheConfig(t *t
 		}
 		cfg := &config.Config{}
 		cfg.Toolchain.CompilerID = c.compiler
-		cfg.Work.Functions, cfg.Work.FunctionsSHA256, cfg.Work.OpenSHA256 = "functions.toml", sha(c.matched), sha(open)
+		cfg.Work.Functions = "functions.toml"
 		opts := Options{Function: "ww_1", FunctionsFile: filepath.Join(dir, "open.toml"), OpenList: true,
-			ConfigPath: filepath.Join(dir, "config.toml")}
+			ConfigPath: filepath.Join(dir, "config.toml"), served: protocol.RunData{Functions: sha(c.matched), Open: sha(open)}}
 		gen, err := newGenerator("flags", flagsBase(), cfg, opts)
 		if err != nil {
 			t.Fatalf("%s: %v", c.compiler, err)

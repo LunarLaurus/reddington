@@ -53,7 +53,7 @@ The folder is read as data, not trusted:
    After the merge, a real run finds the merge commit on the base branch (the commit whose second parent is the checked head)
    and reports it to the coordinator with `POST /base`, signed with the verifier key (see [Server](server.md#the-base-commit-and-the-lists)).
    The coordinator moves the project's base commit to it after its own checks, which include that the lists at the commit are
-   present and parse; it ignores the list pins and needs no pin change from a landing. If that report fails, the run exits with an
+   present and parse; the config pins no list, so a landing changes nothing in it. If that report fails, the run exits with an
    error that says the pull request is merged but the base was not moved, and the report holds `merge_commit` and `base_error`.
    Nothing is lost: the coordinator moves the base to any descendant of its current base, so the next landing's report carries
    the missed one with it.

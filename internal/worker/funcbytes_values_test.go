@@ -5,20 +5,20 @@ import (
 	"testing"
 
 	"reddington/internal/config"
+	"reddington/internal/protocol"
 )
 
-func TestTheDefaultScorerPassesTheListItsPinAndTheRunner(t *testing.T) {
+func TestTheDefaultScorerPassesTheListItsServedDigestAndTheRunner(t *testing.T) {
 	cfg := &config.Config{}
 	cfg.Build.VerifyCommand = "gate --functions {functions} --functions-sha256 {functions_sha256} --runner {runner}"
-	cfg.Work.FunctionsSHA256 = strings.Repeat("ab", 32)
 	cfg.Toolchain.Runner = "wine"
-	s, err := defaultFuncBytesScorer(cfg, Options{Function: "f", Target: "/t", CompilerDir: "/c", FunctionsFile: "/l/functions.toml"})
+	path, sum := listFile(t, listText)
+	s, err := defaultFuncBytesScorer(cfg, Options{Function: "f", Target: "/t", CompilerDir: "/c", FunctionsFile: path,
+		served: protocol.RunData{Functions: sum}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for k, want := range map[string]string{
-		"functions": "/l/functions.toml", "functions_sha256": strings.Repeat("ab", 32), "runner": "wine",
-	} {
+	for k, want := range map[string]string{"functions": path, "functions_sha256": sum, "runner": "wine"} {
 		if s.Values[k] != want {
 			t.Errorf("value %s = %q, want %q", k, s.Values[k], want)
 		}
@@ -39,9 +39,11 @@ func TestTheRunnerDefaultsToNative(t *testing.T) {
 
 func TestTheScorerIsBuildableOutsideThePackage(t *testing.T) {
 	cfg := &config.Config{}
-	cfg.Build.VerifyCommand = "gate --function {function}"
-	s, err := NewFuncBytesScorer(cfg, Options{Function: "f", Target: "/t", CompilerDir: "/c"})
-	if err != nil || s.Command != cfg.Build.VerifyCommand || s.Values["function"] != "f" {
+	cfg.Build.VerifyCommand = "gate --function {function} --functions {functions} --functions-sha256 {functions_sha256}"
+	path, sum := listFile(t, listText)
+	s, err := NewFuncBytesScorer(cfg, Options{Function: "f", Target: "/t", CompilerDir: "/c", FunctionsFile: path},
+		protocol.RunData{Functions: sum})
+	if err != nil || s.Command != cfg.Build.VerifyCommand || s.Values["function"] != "f" || s.Values["functions_sha256"] != sum {
 		t.Fatalf("scorer = %+v, err %v", s, err)
 	}
 	if _, ok := s.Runner.(ExecRunner); !ok {
@@ -49,41 +51,74 @@ func TestTheScorerIsBuildableOutsideThePackage(t *testing.T) {
 	}
 }
 
-func TestAnOpenListIsPinnedByItsOwnDigest(t *testing.T) {
+func TestAnOpenListGetsTheServedDigestOfTheOpenList(t *testing.T) {
 	cfg := &config.Config{}
 	cfg.Build.VerifyCommand = "gate --functions {functions} --functions-sha256 {functions_sha256}"
-	cfg.Work.FunctionsSHA256 = strings.Repeat("aa", 32)
-	cfg.Work.OpenSHA256 = strings.Repeat("bb", 32)
-	matched, err := defaultFuncBytesScorer(cfg, Options{Function: "f", Target: "/t", CompilerDir: "/c", FunctionsFile: "/l/functions.toml"})
-	if err != nil || matched.Values["functions_sha256"] != strings.Repeat("aa", 32) {
+	matchedPath, matchedSum := listFile(t, listText)
+	openPath, openSum := listFile(t, "[[function]]\nname = \"ww_1\"\nsource = \"src/ww_1.cpp\"\naddress = \"0x00401000\"\ngap = 16\n")
+	served := protocol.RunData{Functions: matchedSum, Open: openSum}
+	matched, err := defaultFuncBytesScorer(cfg, Options{Function: "f", Target: "/t", CompilerDir: "/c", FunctionsFile: matchedPath,
+		served: served})
+	if err != nil || matched.Values["functions_sha256"] != matchedSum {
 		t.Fatalf("the matched list: %v, %v", matched.Values, err)
 	}
-	open, err := defaultFuncBytesScorer(cfg, Options{Function: "f", Target: "/t", CompilerDir: "/c", FunctionsFile: "/l/open.toml", OpenList: true})
-	if err != nil || open.Values["functions_sha256"] != strings.Repeat("bb", 32) {
+	open, err := defaultFuncBytesScorer(cfg, Options{Function: "f", Target: "/t", CompilerDir: "/c", FunctionsFile: openPath, OpenList: true,
+		served: served})
+	if err != nil || open.Values["functions_sha256"] != openSum {
 		t.Fatalf("the open list: %v, %v", open.Values, err)
 	}
-	// An open list the config does not pin is refused rather than run without a pin.
-	cfg.Work.OpenSHA256 = ""
-	if _, err := defaultFuncBytesScorer(cfg, Options{Function: "f", Target: "/t", CompilerDir: "/c", FunctionsFile: "/l/open.toml", OpenList: true}); err == nil {
-		t.Fatal("an open list with no pin in the config was accepted")
+	// A list the coordinator serves no digest for is refused rather than run without one.
+	served.Open = ""
+	_, err = defaultFuncBytesScorer(cfg, Options{Function: "f", Target: "/t", CompilerDir: "/c", FunctionsFile: openPath, OpenList: true,
+		served: served})
+	if err == nil || !strings.Contains(err.Error(), "serves no SHA-256 for the open list") {
+		t.Fatalf("an open list with no served digest: %v", err)
 	}
 }
 
-func TestTheScorerFillsTheSymbolMapAndItsConfigPin(t *testing.T) {
+// The scorer checks the files it is given against the served digests itself, so a gate command that does not take the
+// digest (and the agent bridge, whose checkout goes stale after a landing) never scores a list that is not the served one.
+func TestTheScorerRefusesAListThatIsNotTheServedOne(t *testing.T) {
+	cfg := &config.Config{}
+	cfg.Build.VerifyCommand = "gate --function {function} --functions {functions}"
+	path, _ := listFile(t, listText)
+	base := strings.Repeat("c", 40)
+	_, err := defaultFuncBytesScorer(cfg, Options{Function: "f", Target: "/t", CompilerDir: "/c", FunctionsFile: path,
+		served: protocol.RunData{BaseCommit: base, Functions: strings.Repeat("0", 64)}})
+	if err == nil || !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), base) {
+		t.Fatalf("a function list that is not the served one: %v", err)
+	}
+	cfg.Work.Symbols = "symbols.toml"
+	symbols, _ := listFile(t, "[[symbol]]\nname = \"_g\"\naddress = \"0x00401000\"\n")
+	listPath, listSum := listFile(t, listText)
+	_, err = defaultFuncBytesScorer(cfg, Options{Function: "f", Target: "/t", CompilerDir: "/c", FunctionsFile: listPath,
+		SymbolsFile: symbols, served: protocol.RunData{BaseCommit: base, Functions: listSum, Symbols: strings.Repeat("0", 64)}})
+	if err == nil || !strings.Contains(err.Error(), "symbol map (work.symbols)") {
+		t.Fatalf("a symbol map that is not the served one: %v", err)
+	}
+}
+
+func TestTheScorerFillsTheSymbolMapAndItsServedDigest(t *testing.T) {
 	cfg := &config.Config{}
 	cfg.Build.VerifyCommand = "gate --symbols {symbols} --symbols-sha256 {symbols_sha256}"
-	cfg.Work.Symbols, cfg.Work.SymbolsSHA256 = "symbols.toml", strings.Repeat("cc", 32)
-	s, err := defaultFuncBytesScorer(cfg, Options{Function: "f", Target: "/t", CompilerDir: "/c", SymbolsFile: "/l/symbols.toml"})
-	if err != nil || s.Values["symbols"] != "/l/symbols.toml" || s.Values["symbols_sha256"] != strings.Repeat("cc", 32) {
+	cfg.Work.Symbols = "symbols.toml"
+	path, sum := listFile(t, "[[symbol]]\nname = \"_g\"\naddress = \"0x00401000\"\n")
+	served := protocol.RunData{Symbols: sum}
+	s, err := defaultFuncBytesScorer(cfg, Options{Function: "f", Target: "/t", CompilerDir: "/c", SymbolsFile: path, served: served})
+	if err != nil || s.Values["symbols"] != path || s.Values["symbols_sha256"] != sum {
 		t.Fatalf("values = %v, err %v", s.Values, err)
 	}
-	// A config that pins a map is never scored without the file.
-	if _, err := defaultFuncBytesScorer(cfg, Options{Function: "f", Target: "/t", CompilerDir: "/c"}); err == nil {
-		t.Fatal("a pinned symbol map with no file was accepted")
+	// A config that names a map is never scored without the file, nor without its served digest.
+	if _, err := defaultFuncBytesScorer(cfg, Options{Function: "f", Target: "/t", CompilerDir: "/c", served: served}); err == nil {
+		t.Fatal("a symbol map with no file was accepted")
 	}
-	// Without a pinned map there is nothing to fill.
-	cfg.Work.Symbols, cfg.Work.SymbolsSHA256 = "", ""
-	s, err = defaultFuncBytesScorer(cfg, Options{Function: "f", Target: "/t", CompilerDir: "/c", SymbolsFile: "/l/symbols.toml"})
+	if _, err := defaultFuncBytesScorer(cfg, Options{Function: "f", Target: "/t", CompilerDir: "/c", SymbolsFile: path}); err == nil ||
+		!strings.Contains(err.Error(), "symbol map") {
+		t.Fatalf("a symbol map with no served digest: %v", err)
+	}
+	// Without a named map there is nothing to fill.
+	cfg.Work.Symbols = ""
+	s, err = defaultFuncBytesScorer(cfg, Options{Function: "f", Target: "/t", CompilerDir: "/c", SymbolsFile: path})
 	if err != nil || s.Values["symbols_sha256"] != "" {
 		t.Fatalf("values = %v, err %v", s.Values, err)
 	}

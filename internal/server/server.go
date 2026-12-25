@@ -156,7 +156,7 @@ func New(cfg Config, opts ...Option) (*Server, error) {
 			}
 			verifierKey = ed25519.PublicKey(vk)
 		}
-		hostCfg, err := hostConfigOf(pc, cfg.AllowHTTP, srv.git == nil)
+		hostCfg, folderLists, err := hostConfigOf(pc, cfg.AllowHTTP, srv.git == nil)
 		if err != nil {
 			return nil, fmt.Errorf("project %q: %w", pc.ProjectID, err)
 		}
@@ -178,6 +178,11 @@ func New(cfg Config, opts ...Option) (*Server, error) {
 			ShardCount:             DefaultShardCount,
 			GeneratorVersions:      map[string]string{},
 		}
+		if srv.git == nil {
+			// Without the clone the manifest serves the digests of the lists in the folder of config_path.
+			h := hashesOf(folderLists)
+			reg.FunctionsSHA256, reg.OpenSHA256, reg.SymbolsSHA256 = h.functions, h.open, h.symbols
+		}
 		if err := srv.RegisterFull(reg); err != nil {
 			return nil, fmt.Errorf("project %q: %w", pc.ProjectID, err)
 		}
@@ -196,32 +201,37 @@ func New(cfg Config, opts ...Option) (*Server, error) {
 // are not part of that hash: they are read from the file as it is when the server starts.
 //
 // With lists true (the coordinator keeps no clone) the folder of config_path must also hold the lists the config names, and
-// they must match their pins, as the project's CI requires (reddington-config-check project). With lists false the lists are
-// the clone's business (see projectBase.listsAt) and only the config file is checked here.
-func hostConfigOf(pc ProjectConfig, allowHTTP, lists bool) (*config.Config, error) {
+// they must parse, as the project's CI requires (reddington-config-check project); their text is returned, and the manifest
+// serves their digests. With lists false the lists are the clone's business (see projectBase.listsAt) and only the config
+// file is checked here.
+func hostConfigOf(pc ProjectConfig, allowHTTP, lists bool) (*config.Config, projectcheck.Lists, error) {
 	if pc.ConfigPath == "" {
-		return nil, nil
+		return nil, projectcheck.Lists{}, nil
 	}
-	check := projectcheck.ConfigOnly
+	opts := config.Options{AllowHTTP: allowHTTP}
+	var cfg *config.Config
+	var read projectcheck.Lists
+	var err error
 	if lists {
-		check = projectcheck.Config
+		cfg, read, err = projectcheck.ConfigLists(pc.ConfigPath, opts)
+	} else {
+		cfg, err = projectcheck.ConfigOnly(pc.ConfigPath, opts)
 	}
-	cfg, err := check(pc.ConfigPath, config.Options{AllowHTTP: allowHTTP})
 	if err != nil {
-		return nil, fmt.Errorf("config_path: %w", err)
+		return nil, projectcheck.Lists{}, fmt.Errorf("config_path: %w", err)
 	}
 	if cfg.Project.ID != pc.ProjectID {
-		return nil, fmt.Errorf("config_path: the file names project %q, but the project is registered as %q",
+		return nil, projectcheck.Lists{}, fmt.Errorf("config_path: the file names project %q, but the project is registered as %q",
 			cfg.Project.ID, pc.ProjectID)
 	}
 	hash, err := config.ConfigHash(cfg)
 	if err != nil {
-		return nil, fmt.Errorf("config_path: %w", err)
+		return nil, projectcheck.Lists{}, fmt.Errorf("config_path: %w", err)
 	}
 	if !strings.EqualFold(hash, pc.ConfigHash) {
-		return nil, errors.New("config_path: the file does not hash to config_hash")
+		return nil, projectcheck.Lists{}, errors.New("config_path: the file does not hash to config_hash")
 	}
-	return cfg, nil
+	return cfg, read, nil
 }
 
 func loadLedger(path string) ([]protocol.LedgerEvent, error) {

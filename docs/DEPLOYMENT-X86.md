@@ -120,21 +120,25 @@ The worker hashes `/data/target` before it scores anything and refuses a file wh
 list (`internal/worker/funcbytes.go`, `checkTarget`: "the target executable has SHA-256 ..., which is not in the config's
 [target] sha256 list"); the trusted verifier checks the same list again on its own copy.
 
-**The config.** `docs/templates/widget-workshop/config.toml.template` is the example's project config for this host. Replace its five
-placeholders (`<SERVER_URL>`, `<BASE_COMMIT>`, `<FUNCTIONS_SHA256>`, `<OPEN_SHA256>` and `<SYMBOLS_SHA256>`, the last three with
-`sha256sum` of the two lists and the symbol map) on the host and put the result in the volume. It is **not** committed to the public project repository, because the
-server URL is an internal host name:
+**The config.** `docs/templates/widget-workshop/config.toml.template` is the example's project config for this host. Replace its two
+placeholders (`<SERVER_URL>` and `<BASE_COMMIT>`) on the host and put the result in the volume. The config names the two lists
+and the symbol map and pins none of them: the coordinator serves their SHA-256 in its signed manifest. It is **not** committed to
+the public project repository, because the server URL is an internal host name:
 
 ```sh
 scripts/worker-x86/stage-compiler.sh /path/to/config.toml config.toml        # /data/config.toml
 ```
 
-**Which commit.** The container checks out the commit of the project repository named by `REDDINGTON_PROJECT_REF`, else the
-config's `project.base_commit` when it is a full 40-character commit id, else the default branch
-(`docker/worker-x86/checkout.sh`). Put the commit at which the two list pins hold in `<BASE_COMMIT>`: without it the default
-branch would be cloned and every pin would fail after the next push to the project repository. After the checkout the
-entrypoint compares `.reddington/functions.toml` and `.reddington/open.toml` with the config's pins and stops with a
-"pin drift" error that names the file, both digests and the cure.
+**Which commit.** The one the coordinator serves (`docker/worker-x86/checkout.sh`). The container clones the project repository
+once, then before every cycle runs `reddington-worker manifest`, which fetches the coordinator's signed manifest and verifies its
+signature (with the config's `[server] public_key` when the config declares one) before it prints the base commit and the SHA-256
+of each list. The container moves the tree to that base, fetching the one commit when the tree is not at it, and compares every
+list the config names (`.reddington/functions.toml`, `.reddington/open.toml`, the symbol map) with the digest served for it. A
+list that differs, is missing, or has no served digest stops the container with status 64 and an error that names the file,
+both digests and the base; nothing falls back to a digest in the config, which holds none. A landing moves the base, and the
+next cycle follows it with no restart. A coordinator that cannot be reached skips the cycle (status 1) and leaves the tree where
+it is. The config's `project.base_commit` is not read for this; the config check still requires one, so `<BASE_COMMIT>` is any
+full commit of the repository. `REDDINGTON_PROJECT_REF`, which once named the commit, is refused at start.
 
 The entrypoint (`docker/worker-x86/config.sh`) reads the project config from, in order: `REDDINGTON_CONFIG` (it must exist),
 `/data/config.toml`, and only then `.reddington/config.toml` of the checkout. With none of the three it stops with an error that
@@ -161,12 +165,12 @@ covers all of them; a shared file would need a placeholder for each, and the has
 They differ from the Borland template in three ways. There is no asset manifest: the Visual C++ trees are not downloaded by the
 image, the host stages them by hand into `/data/compiler` (`scripts/worker-x86/stage-compiler.sh /path/to/tree compiler`), and the
 config pins the tree by `compiler_dir_sha256`, the `verify.HashDir` of what the worker gets. The gate takes symbols from the
-function names (`--symbols-from-names`). The `swat2` template also pins a symbol map, `.reddington/symbols.toml` (it holds one
-name for now, `___CxxFrameHandler`), so it carries a `<SYMBOLS_SHA256>` placeholder; the `simant` and `true-love` templates have
-no symbol map and no `symbols` pin. And the gate is given the compiler profile (`--compiler`), which also fixes the object format.
+function names (`--symbols-from-names`). The `swat2` template also names a symbol map, `.reddington/symbols.toml` (it holds one
+name for now, `___CxxFrameHandler`); the `simant` and `true-love` templates have no symbol map. And the gate is given the
+compiler profile (`--compiler`), which also fixes the object format.
 
-Four placeholders remain in `simant` and `true-love`: `<SERVER_URL>`, `<BASE_COMMIT>`, `<FUNCTIONS_SHA256>` and `<OPEN_SHA256>`;
-`swat2` has a fifth, `<SYMBOLS_SHA256>`. The open list is written by
+Two placeholders remain in each: `<SERVER_URL>` and `<BASE_COMMIT>`. The lists are named, not pinned: the coordinator serves
+their SHA-256 in its signed manifest. The open list is written by
 `reddington-x86gate open --table tables/functions.csv --matched .reddington/functions.toml` (section "The open list" of
 `docs/X86.md`). A filled file is checked with `reddington-config-check`, which prints the project id and the hash to register.
 The compiler hashes depend on the exact tree: the Visual C++ 5.0 SP3 tree (`bin`, `include`, `lib`) is
@@ -190,11 +194,11 @@ The container has no OS keychain, so the key is read from the environment, which
 Do not put the key in a file in the repository or in a `.env` that is committed. Prefer `REDDINGTON_SUBMISSION_KEY_FILE` with a
 Docker secret or a file outside the repository.
 
-Optional: `REDDINGTON_PROJECT_ID`, `REDDINGTON_PROJECT_REF` (branch, tag or commit), `REDDINGTON_LOOP_SLEEP` (seconds between worker runs,
+Optional: `REDDINGTON_PROJECT_ID`, `REDDINGTON_LOOP_SLEEP` (seconds between worker runs,
 default 60; `0` runs once and exits), `REDDINGTON_NICE` (default 19), and the compiler settings `REDDINGTON_ASSET_MANIFEST`,
 `REDDINGTON_COMPILER_ASSET`, `REDDINGTON_COMPILER_SUBDIR` and `REDDINGTON_ASSET_TOKEN`, and `REDDINGTON_CONFIG` (section 3).
 
-**Open functions.** A project whose config pins an open list (`work.open`) runs in function mode. Each cycle the container asks the
+**Open functions.** A project whose config names an open list (`work.open`) runs in function mode. Each cycle the container asks the
 coordinator `GET /bands` (is there open work at all), then walks `.reddington/open.toml` in the checkout from where the last cycle
 stopped (the position is kept in `/data/open-cursor`). For each function the coordinator still offers (`GET /packet` answers 200;
 a function the trusted verifier confirmed answers 404) it runs `reddington-worker --function NAME --target /data/target

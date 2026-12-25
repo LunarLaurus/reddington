@@ -3,12 +3,12 @@ package msvc
 import "testing"
 
 func TestSwitchAllowList(t *testing.T) {
-	for _, s := range []string{"/O2", "/Gy", "-O2", "/GR-"} {
+	for _, s := range []string{"/O2", "/Gy", "-O2", "/GR-", "/Oa", "/Ow", "/Ow-", "/Zp1"} {
 		if err := (Family{}).CheckSwitches([]string{s}); err != nil {
 			t.Errorf("%s refused for coff: %v", s, err)
 		}
 	}
-	for _, s := range []string{"/Fo:x", "/Fe", "/I.", "/D", "/FI", "@r", "/link", "/Tc", "/Zi"} {
+	for _, s := range []string{"/Fo:x", "/Fe", "/I.", "/D", "/FI", "@r", "/link", "/Tc", "/Zi", "/Oafile", "/O"} {
 		if err := (Family{}).CheckSwitches([]string{s}); err == nil {
 			t.Errorf("%q accepted for coff", s)
 		}

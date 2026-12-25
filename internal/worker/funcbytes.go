@@ -270,19 +270,27 @@ func defaultFuncBytesScorer(cfg *config.Config, opts Options) (FuncBytesScorer, 
 	if runner == "" {
 		runner = "native"
 	}
-	pin, err := functionsPin(cfg, opts)
-	if err != nil {
-		return FuncBytesScorer{}, err
-	}
 	values := map[string]string{
 		"function": opts.Function, "target": opts.Target, "compiler_dir": opts.CompilerDir,
-		"functions": opts.FunctionsFile, "functions_sha256": pin, "runner": runner,
+		"functions": opts.FunctionsFile, "runner": runner,
+	}
+	// The digests the gate command checks the lists against are the coordinator's, from the manifest the run verified. A run
+	// that gives a list never goes without its digest; a command that uses {functions_sha256} without a list fails to expand.
+	// The files are checked here as well, so a command that takes no digest never scores a list that is not the served one.
+	if opts.FunctionsFile != "" {
+		if _, err := readServed(opts, runList(opts), opts.FunctionsFile); err != nil {
+			return FuncBytesScorer{}, fmt.Errorf("worker: %w", err)
+		}
+		values["functions_sha256"] = opts.served.Digest(runList(opts))
 	}
 	if cfg.Work.Symbols != "" {
 		if opts.SymbolsFile == "" {
-			return FuncBytesScorer{}, errors.New("worker: the config pins a symbol map (work.symbols) but no --symbols file was given")
+			return FuncBytesScorer{}, errors.New("worker: the config names a symbol map (work.symbols) but no --symbols file was given")
 		}
-		values["symbols_sha256"] = cfg.Work.SymbolsSHA256
+		if _, err := readServed(opts, protocol.ListSymbols, opts.SymbolsFile); err != nil {
+			return FuncBytesScorer{}, fmt.Errorf("worker: %w", err)
+		}
+		values["symbols_sha256"] = opts.served.Symbols
 	}
 	if opts.SymbolsFile != "" {
 		values["symbols"] = opts.SymbolsFile
@@ -291,7 +299,9 @@ func defaultFuncBytesScorer(cfg *config.Config, opts Options) (FuncBytesScorer, 
 }
 
 // NewFuncBytesScorer builds the scorer a func-bytes run uses: the project's pinned verify command run by the exec runner.
-// The agent bridge uses it too, so a candidate is scored by exactly what the worker and the trusted verifier run.
-func NewFuncBytesScorer(cfg *config.Config, opts Options) (FuncBytesScorer, error) {
+// The agent bridge uses it too, so a candidate is scored by exactly what the worker and the trusted verifier run. run is the
+// run data of a manifest the caller verified: the list digests the command is given come from it.
+func NewFuncBytesScorer(cfg *config.Config, opts Options, run protocol.RunData) (FuncBytesScorer, error) {
+	opts.served = run
 	return defaultFuncBytesScorer(cfg, opts)
 }

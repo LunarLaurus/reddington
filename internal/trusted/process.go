@@ -42,19 +42,23 @@ type Submission struct {
 }
 
 // FuncBytes is what the verifier needs to repeat the gate for one function: where the function is and which files on the
-// verifier's own machine to use. The pins (the function list's SHA-256, the target's SHA-256 list) and the runner come
-// from the config, never from the caller, and the compiler directory is the toolchain directory Process is given.
+// verifier's own machine to use. The target's SHA-256 list and the runner come from the config; the lists' SHA-256 come from
+// the coordinator's signed manifest (RunData), never from the config; the compiler directory is the toolchain directory
+// Process is given.
 type FuncBytes struct {
 	// Function is the name of the function's entry in the function list.
 	Function string
 	// Target is the verifier's copy of the executable. Its SHA-256 must be one the config's [target] lists.
 	Target string
-	// FunctionsFile is the pinned function list, outside the scratch tree.
+	// FunctionsFile is the function list, outside the scratch tree.
 	FunctionsFile string
 	// Symbols is an optional symbol map for the {symbols} placeholder.
 	Symbols string
-	// OpenList says FunctionsFile is the pinned list of open functions: the config's work.open_sha256 pins it.
+	// OpenList says FunctionsFile is the list of open functions, checked against the manifest's digest of the open list.
 	OpenList bool
+	// RunData is the base commit and the list digests of the manifest the caller verified before the run (worker.Result
+	// carries it). Every list the verification reads must have the digest it serves; a list with none is refused.
+	RunData protocol.RunData
 }
 
 // Sink receives a row only after it has passed the authoritative gate and a
@@ -261,8 +265,8 @@ func RealPRCreatorWith(keyring platform.Keyring, service, user, baseURL string, 
 	return creator, nil
 }
 
-// fillFuncBytes sets the placeholder data of a func-bytes verification: the typed data from the caller, the pins and the
-// runner from the config, and the toolchain directory as the compiler directory.
+// fillFuncBytes sets the placeholder data of a func-bytes verification: the typed data from the caller, the list digests from
+// the verified manifest, the runner from the config, and the toolchain directory as the compiler directory.
 // fillFuncBytes fills the function-scoped part of the verify input and returns the function's size as the gate will hold it to:
 // the listed size, or for an open function the size its header declares (0 when there is none).
 func fillFuncBytes(in *verify.Input, cfg *config.Config, fb *FuncBytes, toolchainDir string) (int, error) {
@@ -277,26 +281,37 @@ func fillFuncBytes(in *verify.Input, cfg *config.Config, fb *FuncBytes, toolchai
 		runner = "native"
 	}
 	in.Function, in.Target, in.CompilerDir = fb.Function, fb.Target, toolchainDir
-	pin := cfg.Work.FunctionsSHA256
+	kind := protocol.ListFunctions
 	if fb.OpenList {
-		if cfg.Work.OpenSHA256 == "" {
-			return 0, errors.New("trusted: the config pins no open list (work.open_sha256)")
-		}
-		pin = cfg.Work.OpenSHA256
+		kind = protocol.ListOpen
 	}
-	in.Functions, in.FunctionsSHA256, in.Symbols = fb.FunctionsFile, pin, fb.Symbols
-	if cfg.Work.Symbols != "" {
-		// The pin is the config's, never the caller's. A config that pins a symbol map is never verified without the file.
-		if fb.Symbols == "" {
-			return 0, errors.New("trusted: the config pins a symbol map (work.symbols) but the submission names no symbol file")
-		}
-		in.SymbolsSHA256 = cfg.Work.SymbolsSHA256
+	// The function's declared source defines the scope of the tree the gate sees. It comes from the list, which the verifier
+	// reads and checks against the digest the manifest serves, never from the submission.
+	raw, err := gate.ReadPinned(fb.FunctionsFile, "")
+	if err == nil {
+		err = fb.RunData.CheckList(kind, fb.FunctionsFile, raw)
 	}
-	// The function's declared source defines the scope of the tree the gate sees. It comes from the pinned list, which the
-	// verifier reads and checks against the config's pin, never from the submission.
-	list, err := gate.LoadFunctions(fb.FunctionsFile, pin)
 	if err != nil {
 		return 0, fmt.Errorf("trusted: %w", err)
+	}
+	in.Functions, in.FunctionsSHA256, in.Symbols = fb.FunctionsFile, fb.RunData.Digest(kind), fb.Symbols
+	if cfg.Work.Symbols != "" {
+		// A config that names a symbol map is never verified without the file, and the file has the served digest.
+		if fb.Symbols == "" {
+			return 0, errors.New("trusted: the config names a symbol map (work.symbols) but the submission names no symbol file")
+		}
+		symbols, err := gate.ReadPinned(fb.Symbols, "")
+		if err == nil {
+			err = fb.RunData.CheckList(protocol.ListSymbols, fb.Symbols, symbols)
+		}
+		if err != nil {
+			return 0, fmt.Errorf("trusted: %w", err)
+		}
+		in.SymbolsSHA256 = fb.RunData.Symbols
+	}
+	list, err := gate.ParseFunctions(raw)
+	if err != nil {
+		return 0, fmt.Errorf("trusted: function list: %w", err)
 	}
 	fn, err := gate.FindFunction(list, fb.Function)
 	if err != nil {

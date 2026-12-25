@@ -82,7 +82,7 @@ func (Family) AbsoluteSymbol(name string) (uint32, bool) {
 
 // switches lists the cl.exe switches that change code generation only.
 var switches = regexp.MustCompile(`^[/-](` + strings.Join([]string{
-	`O[12dxsty]-?`, `Ob[012]`, `O[gi]-?`, `Oy-?`,
+	`O[12dxsty]-?`, `Ob[012]`, `O[agiw]-?`, `Oy-?`,
 	`G[3-6BdrzyFRSsX]-?`, `GX-?`, `GR-?`, `Gy-?`, `GF`,
 	`M[LT]d?`, `MDd?`, `W[0-4]`, `w`, `Za`, `Ze`, `Zp(1|2|4|8|16)?`, `EHsc?`, `arch:[A-Za-z0-9]+`,
 }, `|`) + `)$`)

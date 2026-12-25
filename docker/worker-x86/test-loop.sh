@@ -1,5 +1,5 @@
 #!/bin/sh
-# Test of loop.sh, the loop of entrypoint.sh: a cycle that ends with status 64 (a setting or a pinned file is wrong) stops the
+# Test of loop.sh, the loop of entrypoint.sh: a cycle that ends with status 64 (a setting or a list is wrong) stops the
 # container even when it would otherwise sleep and go on; any other status goes on after the sleep. No docker, no network.
 # Run:  sh docker/worker-x86/test-loop.sh
 set -eu

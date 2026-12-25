@@ -28,13 +28,13 @@ func (r *recordingRunner) Run(dir, command string, env []string) (string, string
 	return "SAME", "", nil
 }
 
-// writeFunctionList writes a one-entry function list and returns its SHA-256, the pin a config would carry.
+// writeFunctionList writes a one-entry function list and returns its SHA-256, the digest a coordinator would serve.
 func writeFunctionList(t *testing.T, path, name, source string) string {
 	t.Helper()
 	return writeListText(t, path, listText(name, source, 6))
 }
 
-// listText is a one-entry function list. A different size gives a different file, so a different pin.
+// listText is a one-entry function list. A different size gives a different file, so a different digest.
 func listText(name, source string, size int) string {
 	lines := []string{
 		"[[function]]",
@@ -48,7 +48,7 @@ func listText(name, source string, size int) string {
 	return strings.Join(lines, "\n")
 }
 
-// openListText is the pinned open list the fixtures write beside the matched list; openListSHA is its pin.
+// openListText is the open list the fixtures write beside the matched list; openListSHA is its digest.
 var (
 	openListText = listText("ww_1", "f.cpp", 7)
 	openListSHA  = func() string { sum := sha256.Sum256([]byte(openListText)); return hex.EncodeToString(sum[:]) }()
@@ -61,6 +61,15 @@ func writeListText(t *testing.T, path, text string) string {
 	}
 	sum := sha256.Sum256([]byte(text))
 	return hex.EncodeToString(sum[:])
+}
+
+// fixtureBase is the base commit the fixture's manifest serves.
+var fixtureBase = strings.Repeat("b", 40)
+
+// served is the run data of the fixture's manifest: the base and the digest of the function list in dir.
+func served(t *testing.T, dir string) protocol.RunData {
+	t.Helper()
+	return protocol.RunData{BaseCommit: fixtureBase, Functions: functionsPin(t, dir)}
 }
 
 // functionsPin is the SHA-256 of the matched function list the fixture wrote in dir.
@@ -89,7 +98,7 @@ func funcBytesSetupPatch(t *testing.T, patch map[string][]byte, mutate ...func(*
 		"--functions-sha256 {functions_sha256} --runner {runner} --symbols {symbols}"
 	cfg.Toolchain.Runner = "wine"
 	dir := t.TempDir()
-	cfg.Work.FunctionsSHA256 = writeFunctionList(t, filepath.Join(dir, "functions.toml"), "ww_1", "f.cpp")
+	writeFunctionList(t, filepath.Join(dir, "functions.toml"), "ww_1", "f.cpp")
 	writeListText(t, filepath.Join(dir, "open.toml"), openListText)
 	target = filepath.Join(dir, "WIDGET.EXE")
 	if err := os.WriteFile(target, []byte("the pinned exe"), 0o600); err != nil {
@@ -114,7 +123,11 @@ func funcBytesSetupPatch(t *testing.T, patch map[string][]byte, mutate ...func(*
 	for _, m := range mutate {
 		m(cfg)
 	}
+	// A FuncBytes without run data gets the fixture's manifest (served); a test that needs other digests gives its own.
 	run = func(runner verify.Runner, fb *FuncBytes, opts ...Option) (Result, error) {
+		if fb != nil && fb.RunData == (protocol.RunData{}) {
+			fb.RunData = served(t, dir)
+		}
 		sub := Submission{
 			ProjectID: "p", ConfigHash: "h", JobKey: "j", Row: protocol.ResultRow{Key: "k", Outcome: "match"},
 			Candidate:     engine.Candidate{Name: "flags:-3 -O1", Kind: "flags", Files: patch},
@@ -127,7 +140,7 @@ func funcBytesSetupPatch(t *testing.T, patch map[string][]byte, mutate ...func(*
 	return dir, run, target
 }
 
-func TestAFuncBytesSubmissionFillsEveryPlaceholderFromTypedDataAndTheConfig(t *testing.T) {
+func TestAFuncBytesSubmissionFillsEveryPlaceholderFromTypedDataTheManifestAndTheConfig(t *testing.T) {
 	dir, run, target := funcBytesSetup(t)
 	runner := &recordingRunner{}
 	_, err := run(runner, &FuncBytes{
@@ -178,52 +191,85 @@ func TestTheTargetMustBeThePinnedFile(t *testing.T) {
 	}
 }
 
-func TestAnOpenFunctionIsVerifiedAgainstTheOpenListsPin(t *testing.T) {
+func TestAnOpenFunctionIsRefusedWithoutTheServedDigestOfTheOpenList(t *testing.T) {
 	dir, run, target := funcBytesSetup(t)
 	runner := &recordingRunner{}
 	fb := &FuncBytes{Function: "ww_1", Target: target, FunctionsFile: filepath.Join(dir, "open.toml"), Symbols: filepath.Join(dir, "s.toml"), OpenList: true}
-	if _, err := run(runner, fb); err == nil || len(runner.commands) != 0 {
-		t.Fatalf("an open list the config does not pin: err %v, commands %v", err, runner.commands)
+	if _, err := run(runner, fb); err == nil || !strings.Contains(err.Error(), "serves no SHA-256 for the open list") ||
+		len(runner.commands) != 0 {
+		t.Fatalf("an open list the manifest serves no digest for: err %v, commands %v", err, runner.commands)
 	}
 }
 
-func TestAnOpenListRunUsesTheOpenPinInTheCommand(t *testing.T) {
-	dir, run, target := funcBytesSetup(t, func(c *config.Config) { c.Work.OpenSHA256 = openListSHA })
+func TestAnOpenListRunUsesTheServedOpenDigestInTheCommand(t *testing.T) {
+	dir, run, target := funcBytesSetup(t)
 	runner := &recordingRunner{}
-	fb := &FuncBytes{Function: "ww_1", Target: target, FunctionsFile: filepath.Join(dir, "open.toml"), Symbols: filepath.Join(dir, "s.toml"), OpenList: true}
+	run2 := served(t, dir)
+	run2.Open = openListSHA
+	fb := &FuncBytes{Function: "ww_1", Target: target, FunctionsFile: filepath.Join(dir, "open.toml"), Symbols: filepath.Join(dir, "s.toml"), OpenList: true,
+		RunData: run2}
 	if _, err := run(runner, fb); err != nil {
 		t.Fatal(err)
 	}
 	got := runner.commands[0]
 	if !strings.Contains(got, "--functions-sha256 "+openListSHA) || strings.Contains(got, functionsPin(t, dir)) {
-		t.Fatalf("the command uses the wrong pin: %s", got)
+		t.Fatalf("the command uses the wrong digest: %s", got)
 	}
 }
 
-func TestTheSymbolMapPinComesFromTheConfig(t *testing.T) {
-	pin := strings.Repeat("7", 64)
+// A list that is not the one the coordinator serves is refused before the gate runs, and the message names the file, both
+// digests and the base. The config holds no pin to fall back to.
+func TestAListWhoseDigestIsNotTheServedOneIsRefusedBeforeTheGate(t *testing.T) {
+	dir, run, target := funcBytesSetup(t)
+	runner := &recordingRunner{}
+	other := served(t, dir)
+	other.Functions = strings.Repeat("0", 64)
+	file := filepath.Join(dir, "functions.toml")
+	_, err := run(runner, &FuncBytes{Function: "ww_1", Target: target, FunctionsFile: file, RunData: other})
+	if err == nil || len(runner.commands) != 0 {
+		t.Fatalf("err = %v, commands %v", err, runner.commands)
+	}
+	for _, want := range []string{file, functionsPin(t, dir), strings.Repeat("0", 64), fixtureBase} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("the refusal does not name %q: %v", want, err)
+		}
+	}
+}
+
+func TestTheSymbolMapDigestComesFromTheManifest(t *testing.T) {
 	dir, run, target := funcBytesSetup(t, func(c *config.Config) {
-		c.Work.Symbols, c.Work.SymbolsSHA256 = "symbols.toml", pin
+		c.Work.Symbols = "symbols.toml"
 		c.Build.VerifyCommand += " --symbols-sha256 {symbols_sha256}"
 	})
+	symbols := filepath.Join(dir, "symbols.toml")
+	digest := writeListText(t, symbols, "[[symbol]]\nname = \"g\"\naddress = \"0x00403000\"\n")
 	runner := &recordingRunner{}
-	fb := &FuncBytes{Function: "ww_1", Target: target, FunctionsFile: filepath.Join(dir, "functions.toml"), Symbols: filepath.Join(dir, "symbols.toml")}
+	runData := served(t, dir)
+	runData.Symbols = digest
+	fb := &FuncBytes{Function: "ww_1", Target: target, FunctionsFile: filepath.Join(dir, "functions.toml"), Symbols: symbols, RunData: runData}
 	if _, err := run(runner, fb); err != nil {
 		t.Fatalf("Process: %v", err)
 	}
-	if got := runner.commands[0]; !strings.Contains(got, "--symbols-sha256 "+pin) {
-		t.Fatalf("the command does not carry the config's symbol map pin: %s", got)
+	if got := runner.commands[0]; !strings.Contains(got, "--symbols-sha256 "+digest) {
+		t.Fatalf("the command does not carry the served digest of the symbol map: %s", got)
+	}
+	// A map that is not the served one is refused before the gate.
+	runner = &recordingRunner{}
+	runData.Symbols = strings.Repeat("7", 64)
+	fb.RunData = runData
+	if _, err := run(runner, fb); err == nil || !strings.Contains(err.Error(), "symbol map (work.symbols)") || len(runner.commands) != 0 {
+		t.Fatalf("a symbol map that is not the served one: err %v, commands %v", err, runner.commands)
 	}
 }
 
-func TestAConfigThatPinsASymbolMapRefusesASubmissionWithoutTheFile(t *testing.T) {
+func TestAConfigThatNamesASymbolMapRefusesASubmissionWithoutTheFile(t *testing.T) {
 	_, run, target := funcBytesSetup(t, func(c *config.Config) {
-		c.Work.Symbols, c.Work.SymbolsSHA256 = "symbols.toml", strings.Repeat("7", 64)
+		c.Work.Symbols = "symbols.toml"
 	})
 	runner := &recordingRunner{}
 	dir := filepath.Dir(target)
 	fb := &FuncBytes{Function: "ww_1", Target: target, FunctionsFile: filepath.Join(dir, "functions.toml")}
 	if _, err := run(runner, fb); err == nil || len(runner.commands) != 0 {
-		t.Fatalf("err = %v, commands %v: the gate ran without the pinned symbol map", err, runner.commands)
+		t.Fatalf("err = %v, commands %v: the gate ran without the symbol map", err, runner.commands)
 	}
 }

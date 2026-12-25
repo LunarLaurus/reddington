@@ -25,6 +25,8 @@ type realServer struct {
 	http        *httptest.Server
 	projectPriv ed25519.PrivateKey
 	hash        string
+	// serverKey is the key the coordinator signs its manifests with.
+	serverKey ed25519.PublicKey
 }
 
 func newRealServer(t *testing.T, require bool, wrap func(http.Handler) http.Handler) *realServer {
@@ -52,7 +54,7 @@ func newRealServer(t *testing.T, require bool, wrap func(http.Handler) http.Hand
 	}
 	ts := httptest.NewServer(h)
 	t.Cleanup(ts.Close)
-	return &realServer{srv: srv, http: ts, projectPriv: priv, hash: hash}
+	return &realServer{srv: srv, http: ts, projectPriv: priv, hash: hash, serverKey: signer.PublicKey()}
 }
 
 func (r *realServer) admin(t *testing.T, method, path string, body any) (int, []byte) {

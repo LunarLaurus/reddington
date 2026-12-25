@@ -1,7 +1,6 @@
 package main
 
 import (
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -9,7 +8,6 @@ import (
 	"reddington/internal/adapters/x86/libmatch"
 	"reddington/internal/adapters/x86/ne"
 	"reddington/internal/adapters/x86/omf"
-	"reddington/internal/settings"
 )
 
 // verdictNames are the words libmap prints for each verdict.
@@ -18,29 +16,14 @@ var verdictNames = map[libmatch.Verdict]string{
 	libmatch.TooShort: "TOO-SHORT", libmatch.Unreadable: "UNREADABLE",
 }
 
-// runLibmap finds where the modules of one or more OMF libraries sit in one code segment of a 16-bit program: a line
+// libmapNE finds where the modules of one or more OMF libraries sit in one code segment of a 16-bit program: a line
 // per code segment of each module, a summary, and the ranges of the segment the placed modules cover. A module the
 // program did not link is ABSENT, which is no failure; the exit is 3 (a usage error) only when an input cannot be read.
-func runLibmap(args []string, stdout, stderr io.Writer) int {
-	flags := flag.NewFlagSet("reddington-x86gate libmap", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
-	set := settings.New(flags, settings.ProcessEnv)
-	target := set.String(settings.Target)
-	segment := set.Int(settings.X86Segment)
-	libs := set.List(settings.X86Lib)
-	if err := set.Parse(args); err != nil {
-		return usageError(stderr, "libmap: "+err.Error())
-	}
-	if *target == "" || *segment < 1 || len(*libs) == 0 {
+// It is the 16-bit mode of libmatch, and what the libmap command, kept as an alias, has always done.
+func libmapNE(img *ne.Image, segmentFlag *int, libs *[]string, stdout, stderr io.Writer) int {
+	segment := segmentFlag
+	if *segment < 1 || len(*libs) == 0 {
 		return usageError(stderr, "libmap needs --target, --segment and at least one --lib")
-	}
-	raw, err := os.ReadFile(*target)
-	if err != nil {
-		return usageError(stderr, "libmap: "+err.Error())
-	}
-	img, err := ne.Parse(raw)
-	if err != nil {
-		return usageError(stderr, "libmap: "+err.Error())
 	}
 	if *segment > len(img.Segments) || !img.Segments[*segment-1].Code {
 		return usageError(stderr, fmt.Sprintf("libmap: the program has no code segment %d", *segment))

@@ -175,6 +175,12 @@ func (a *app) Run(ctx context.Context, args []string, stdout, stderr io.Writer) 
 		}
 		return nil
 	}
+	if len(args) > 0 && args[0] == "manifest" {
+		if code := runManifest(ctx, args[1:], stdout, stderr, a.lookup(), a.Client); code != 0 {
+			return exitError{code: code}
+		}
+		return nil
+	}
 	if len(args) > 0 && args[0] == "keygen" {
 		if code := runKeygen(args[1:], stdout, stderr, a.lookup()); code != 0 {
 			return exitError{code: code}
@@ -338,7 +344,8 @@ func findRow(rows []protocol.ResultRow, key string) (protocol.ResultRow, bool) {
 }
 
 // buildSubmission assembles what the trusted processor needs for one claimed row. A func-bytes project also needs the
-// function, the target and the pinned function list, which the contributor names on the command line.
+// function, the target and the function list, which the contributor names on the command line, and the run data of the
+// manifest the run verified, which the lists are checked against.
 func buildSubmission(res worker.Result, opts options, row protocol.ResultRow, candidate engine.Candidate) (trusted.Submission, error) {
 	sub := trusted.Submission{
 		ProjectID: res.ProjectID, ConfigHash: res.ConfigHash,
@@ -357,7 +364,7 @@ func buildSubmission(res worker.Result, opts options, row protocol.ResultRow, ca
 			return trusted.Submission{}, errors.New("--process on a func-bytes project needs --function, --target and --functions")
 		}
 		sub.FuncBytes = &trusted.FuncBytes{Function: opts.Function, Target: opts.Target, FunctionsFile: opts.FunctionsFile, Symbols: opts.SymbolsFile,
-			OpenList: opts.OpenList}
+			OpenList: opts.OpenList, RunData: res.RunData}
 	}
 	return sub, nil
 }

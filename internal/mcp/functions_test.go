@@ -30,13 +30,23 @@ type fakeServer struct {
 	status   map[string]int // path -> status override for POSTs
 	// packetSource is the source path /packet answers with; empty means the honest "src/fn_a.cpp".
 	packetSource string
+	// key signs the manifest; manifest is what it serves (project ww, the hash of the lease).
+	key      ed25519.PrivateKey
+	manifest protocol.Manifest
 }
 
 func newFakeServer(t *testing.T) *fakeServer {
 	t.Helper()
+	_, key, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	f := &fakeServer{
 		projects: `[{"project_id":"ww","config_hash":"` + strings.Repeat("a", 64) + `","repo":"r","base_commit":"c"}]`,
 		posts:    map[string][]byte{}, status: map[string]int{},
+		key: key,
+		manifest: protocol.Manifest{ProjectID: "ww", ConfigHash: strings.Repeat("a", 64), BaseCommit: strings.Repeat("c", 40),
+			FunctionsSHA256: strings.Repeat("d", 64)},
 	}
 	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
@@ -73,6 +83,10 @@ func newFakeServer(t *testing.T) *fakeServer {
 			_, _ = w.Write([]byte(`{"recorded":true}`))
 		case "/health":
 			_, _ = w.Write([]byte(`{"status":"ok"}`))
+		case "/manifest":
+			payload, _ := json.Marshal(f.manifest)
+			env, _ := json.Marshal(protocol.SignedEnvelope{Payload: payload, Signature: ed25519.Sign(f.key, payload)})
+			_, _ = w.Write(env)
 		default:
 			http.NotFound(w, r)
 		}
@@ -87,7 +101,8 @@ func (f fixedKey) Load(string) (ed25519.PrivateKey, error) { return f.priv, nil 
 
 func (f *fakeServer) backend(t *testing.T, keys KeySource) *HTTPBackend {
 	t.Helper()
-	return &HTTPBackend{Client: f.srv.Client(), ServerURL: f.srv.URL, Identity: "ada@example.com", Keys: keys}
+	return &HTTPBackend{Client: f.srv.Client(), ServerURL: f.srv.URL, Identity: "ada@example.com", Keys: keys,
+		ServerKey: f.key.Public().(ed25519.PublicKey)}
 }
 
 func TestListBandsAndPacketPassTheServersViewThrough(t *testing.T) {
@@ -172,6 +187,8 @@ type recordingScorer struct {
 	base    map[string][]byte
 	// baseSource is the declared source the bridge asked the checkout to be read for.
 	baseSource string
+	// run is the run data the bridge built the scorer with.
+	run protocol.RunData
 }
 
 func (r *recordingScorer) Score(_ context.Context, key string, base map[string][]byte, c engine.Candidate) (engine.Outcome, error) {
@@ -212,7 +229,10 @@ func scoringBackend(t *testing.T, f *fakeServer, scorer *recordingScorer, keys K
 			scorer.baseSource = source
 			return map[string][]byte{"src/fn_a.cpp": []byte("old"), "README": []byte("tree")}, nil
 		},
-		Scorer: func(project, function string) (Scorer, error) { return scorer, nil },
+		Scorer: func(project, function string, run protocol.RunData) (Scorer, error) {
+			scorer.run = run
+			return scorer, nil
+		},
 	}
 	return b, text
 }
@@ -238,6 +258,10 @@ func TestSubmitScoresTheAgentsFileAndSignsTheRowItGets(t *testing.T) {
 	if len(scorer.files) != 1 || string(scorer.files[0]["src/fn_a.cpp"]) != text || scorer.keys[0] != sha || scorer.base["README"] == nil {
 		t.Fatalf("scorer saw keys %v files %v", scorer.keys, scorer.files)
 	}
+	// The scorer was built with the run data of the manifest the bridge fetched and verified for this submission.
+	if scorer.run != f.manifest.RunData() {
+		t.Fatalf("the scorer was built with %+v, want the manifest's %+v", scorer.run, f.manifest.RunData())
+	}
 	var req struct {
 		Lease          protocol.Lease  `json:"lease"`
 		LeaseSignature []byte          `json:"lease_signature"`
@@ -258,6 +282,30 @@ func TestSubmitScoresTheAgentsFileAndSignsTheRowItGets(t *testing.T) {
 	payload, _ := protocol.CanonicalJSON(req.Result)
 	if !ed25519.Verify(pub, payload, req.Signature) {
 		t.Fatal("the result signature does not verify under the bridge's key")
+	}
+}
+
+// The run data a submission is scored with comes only from a manifest signed with the bridge's pinned key: a manifest signed
+// with another key stops the submission before anything is scored or sent.
+func TestSubmitRefusesAManifestNotSignedWithThePinnedKey(t *testing.T) {
+	f := newFakeServer(t)
+	_, priv := testKey(t)
+	scorer := &recordingScorer{outcome: "match"}
+	b, _ := scoringBackend(t, f, scorer, fixedKey{priv})
+	_, other, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.key = other
+	if _, err := b.Call("claim", map[string]any{"project": "ww", "function": "fn_a", "generator": "author"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Call("submit", map[string]any{"project": "ww", "function": "fn_a", "lease_id": "L1"}); err == nil ||
+		!strings.Contains(err.Error(), "manifest") {
+		t.Fatalf("a manifest signed with another key: %v", err)
+	}
+	if len(scorer.keys) != 0 || f.posts["/result"] != nil {
+		t.Fatalf("scored %v, posted %q: nothing may be scored or sent", scorer.keys, f.posts["/result"])
 	}
 }
 

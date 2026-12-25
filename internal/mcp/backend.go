@@ -214,6 +214,27 @@ func (b *HTTPBackend) readManifest(args map[string]any) (map[string]any, error) 
 	return map[string]any{"manifest": manifest, "verified": true}, nil
 }
 
+// runData fetches the manifest of one project generation, verifies it with the pinned server key and returns its run data.
+// It is fetched for every submission, because the coordinator's base moves while the bridge runs.
+func (b *HTTPBackend) runData(project, hash string) (protocol.RunData, error) {
+	data, err := b.get("/manifest?project=" + url.QueryEscape(project) + "&hash=" + url.QueryEscape(hash))
+	if err != nil {
+		return protocol.RunData{}, err
+	}
+	payload, err := b.verify(data)
+	if err != nil {
+		return protocol.RunData{}, err
+	}
+	var manifest protocol.Manifest
+	if err := json.Unmarshal(payload, &manifest); err != nil {
+		return protocol.RunData{}, fmt.Errorf("mcp: bad manifest payload: %w", err)
+	}
+	if manifest.ProjectID != project || manifest.ConfigHash != hash {
+		return protocol.RunData{}, fmt.Errorf("mcp: the manifest is for another project or config hash")
+	}
+	return manifest.RunData(), nil
+}
+
 func (b *HTTPBackend) getMetrics(args map[string]any) (map[string]any, error) {
 	query := ""
 	if project := argString(args, "project"); project != "" {

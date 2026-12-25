@@ -8,7 +8,8 @@ generated, never edited by hand. A checker such as `reddington-x86gate regress` 
 
   --write   write the list
   --check   exit 1 if the file differs from what the headers say (CI runs this)
-  --sha256  print the SHA-256 of the file, the value a project config pins as `work.functions_sha256`
+  --sha256  print the SHA-256 of the file, the value to give `reddington-x86gate --functions-sha256` by hand (a coordinator
+            serves it as `functions_sha256` in its signed manifest; the project config pins no list)
 """
 
 from __future__ import annotations

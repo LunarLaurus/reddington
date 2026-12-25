@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"reddington/internal/config"
+	"reddington/internal/protocol"
 )
 
 const listText = "[[function]]\nname = \"ww_1\"\nsource = \"src/ww_1.cpp\"\naddress = \"0x00401000\"\nsize = 6\nflags = \"-3\"\n"
@@ -30,8 +31,7 @@ func flagsBase() map[string][]byte {
 func TestTheFlagsGeneratorIsBuiltFromTheFunctionList(t *testing.T) {
 	path, sum := listFile(t, listText)
 	cfg := &config.Config{}
-	cfg.Work.FunctionsSHA256 = sum
-	gen, err := newGenerator("flags", flagsBase(), cfg, Options{Function: "ww_1", FunctionsFile: path})
+	gen, err := newGenerator("flags", flagsBase(), cfg, Options{Function: "ww_1", FunctionsFile: path, served: protocol.RunData{Functions: sum}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,22 +44,25 @@ func TestTheFlagsGeneratorIsBuiltFromTheFunctionList(t *testing.T) {
 func TestTheFlagsGeneratorRefusesAWrongListOrFunction(t *testing.T) {
 	path, sum := listFile(t, listText)
 	cfg := &config.Config{}
-	cfg.Work.FunctionsSHA256 = sum
+	served := protocol.RunData{BaseCommit: strings.Repeat("c", 40), Functions: sum}
+	other := protocol.RunData{BaseCommit: strings.Repeat("c", 40), Functions: strings.Repeat("0", 64)}
 	cases := map[string]struct {
 		cfg  *config.Config
 		opts Options
 		want string
 	}{
-		"no list":     {cfg, Options{Function: "ww_1"}, "function list"},
-		"no function": {cfg, Options{FunctionsFile: path}, "function"},
-		"unknown":     {cfg, Options{Function: "nope", FunctionsFile: path}, "nope"},
-		"wrong pin": {func() *config.Config {
-			c := &config.Config{}
-			c.Work.FunctionsSHA256 = strings.Repeat("0", 64)
-			return c
-		}(), Options{Function: "ww_1", FunctionsFile: path}, "pinned SHA-256"},
-		"missing list":   {cfg, Options{Function: "ww_1", FunctionsFile: filepath.Join(t.TempDir(), "gone.toml")}, "function list"},
-		"source missing": {cfg, Options{Function: "ww_1", FunctionsFile: path}, "base tree"},
+		"no list":     {cfg, Options{Function: "ww_1", served: served}, "function list"},
+		"no function": {cfg, Options{FunctionsFile: path, served: served}, "function"},
+		"unknown":     {cfg, Options{Function: "nope", FunctionsFile: path, served: served}, "nope"},
+		// A list that is not the one the coordinator serves: the message names the file, both digests and the base.
+		"another digest served": {cfg, Options{Function: "ww_1", FunctionsFile: path, served: other},
+			path + " has SHA-256 " + sum + ", but the coordinator serves " + strings.Repeat("0", 64) +
+				" for the function list (work.functions) at base " + strings.Repeat("c", 40)},
+		// No digest served: nothing to check the list against, and nothing stands in for it.
+		"no digest served": {cfg, Options{Function: "ww_1", FunctionsFile: path}, "serves no SHA-256 for the function list"},
+		"missing list": {cfg, Options{Function: "ww_1", FunctionsFile: filepath.Join(t.TempDir(), "gone.toml"), served: served},
+			"function list"},
+		"source missing": {cfg, Options{Function: "ww_1", FunctionsFile: path, served: served}, "base tree"},
 	}
 	for name, c := range cases {
 		base := flagsBase()
@@ -85,10 +88,9 @@ func TestOtherGeneratorsStillComeFromTheBodyHarvestAdapter(t *testing.T) {
 func TestTheAuthorGeneratorOffersTheAgentsOwnFileAsOneCandidate(t *testing.T) {
 	path, sum := listFile(t, listText)
 	cfg := &config.Config{}
-	cfg.Work.FunctionsSHA256 = sum
 	base := flagsBase()
 	base["src/ww_1.cpp"] = []byte("// 0x00401000 OPEN flags=-3 size=6\nvoid f() {}\n")
-	gen, err := newGenerator("author", base, cfg, Options{Function: "ww_1", FunctionsFile: path})
+	gen, err := newGenerator("author", base, cfg, Options{Function: "ww_1", FunctionsFile: path, served: protocol.RunData{Functions: sum}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,10 +124,10 @@ func TestTheAuthorGeneratorOffersTheAgentsOwnFileAsOneCandidate(t *testing.T) {
 func TestTheAuthorGeneratorNeedsTheFileTheListNames(t *testing.T) {
 	path, sum := listFile(t, listText)
 	cfg := &config.Config{}
-	cfg.Work.FunctionsSHA256 = sum
 	base := flagsBase()
 	delete(base, "src/ww_1.cpp")
-	if _, err := newGenerator("author", base, cfg, Options{Function: "ww_1", FunctionsFile: path}); err == nil || !strings.Contains(err.Error(), "src/ww_1.cpp") {
+	if _, err := newGenerator("author", base, cfg, Options{Function: "ww_1", FunctionsFile: path,
+		served: protocol.RunData{Functions: sum}}); err == nil || !strings.Contains(err.Error(), "src/ww_1.cpp") {
 		t.Fatalf("an agent file that is not in the tree: %v", err)
 	}
 	if _, err := newGenerator("author", flagsBase(), cfg, Options{Function: "ww_1"}); err == nil {
@@ -133,20 +135,20 @@ func TestTheAuthorGeneratorNeedsTheFileTheListNames(t *testing.T) {
 	}
 }
 
-func TestTheGeneratorsReadAnOpenListWithItsOwnPin(t *testing.T) {
+func TestTheGeneratorsCheckAnOpenListAgainstItsOwnServedDigest(t *testing.T) {
 	open := "[[function]]\nname = \"ww_1\"\nsource = \"src/ww_1.cpp\"\naddress = \"0x00401000\"\ngap = 16\n"
 	path, sum := listFile(t, open)
 	cfg := &config.Config{}
-	cfg.Work.OpenSHA256 = sum
-	cfg.Work.FunctionsSHA256 = strings.Repeat("0", 64) // the matched list's pin must not be used for the open list
-	gen, err := newGenerator("flags", flagsBase(), cfg, Options{Function: "ww_1", FunctionsFile: path, OpenList: true})
+	// The matched list's digest must not be used for the open list.
+	served := protocol.RunData{Open: sum, Functions: strings.Repeat("0", 64)}
+	gen, err := newGenerator("flags", flagsBase(), cfg, Options{Function: "ww_1", FunctionsFile: path, OpenList: true, served: served})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got, err := gen.Generate("h", 0, 1); err != nil || len(got) == 0 {
 		t.Fatalf("candidates %d, err %v", len(got), err)
 	}
-	if _, err := newGenerator("flags", flagsBase(), cfg, Options{Function: "ww_1", FunctionsFile: path}); err == nil {
-		t.Fatal("the open list was read with the matched list's pin")
+	if _, err := newGenerator("flags", flagsBase(), cfg, Options{Function: "ww_1", FunctionsFile: path, served: served}); err == nil {
+		t.Fatal("the open list was read with the matched list's digest")
 	}
 }

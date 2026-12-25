@@ -274,9 +274,8 @@ func TestTheManifestServesTheHashOfTheSymbolMapAtTheBase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The pin written here is not the file's hash: the coordinator ignores it.
-	named := strings.Replace(string(text), "open = \"open.toml\"",
-		"symbols = \"symbols.toml\"\nsymbols_sha256 = \""+strings.Repeat("0", 64)+"\"\nopen = \"open.toml\"", 1)
+	// The config names the map and pins no digest of it: the coordinator computes the digest itself.
+	named := strings.Replace(string(text), "open = \"open.toml\"", "symbols = \"symbols.toml\"\nopen = \"open.toml\"", 1)
 	if named == string(text) {
 		t.Fatal("the fixture config has no open list line to put the symbol map before")
 	}
@@ -292,7 +291,22 @@ func TestTheManifestServesTheHashOfTheSymbolMapAtTheBase(t *testing.T) {
 	}
 }
 
-func TestALandingThatLeavesThePinsAloneAdvancesTheBaseAndTheManifestServesTheNewHash(t *testing.T) {
+// Without the clone (the library default) the manifest serves the digests of the lists in the folder of config_path, so a
+// client checks its lists against the coordinator in both modes.
+func TestWithoutTheCloneTheManifestServesTheDigestsOfTheFolderLists(t *testing.T) {
+	f := newBaseFixture(t)
+	srv, err := New(f.config(f.first), WithSigner(mustSigner(t)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := manifestOf(t, srv, f.hash)
+	if m.FunctionsSHA256 != projecttest.FunctionsSHA256() || m.OpenSHA256 != projecttest.OpenSHA256() || m.SymbolsSHA256 != "" ||
+		m.BaseCommit != f.first {
+		t.Fatalf("manifest = %+v", m)
+	}
+}
+
+func TestALandingThatLeavesTheConfigAloneAdvancesTheBaseAndTheManifestServesTheNewHash(t *testing.T) {
 	f := newBaseFixture(t)
 	srv := f.mustStart(t, f.first)
 	before := f.functionsText(t)
@@ -301,7 +315,7 @@ func TestALandingThatLeavesThePinsAloneAdvancesTheBaseAndTheManifestServesTheNew
 		t.Fatalf("manifest hashes = %q %q %q, want the hash of the list at the base, an open hash and no symbols hash",
 			m.FunctionsSHA256, m.OpenSHA256, m.SymbolsSHA256)
 	}
-	second := f.land(t, "fn_c") // the config, and so every pin in it, is untouched
+	second := f.land(t, "fn_c") // the config is untouched: it pins no list
 	if rec := f.report(t, srv, second); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"recorded":true`) {
 		t.Fatalf("POST /base = %d %s", rec.Code, rec.Body.String())
 	}

@@ -18,8 +18,7 @@ func TestTheSixteenBitHostConfigTemplateValidatesOnceFilledIn(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := string(raw)
-	want := map[string]bool{"<SERVER_URL>": true, "<BASE_COMMIT>": true, "<FUNCTIONS_SHA256>": true, "<OPEN_SHA256>": true,
-		"<SYMBOLS_SHA256>": true, "<COMPILER_DIR_SHA256>": true}
+	want := map[string]bool{"<SERVER_URL>": true, "<BASE_COMMIT>": true, "<COMPILER_DIR_SHA256>": true}
 	seen := map[string]bool{}
 	for _, p := range regexp.MustCompile(`<[A-Z0-9_]+>`).FindAllString(text, -1) {
 		if !want[p] {
@@ -38,8 +37,7 @@ func TestTheSixteenBitHostConfigTemplateValidatesOnceFilledIn(t *testing.T) {
 		}
 	}
 	filled := strings.NewReplacer("<SERVER_URL>", "https://reddington.example.org", "<BASE_COMMIT>", strings.Repeat("a", 40),
-		"<FUNCTIONS_SHA256>", strings.Repeat("b", 64), "<OPEN_SHA256>", strings.Repeat("c", 64),
-		"<SYMBOLS_SHA256>", strings.Repeat("d", 64), "<COMPILER_DIR_SHA256>", strings.Repeat("e", 64)).Replace(text)
+		"<COMPILER_DIR_SHA256>", strings.Repeat("e", 64)).Replace(text)
 	c, err := Parse([]byte(filled))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
@@ -69,9 +67,7 @@ func TestTheSixteenBitHostConfigTemplateValidatesOnceFilledIn(t *testing.T) {
 		}
 	}
 	if strings.Join(c.Work.Generators, ",") != "flags,author" || c.Work.ShardCount != 1 || c.Work.Open != "open_simantw.toml" ||
-		c.Work.OpenSHA256 != strings.Repeat("c", 64) || c.Work.Symbols != "symbols_simantw.toml" ||
-		c.Work.Functions != "functions_simantw.toml" ||
-		c.Work.SymbolsSHA256 != strings.Repeat("d", 64) {
+		c.Work.Symbols != "symbols_simantw.toml" || c.Work.Functions != "functions_simantw.toml" {
 		t.Fatalf("work = %+v", c.Work)
 	}
 }

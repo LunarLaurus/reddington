@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"reddington/internal/protocol"
 	"reddington/internal/worker"
 )
 
@@ -24,11 +25,11 @@ func TestASetupProblemInTheLocalGateSignsNothing(t *testing.T) {
 		exit   int
 		output string
 		want   string
-	}{{3, "ERROR the function list does not match its pinned SHA-256", "exit 3"}, {9, "gate crashed", "exit code 9"}} {
+	}{{3, "ERROR the function list does not match the given SHA-256", "exit 3"}, {9, "gate crashed", "exit code 9"}} {
 		f := newFakeServer(t)
 		_, priv := testKey(t)
 		b, _ := scoringBackend(t, f, &recordingScorer{}, fixedKey{priv})
-		b.Scoring.Scorer = func(project, function string) (Scorer, error) {
+		b.Scoring.Scorer = func(project, function string, _ protocol.RunData) (Scorer, error) {
 			return worker.FuncBytesScorer{
 				Command: "gate --function {function}", Values: map[string]string{"function": function}, Runner: exitRunner{c.exit, c.output},
 			}, nil

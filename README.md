@@ -103,6 +103,7 @@ reddington-server --config path/to/server.json    # trusted coordinator (loopbac
 reddington-worker --config path/to/config.toml \
                    --tree path/to/checkout --contributor <id>   # lease, generate, submit
 reddington-landing --batch <rounds output> --release-tag v1.2.3 ...   # land fleet matches (dry run unless --real)
+reddington-release verify --file release.json --root-key root.pub --release-key release.pub   # check a signed release
 ```
 
 `reddington-landing` is for the operator of a project: it lands functions that `reddington-x86gate rounds` proved, as one
@@ -111,7 +112,9 @@ pull request that it merges when the project's check is green. The project's rep
 
 A project commits `.reddington/config.toml` and the lists it names. `reddington-config-check project` checks them, and the
 coordinator runs the same check before it registers a project. See
-[Committed project files](docs/config-schema.md#committed-project-files).
+[Committed project files](docs/config-schema.md#committed-project-files). The config pins no list: the coordinator serves the
+base commit and the SHA-256 of each list in its signed manifest, and the worker checks the lists it reads against them (see
+[Server](docs/server.md#the-base-commit-and-the-lists)).
 
 The worker takes its submission key at runtime from the environment or a key file, or from the OS keychain when you pass
 `--use-keyring`. With
@@ -165,13 +168,18 @@ Nothing in this section works yet. It records the maintainer's decisions of 2026
 - **Config.** The config hash covers the identity fields only and the project id is `[project] id` (built, hash version 2; see
   [Config schema](docs/config-schema.md#canonical-bytes-config-hash-and-project-id)), and the coordinator owns the base commit
   (built: it keeps a clone of each project, reads the lists at the base and moves the base when a landing merges; see
-  [Server](docs/server.md#the-base-commit-and-the-lists)). Still planned: the server URL becomes
-  optional, and clients take the base commit and list hashes from the server. See
+  [Server](docs/server.md#the-base-commit-and-the-lists)), and clients take the base commit and list hashes from the server
+  (built: the config pins no list). Still planned: the server URL becomes optional and `project.base_commit` leaves the
+  committed config. See
   [Config schema](docs/config-schema.md#planned-three-groups-and-an-optional-server-url-not-built).
 - **Native compilers.** Anachron-R `-r` programs run on every OS with no Wine, and the server cross-checks them against the
   original compiler under Wine. See [x86 projects](docs/X86.md#planned-native-compilers-and-the-wine-cross-check-not-built).
 - **Releases and MCP.** CI already builds the Windows and Linux client zips on the Gitea release; planned is the export that
   attaches them to the GitHub release. The MCP is shared by the server where it accepts public connections. See [Tier 1 MCP](docs/mcp.md#planned-a-shared-mcp-not-built).
+- **Auto-update.** The client installs a new release by itself between functions and rolls back if it fails, and the server
+  redeploys after its idle check. Built: only the signing library and the `reddington-release` command (signed release
+  files, root-signed key changes, revocations and unblocks, and the checks a client makes). Nothing downloads, installs or
+  advertises a release yet. See [Release signing](docs/release-signing.md).
 
 Open: the GUI toolkit, whether the translator is ported to Go or fetched as a binary, and whether the native compilers give
 the same verdicts as the Wine originals.
@@ -199,7 +207,9 @@ The figures are measured by hand with `reddington-x86gate regress` (see
 | [Server](docs/server.md) | Endpoints, keys, ledger and metrics |
 | [Architecture](docs/ARCHITECTURE.md) | The components, how data flows through them, and the invariants |
 | [Protocol](docs/protocol.md) | Canonical JSON, signatures, sharding, rows |
+| [Release signing](docs/release-signing.md) | The signed release file, the release and root keys, and every refusal |
 | [x86 projects](docs/X86.md) | How an executable project joins: config, assets, agents |
+| [Project tools](docs/TOOLS.md) | `reddington-tools`: the checks and reports a decompilation project runs, as one native program |
 | [x86 gate](docs/X86-GATE.md) | What the function gate compares and how it reports |
 | [Legacy x86 compilers](docs/X86-COMPILERS.md) | Telling MSVC and Borland builds apart, switches that change the code, x87 and calling conventions |
 | [x86 deployment](docs/DEPLOYMENT-X86.md) | The x86 worker container on a shared host |

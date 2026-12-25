@@ -4,12 +4,16 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"reddington/internal/mcp"
+	"reddington/internal/protocol"
 	"reddington/internal/worker"
 )
 
@@ -116,8 +120,22 @@ generators = ["author"]
 shard_count = 1
 salt = "0123456789abcdef"
 functions = "functions.toml"
-functions_sha256 = "3333333333333333333333333333333333333333333333333333333333333333"
 `
+
+// The lists submitOptions writes outside the checkout, as a bridge's host stages them.
+const (
+	functionsText = "[[function]]\nname = \"ww_1\"\nsource = \"src/ww_1.cpp\"\naddress = \"0x00401000\"\nsize = 6\nflags = \"-3\"\n"
+	symbolsText   = "[[symbol]]\nname = \"_g\"\naddress = \"0x00401000\"\n"
+)
+
+func digestOf(text string) string {
+	sum := sha256.Sum256([]byte(text))
+	return hex.EncodeToString(sum[:])
+}
+
+// served is the run data of a manifest the bridge verified: the digests of the two lists, which the scorer checks the files
+// against and passes to the gate.
+var served = protocol.RunData{BaseCommit: strings.Repeat("c", 40), Functions: digestOf(functionsText), Symbols: digestOf(symbolsText)}
 
 func submitOptions(t *testing.T) backendOptions {
 	t.Helper()
@@ -130,25 +148,41 @@ func submitOptions(t *testing.T) backendOptions {
 	if err := os.WriteFile(cfgPath, []byte(funcBytesConfig), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	lists := t.TempDir()
+	for name, text := range map[string]string{"functions.toml": functionsText, "symbols.toml": symbolsText} {
+		if err := os.WriteFile(filepath.Join(lists, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	return backendOptions{
 		ServerURL: "https://coordinator.example", PublicKey: base64.StdEncoding.EncodeToString(pub), Identity: "ada", Submit: true,
-		ConfigPath: cfgPath, TreeDir: dir, Target: "/data/WIDGET.EXE", CompilerDir: "/data/bcc", FunctionsFile: "/data/functions.toml",
+		ConfigPath: cfgPath, TreeDir: dir, Target: "/data/WIDGET.EXE", CompilerDir: "/data/bcc",
+		FunctionsFile: filepath.Join(lists, "functions.toml"),
 	}
 }
 
 func TestSubmitScoresWithTheProjectsOwnPinnedGateCommand(t *testing.T) {
-	b, err := submitOptions(t).backend()
+	o := submitOptions(t)
+	b, err := o.backend()
 	if err != nil || b.Scoring == nil || b.Keys == nil {
 		t.Fatalf("scoring %v, keys %v, err %v", b.Scoring, b.Keys, err)
 	}
-	scorer, err := b.Scoring.Scorer("ww", "ww_0044081d")
+	scorer, err := b.Scoring.Scorer("ww", "ww_0044081d", served)
 	if err != nil {
 		t.Fatal(err)
 	}
 	fb, ok := scorer.(worker.FuncBytesScorer)
 	if !ok || fb.Command == "" || !strings.Contains(fb.Command, "--function {function}") || fb.Values["function"] != "ww_0044081d" ||
-		fb.Values["target"] != "/data/WIDGET.EXE" || fb.Values["functions"] != "/data/functions.toml" || fb.Values["compiler_dir"] != "/data/bcc" {
+		fb.Values["target"] != "/data/WIDGET.EXE" || fb.Values["functions"] != o.FunctionsFile || fb.Values["compiler_dir"] != "/data/bcc" ||
+		fb.Values["functions_sha256"] != served.Functions {
 		t.Fatalf("scorer = %#v", scorer)
+	}
+	// The project's command takes no digest, so the bridge checks the list itself: after a landing its checkout's list is
+	// not the served one, and nothing is scored with it.
+	stale := served
+	stale.Functions = strings.Repeat("0", 64)
+	if _, err := b.Scoring.Scorer("ww", "ww_0044081d", stale); err == nil || !strings.Contains(err.Error(), "the coordinator serves") {
+		t.Fatalf("a list that is not the served one: %v", err)
 	}
 }
 
@@ -184,10 +218,10 @@ func TestSubmitNeedsEverythingItScoresWith(t *testing.T) {
 	}
 }
 
-func TestSubmitScoresWithThePinnedSymbolMapWhenTheConfigNamesOne(t *testing.T) {
+func TestSubmitScoresWithTheSymbolMapWhenTheConfigNamesOne(t *testing.T) {
 	o := submitOptions(t)
 	doc := strings.Replace(funcBytesConfig, "functions = \"functions.toml\"",
-		"symbols = \"symbols.toml\"\nsymbols_sha256 = \""+strings.Repeat("6", 64)+"\"\nfunctions = \"functions.toml\"", 1)
+		"symbols = \"symbols.toml\"\nfunctions = \"functions.toml\"", 1)
 	if err := os.WriteFile(o.ConfigPath, []byte(doc), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -195,17 +229,17 @@ func TestSubmitScoresWithThePinnedSymbolMapWhenTheConfigNamesOne(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.Scoring.Scorer("ww", "ww_1"); err == nil {
-		t.Fatal("a config that pins a symbol map was scored without the file")
+	if _, err := b.Scoring.Scorer("ww", "ww_1", served); err == nil {
+		t.Fatal("a config that names a symbol map was scored without the file")
 	}
-	o.SymbolsFile = "/data/symbols.toml"
+	o.SymbolsFile = filepath.Join(filepath.Dir(o.FunctionsFile), "symbols.toml")
 	b, err = o.backend()
 	if err != nil {
 		t.Fatal(err)
 	}
-	scorer, err := b.Scoring.Scorer("ww", "ww_1")
+	scorer, err := b.Scoring.Scorer("ww", "ww_1", served)
 	fb, ok := scorer.(worker.FuncBytesScorer)
-	if err != nil || !ok || fb.Values["symbols"] != "/data/symbols.toml" || fb.Values["symbols_sha256"] != strings.Repeat("6", 64) {
+	if err != nil || !ok || fb.Values["symbols"] != o.SymbolsFile || fb.Values["symbols_sha256"] != served.Symbols {
 		t.Fatalf("scorer = %#v, err %v", scorer, err)
 	}
 }

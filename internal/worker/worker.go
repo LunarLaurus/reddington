@@ -79,14 +79,14 @@ type Options struct {
 	// Target and CompilerDir feed the default func-bytes scorer: the executable to match and the unpacked compiler.
 	Target      string
 	CompilerDir string
-	// FunctionsFile is the pinned function list on this machine. It must lie outside the scratch tree: the config's
-	// work.functions_sha256 pins its bytes, and the gate checks the pin before it reads the file.
+	// FunctionsFile is the function list on this machine. It must lie outside the scratch tree. Its SHA-256 must be the one
+	// the coordinator's signed manifest serves for the list at its base commit; the gate checks it again before it reads it.
 	FunctionsFile string
-	// SymbolsFile is the pinned symbol map on this machine, outside the scratch tree. A config that names work.symbols needs
-	// it; the config's work.symbols_sha256 pins its bytes.
+	// SymbolsFile is the symbol map on this machine, outside the scratch tree. A config that names work.symbols needs it; its
+	// SHA-256 must be the one the manifest serves for the symbol map.
 	SymbolsFile string
-	// OpenList says FunctionsFile is the pinned list of open functions (config work.open), not the matched list: it is pinned
-	// by work.open_sha256.
+	// OpenList says FunctionsFile is the list of open functions (config work.open), not the matched list: it is checked
+	// against the manifest's digest of the open list.
 	OpenList bool
 	Client   *http.Client
 	Keys     KeySource
@@ -95,6 +95,10 @@ type Options struct {
 	// For any other project it is not used and Keys signs as before.
 	Contributors *contributor.Store
 	Gate         SubmissionGate
+
+	// served is the run data of the manifest the run verified: Run sets it, and every list the run reads is checked against
+	// it. It is never taken from the config or from the caller.
+	served protocol.RunData
 }
 
 // Result is the public outcome of a run. Candidates are local only: they are
@@ -115,6 +119,9 @@ type Result struct {
 	// Why is the generator's reason for having no candidates, when it gives one (the seeds generator names the shape no
 	// reader takes). A run that generated nothing claimed no lease, so Lease is empty then.
 	Why string
+	// RunData is the base commit and the list digests of the manifest the run verified. The trusted processor checks the
+	// lists against it, so a run and its verification use one manifest.
+	RunData protocol.RunData
 }
 
 // explainer is implemented by a generator that can say why it has no candidates.
@@ -170,10 +177,12 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 	if client == nil {
 		client = http.DefaultClient
 	}
-	_, serverPub, err := fetchManifest(ctx, client, serverURL, projectID, configHash)
+	// The manifest is verified (with the config's [server] public_key when it declares one) before anything in it is used.
+	manifest, serverPub, err := fetchManifest(ctx, client, serverURL, projectID, configHash, cfg.Server.PublicKey)
 	if err != nil {
 		return Result{}, err
 	}
+	opts.served = manifest.RunData()
 	funcBytes := cfg.Build.MatchGate == config.MatchGateFuncBytes
 	if funcBytes && opts.Function == "" {
 		return Result{}, errors.New("worker: a func-bytes project needs Options.Function")
@@ -216,7 +225,7 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 			return Result{}, fmt.Errorf("worker: generate %s candidates: %w", generator, err)
 		}
 		if len(candidates) == 0 {
-			result := Result{ProjectID: projectID, ConfigHash: configHash, Config: cfg}
+			result := Result{ProjectID: projectID, ConfigHash: configHash, Config: cfg, RunData: opts.served}
 			if why, ok := gen.(explainer); ok {
 				result.Why = why.Why()
 			}
@@ -254,6 +263,7 @@ func Run(ctx context.Context, opts Options) (Result, error) {
 		ProjectID: projectID, ConfigHash: configHash, ContributorID: contributorID,
 		Config: cfg, Lease: lease, LeaseSignature: append([]byte(nil), leaseSignature...),
 		Candidates: make(map[string]engine.Candidate, len(candidates)),
+		RunData:    opts.served,
 	}
 	entries := make([]entry, 0, len(candidates))
 	if funcBytes {
@@ -398,13 +408,70 @@ func validateOptions(opts Options) error {
 
 // FetchManifest reads and verifies the coordinator's signed manifest for one project and config hash. It is the read-only
 // path the worker uses before it claims work, exported for tools that need what the registration declares, such as the
-// labels of a landing's pull request.
+// labels of a landing's pull request. The signature is checked with the key the manifest carries; FetchManifestPinned also
+// requires that key to be a given one.
 func FetchManifest(ctx context.Context, client *http.Client, serverURL, projectID, configHash string) (protocol.Manifest, error) {
-	manifest, _, err := fetchManifest(ctx, client, serverURL, projectID, configHash)
+	manifest, _, err := fetchManifest(ctx, client, serverURL, projectID, configHash, "")
 	return manifest, err
 }
 
-func fetchManifest(ctx context.Context, client *http.Client, serverURL, projectID, configHash string) (protocol.Manifest, ed25519.PublicKey, error) {
+// FetchManifestPinned is FetchManifest that, when pin is not empty (base64 of a 32-byte Ed25519 key, as a config's
+// [server] public_key), refuses a manifest signed with any other key.
+func FetchManifestPinned(ctx context.Context, client *http.Client, serverURL, projectID, configHash, pin string) (protocol.Manifest, error) {
+	manifest, _, err := fetchManifest(ctx, client, serverURL, projectID, configHash, pin)
+	return manifest, err
+}
+
+// FetchRunData reads and verifies the manifest of the project cfg describes, as Run does before it claims work, and returns
+// its run data: the coordinator's base commit and the SHA-256 of each list at it. The server URL (serverURL, else the
+// config's) must pass Run's rules; the signature is checked, with the config's [server] public_key when it declares one,
+// before anything in the manifest is read; the manifest must be the project's (projectID, else the config's [project] id)
+// and the config's hash. The worker container uses it to check out the base and check the lists before each run.
+func FetchRunData(ctx context.Context, client *http.Client, cfg *config.Config, serverURL, projectID string, allowHTTP bool) (protocol.RunData, error) {
+	configHash, err := config.ConfigHash(cfg)
+	if err != nil {
+		return protocol.RunData{}, err
+	}
+	if projectID == "" {
+		projectID = cfg.Project.ID
+	}
+	if serverURL == "" {
+		serverURL = cfg.Server.URL
+	}
+	if serverURL, err = normalizeServerURL(serverURL, allowHTTP); err != nil {
+		return protocol.RunData{}, err
+	}
+	if client == nil {
+		client = http.DefaultClient
+	}
+	manifest, _, err := fetchManifest(ctx, client, serverURL, projectID, configHash, cfg.Server.PublicKey)
+	if err != nil {
+		return protocol.RunData{}, err
+	}
+	return manifest.RunData(), nil
+}
+
+// decodeKeyPin decodes a [server] public_key: base64, padded or not, of a 32-byte Ed25519 key. An empty pin is nil.
+func decodeKeyPin(pin string) (ed25519.PublicKey, error) {
+	pin = strings.TrimSpace(pin)
+	if pin == "" {
+		return nil, nil
+	}
+	raw, err := base64.StdEncoding.DecodeString(pin)
+	if err != nil {
+		raw, err = base64.RawStdEncoding.DecodeString(pin)
+	}
+	if err != nil || len(raw) != ed25519.PublicKeySize {
+		return nil, errors.New("worker: the config's [server] public_key is not base64 of a 32-byte Ed25519 key")
+	}
+	return ed25519.PublicKey(raw), nil
+}
+
+func fetchManifest(ctx context.Context, client *http.Client, serverURL, projectID, configHash, pin string) (protocol.Manifest, ed25519.PublicKey, error) {
+	pinned, err := decodeKeyPin(pin)
+	if err != nil {
+		return protocol.Manifest{}, nil, err
+	}
 	endpoint := serverURL + "/manifest?project=" + url.QueryEscape(projectID) + "&hash=" + url.QueryEscape(configHash)
 	var env protocol.SignedEnvelope
 	if err := getJSON(ctx, client, endpoint, &env); err != nil {
@@ -420,6 +487,10 @@ func fetchManifest(ctx context.Context, client *http.Client, serverURL, projectI
 	pub, err := base64.StdEncoding.DecodeString(signed.ServerPublicKey)
 	if err != nil || len(pub) != ed25519.PublicKeySize {
 		return protocol.Manifest{}, nil, errors.New("worker: manifest has an invalid server key")
+	}
+	if pinned != nil && !pinned.Equal(ed25519.PublicKey(pub)) {
+		return protocol.Manifest{}, nil, fmt.Errorf("worker: the manifest is signed with the key %s, but the config's [server] "+
+			"public_key is %s: refusing it", base64.StdEncoding.EncodeToString(pub), base64.StdEncoding.EncodeToString(pinned))
 	}
 	payload, err := protocol.VerifyEnvelope(ed25519.PublicKey(pub), env)
 	if err != nil {

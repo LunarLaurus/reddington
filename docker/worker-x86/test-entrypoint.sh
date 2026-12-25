@@ -56,4 +56,9 @@ msg=$(run ENTRYPOINT_NICED=1 REDDINGTON_SERVER_URL=http://coordinator:7071 REDDI
     REDDINGTON_ALLOW_HTTP=true) && fail "an http project repository was accepted"
 case "$msg" in *"REDDINGTON_PROJECT_REPO must be an https"*) ;; *) fail "the repository is not still https only: $msg" ;; esac
 
+# The commit is the coordinator's: REDDINGTON_PROJECT_REF, which once named it, stops the start instead of being ignored.
+msg=$(run ENTRYPOINT_NICED=1 REDDINGTON_SERVER_URL=https://coordinator.example.org REDDINGTON_PROJECT_REPO=https://example.org/p \
+    REDDINGTON_PROJECT_REF=main) && fail "REDDINGTON_PROJECT_REF was accepted"
+case "$msg" in *"REDDINGTON_PROJECT_REF is no longer read"*) ;; *) fail "no clear error for REDDINGTON_PROJECT_REF: $msg" ;; esac
+
 echo "entrypoint test: ok"

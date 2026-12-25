@@ -1,5 +1,6 @@
 // Package libmatch finds where the modules of an OMF library sit in a program: each module's code is compared with
-// every offset of a target segment, outside the bytes its fixups fill, the way the linker would have copied it in.
+// every offset of a target segment, outside the bytes its fixups fill, the way the linker would have copied it in. Match
+// (names.go) does the same for the functions of a 32-bit program and names them.
 package libmatch
 
 import (

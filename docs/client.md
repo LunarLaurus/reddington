@@ -151,7 +151,9 @@ Everything in this section is planned, not built. It records the maintainer's de
 describes what the code does today.
 
 **What exists today.** `reddington` sets up assets and checks the target, then serves the status page. `reddington-worker`
-does one function per run (`connect`, `preflight` and `keygen` are its other commands). The loop that walks the open list,
+does one function per run (`connect`, `preflight`, `keygen` and `manifest` are its other commands; `manifest` prints the
+verified base commit and list digests of the coordinator's signed manifest, which the worker container checks out before
+every cycle). The loop that walks the open list,
 asks `/bands` and `/packet` and starts the worker once per function exists only as shell, `docker/worker-x86/open-loop.sh`
 inside the worker-x86 image. CI publishes two Docker images and, on each release, a Windows and a Linux zip of today's client
 commands (see [Install and run](#install-and-run)).

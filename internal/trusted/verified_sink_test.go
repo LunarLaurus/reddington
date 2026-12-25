@@ -14,7 +14,6 @@ import (
 	"strings"
 	"testing"
 
-	"reddington/internal/config"
 	"reddington/internal/protocol"
 )
 
@@ -89,10 +88,13 @@ func TestAnOpenFunctionsConfirmationCarriesTheSizeItsHeaderDeclared(t *testing.T
 	sum := sha256.Sum256([]byte(gapList))
 	pin := hex.EncodeToString(sum[:])
 	patch := map[string][]byte{"f.cpp": []byte("// 0x00401000 OPEN flags=-3 size=9\nvoid f() {}\n")}
-	dir, run, target := funcBytesSetupPatch(t, patch, func(c *config.Config) { c.Work.OpenSHA256 = pin })
+	dir, run, target := funcBytesSetupPatch(t, patch)
 	writeListText(t, filepath.Join(dir, "open.toml"), gapList)
 	sink := &recordingVerifiedSink{}
-	fb := &FuncBytes{Function: "ww_1", Target: target, FunctionsFile: filepath.Join(dir, "open.toml"), Symbols: filepath.Join(dir, "symbols.toml"), OpenList: true}
+	runData := served(t, dir)
+	runData.Open = pin
+	fb := &FuncBytes{Function: "ww_1", Target: target, FunctionsFile: filepath.Join(dir, "open.toml"), Symbols: filepath.Join(dir, "symbols.toml"), OpenList: true,
+		RunData: runData}
 	if _, err := run(&recordingRunner{}, fb, WithSink(sink)); err != nil {
 		t.Fatal(err)
 	}

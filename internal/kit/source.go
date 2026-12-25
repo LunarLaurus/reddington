@@ -64,8 +64,8 @@ func (s *Source) SetLedger(ledger Ledger) {
 // Add loads the project's config from configPath and serves its kit under projectID, the id the project is REGISTERED with
 // (the server, the ledger and the agents use that id), after checking that it is the id written in the config as
 // [project] id and that the config's hash is wantHash, the hash the project was registered with. When the config names a
-// function list, the list is read from the same folder and its SHA-256 must match the config's pin. Anything wrong is an
-// error and the project is not served.
+// function list or an open list, the list is read from the same folder (the config pins no digest of it). Anything wrong is
+// an error and the project is not served.
 func (s *Source) Add(projectID, configPath, wantHash string) error {
 	cfg, err := config.LoadWith(configPath, config.Options{AllowHTTP: s.AllowHTTP})
 	if err != nil {
@@ -83,14 +83,14 @@ func (s *Source) Add(projectID, configPath, wantHash string) error {
 	}
 	var lists projectcheck.Lists
 	if cfg.Work.Functions != "" {
-		raw, err := gate.ReadPinned(filepath.Join(filepath.Dir(configPath), cfg.Work.Functions), cfg.Work.FunctionsSHA256)
+		raw, err := gate.ReadPinned(filepath.Join(filepath.Dir(configPath), cfg.Work.Functions), "")
 		if err != nil {
 			return fmt.Errorf("kit: function list: %w", err)
 		}
 		lists.Functions = raw
 	}
 	if cfg.Work.Open != "" {
-		raw, err := gate.ReadPinned(filepath.Join(filepath.Dir(configPath), cfg.Work.Open), cfg.Work.OpenSHA256)
+		raw, err := gate.ReadPinned(filepath.Join(filepath.Dir(configPath), cfg.Work.Open), "")
 		if err != nil {
 			return fmt.Errorf("kit: open list: function list: %w", err)
 		}
@@ -100,7 +100,7 @@ func (s *Source) Add(projectID, configPath, wantHash string) error {
 }
 
 // AddLists serves the project like Add, with the lists given as text instead of read from the config's folder. The caller has
-// already read them (projectcheck.ReadLists); this method parses them and checks no pin. The config at configPath is still loaded and must be the registered one.
+// already read them (projectcheck.CheckLists); this method parses them. The config at configPath is still loaded and must be the registered one.
 func (s *Source) AddLists(projectID, configPath, wantHash string, lists projectcheck.Lists) error {
 	cfg, err := config.LoadWith(configPath, config.Options{AllowHTTP: s.AllowHTTP})
 	if err != nil {

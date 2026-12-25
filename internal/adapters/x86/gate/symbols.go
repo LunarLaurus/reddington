@@ -41,19 +41,21 @@ func importAddresses(slots map[uint32]string) func(string) (uint32, bool) {
 		if !ok || rest == "" {
 			return 0, false
 		}
-		candidates := []string{rest}
+		// The compiler put the underscore there, so the DLL's name is always without it. Trying the decorated name too would
+		// take a call to exit (__imp__exit) for one to _exit, which MSVCRT.dll also exports.
 		if c, ok := strings.CutPrefix(rest, "_"); ok {
 			if i := strings.LastIndexByte(c, '@'); i > 0 {
+				// Some DLLs export the decorated __stdcall name itself (mspdb60.dll's _MREFOpenByName@24). The @n makes it
+				// unmistakable, so it may be matched as it stands.
+				if at, ok := byName[rest]; ok && seen[rest] == 1 {
+					return at, true
+				}
 				c = c[:i]
 			}
-			candidates = append(candidates, c)
+			rest = c
 		}
-		for _, c := range candidates {
-			if at, ok := byName[c]; ok && seen[c] == 1 {
-				return at, true
-			}
-		}
-		return 0, false
+		at, ok := byName[rest]
+		return at, ok && seen[rest] == 1
 	}
 }
 

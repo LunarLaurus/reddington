@@ -97,11 +97,11 @@ func TestTheServerRefusesAProjectWhoseFilesFailTheProjectCheck(t *testing.T) {
 	}
 	cfg := serverConfig(t, "")
 	list := filepath.Join(filepath.Dir(cfg.Projects[0].ConfigPath), "open.toml")
-	if err := os.WriteFile(list, []byte("# edited after the pin\n"), 0o600); err != nil {
+	if err := os.WriteFile(list, []byte("not toml [\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := newServer(cfg); err == nil || !strings.Contains(err.Error(), "pinned SHA-256") {
-		t.Fatalf("a list that no longer matches its pin: %v", err)
+	if _, err := newServer(cfg); err == nil || !strings.Contains(err.Error(), "projectcheck") || !strings.Contains(err.Error(), "work.open") {
+		t.Fatalf("a list that does not parse: %v", err)
 	}
 }
 

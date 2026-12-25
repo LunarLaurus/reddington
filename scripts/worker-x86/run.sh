@@ -39,7 +39,7 @@ exec docker run -d --name "$name" --init --restart unless-stopped \
     --cap-drop ALL --security-opt no-new-privileges:true \
     -v "$volume:/data" \
     -e REDDINGTON_SERVER_URL -e REDDINGTON_PROJECT_REPO -e REDDINGTON_CONTRIBUTOR_ID -e REDDINGTON_SUBMISSION_KEY \
-    -e REDDINGTON_PROJECT_ID -e REDDINGTON_PROJECT_REF -e REDDINGTON_LOOP_SLEEP -e REDDINGTON_GENERATOR -e REDDINGTON_FUNCTION_BATCH \
+    -e REDDINGTON_PROJECT_ID -e REDDINGTON_LOOP_SLEEP -e REDDINGTON_GENERATOR -e REDDINGTON_FUNCTION_BATCH \
     -e REDDINGTON_NICE -e REDDINGTON_CONFIG -e REDDINGTON_ASSET_MANIFEST -e REDDINGTON_COMPILER_ASSET -e REDDINGTON_COMPILER_SUBDIR -e REDDINGTON_ASSET_TOKEN \
     --health-cmd 'kill -0 "$(cat /tmp/entrypoint.pid)"' --health-interval 60s --health-timeout 5s \
     --health-retries 3 --health-start-period 5m \

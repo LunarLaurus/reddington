@@ -189,8 +189,10 @@ type Scoring struct {
 	// Base returns the part of the checkout the function's job sees, as a map of slash-separated relative paths to bytes.
 	// source is the function's declared source path from its packet: the scope is src/, include/ and that file.
 	Base func(source string) (map[string][]byte, error)
-	// Scorer returns the scorer for one function of a project.
-	Scorer func(project, function string) (Scorer, error)
+	// Scorer returns the scorer for one function of a project. run is the run data of the project's manifest, fetched for
+	// this submission and verified with the bridge's pinned server key: the list digests the gate command is given come from
+	// it.
+	Scorer func(project, function string, run protocol.RunData) (Scorer, error)
 }
 
 // maxSource is the largest source file submit reads.
@@ -231,7 +233,11 @@ func (b *HTTPBackend) submit(args map[string]any) (map[string]any, error) {
 	if err != nil {
 		return nil, fmt.Errorf("mcp: read the checkout: %w", err)
 	}
-	scorer, err := b.Scoring.Scorer(project, function)
+	run, err := b.runData(project, held.Lease.ConfigHash)
+	if err != nil {
+		return nil, fmt.Errorf("mcp: scoring needs the project's manifest (nothing was submitted): %w", err)
+	}
+	scorer, err := b.Scoring.Scorer(project, function, run)
 	if err != nil {
 		return nil, fmt.Errorf("mcp: scorer: %w", err)
 	}

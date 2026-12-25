@@ -1,8 +1,6 @@
 package worker
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -18,6 +16,7 @@ import (
 	"reddington/internal/adapters/x86/seedgen"
 	"reddington/internal/config"
 	"reddington/internal/engine"
+	"reddington/internal/protocol"
 	"reddington/internal/scaffold"
 )
 
@@ -35,7 +34,7 @@ const flagsSetCount = 6
 const seedsSetCount = 3
 
 // newGenerator builds the generator of one kind over the contributor's tree. The "flags" and "author" generators work on one
-// function: they read its source path from the pinned function list (its SHA-256 is checked first). Every other kind comes
+// function: they read its source path from the function list (its SHA-256 is checked first against the manifest's). Every other kind comes
 // from the Body Harvest adapter.
 func newGenerator(kind string, base map[string][]byte, cfg *config.Config, opts Options) (engine.Generator, error) {
 	switch kind {
@@ -89,7 +88,7 @@ func newGenerator(kind string, base map[string][]byte, cfg *config.Config, opts 
 	return gen, nil
 }
 
-// functionSource reads the source path of opts.Function from the pinned function list.
+// functionSource reads the source path of opts.Function from the function list.
 func functionSource(kind string, cfg *config.Config, opts Options) (string, error) {
 	fn, err := functionEntry(kind, cfg, opts)
 	if err != nil {
@@ -98,19 +97,15 @@ func functionSource(kind string, cfg *config.Config, opts Options) (string, erro
 	return fn.Source, nil
 }
 
-// functionEntry reads the entry of opts.Function from the pinned function list (or open list).
-func functionEntry(kind string, cfg *config.Config, opts Options) (gate.Function, error) {
+// functionEntry reads the entry of opts.Function from the function list (or open list), checked against the manifest.
+func functionEntry(kind string, _ *config.Config, opts Options) (gate.Function, error) {
 	if opts.FunctionsFile == "" {
-		return gate.Function{}, fmt.Errorf("worker: the %s generator needs the pinned function list (Options.FunctionsFile)", kind)
+		return gate.Function{}, fmt.Errorf("worker: the %s generator needs the function list (Options.FunctionsFile)", kind)
 	}
 	if opts.Function == "" {
 		return gate.Function{}, fmt.Errorf("worker: the %s generator needs the function to work on", kind)
 	}
-	pin, err := functionsPin(cfg, opts)
-	if err != nil {
-		return gate.Function{}, fmt.Errorf("worker: %s generator: %w", kind, err)
-	}
-	list, err := gate.LoadFunctions(opts.FunctionsFile, pin)
+	list, err := loadServedFunctions(opts, runList(opts), opts.FunctionsFile)
 	if err != nil {
 		return gate.Function{}, fmt.Errorf("worker: %s generator: %w", kind, err)
 	}
@@ -126,10 +121,10 @@ func functionEntry(kind string, cfg *config.Config, opts Options) (gate.Function
 }
 
 // newSeedsGenerator builds the seeds generator for one open function: the readers' source files for the code in its gap,
-// read from the target, once per switch set of the project's pinned matched list.
+// read from the target, once per switch set of the project's matched list.
 func newSeedsGenerator(base map[string][]byte, cfg *config.Config, opts Options) (engine.Generator, error) {
 	if !opts.OpenList {
-		return nil, errors.New("worker: the seeds generator works on open functions: run it with --open and the pinned open list")
+		return nil, errors.New("worker: the seeds generator works on open functions: run it with --open and the open list")
 	}
 	if opts.Target == "" {
 		return nil, errors.New("worker: the seeds generator reads the function's code from the target: give --target")
@@ -163,8 +158,11 @@ func newSeedsGenerator(base map[string][]byte, cfg *config.Config, opts Options)
 	}
 	var known map[string]uint32
 	if opts.SymbolsFile != "" {
-		// The project's pinned symbol map: a candidate that needs a name no address spells is kept only when it holds it.
-		if known, err = gate.LoadSymbols(opts.SymbolsFile, cfg.Work.SymbolsSHA256); err != nil {
+		// The project's symbol map: a candidate that needs a name no address spells is kept only when it holds it.
+		if _, err := readServed(opts, protocol.ListSymbols, opts.SymbolsFile); err != nil {
+			return nil, fmt.Errorf("worker: seeds generator: %w", err)
+		}
+		if known, err = gate.LoadSymbols(opts.SymbolsFile, opts.served.Symbols); err != nil {
 			return nil, fmt.Errorf("worker: seeds generator: %w", err)
 		}
 	}
@@ -177,11 +175,11 @@ func newSeedsGenerator(base map[string][]byte, cfg *config.Config, opts Options)
 
 // matchedFunctions reads the project's matched list for the generator of the given kind. A run on an open function reads it
 // from the config's work.functions, a file beside the config (as host-staged lists are, outside the tree a func-bytes job
-// sees), checked against work.functions_sha256; nothing listed gives an empty list. A run on a matched function already holds
-// that list as opts.FunctionsFile, pinned by the same digest.
+// sees), checked against the manifest's digest of the function list; nothing listed gives an empty list. A run on a matched
+// function already holds that list as opts.FunctionsFile, checked against the same digest.
 func matchedFunctions(kind string, cfg *config.Config, opts Options) ([]gate.Function, error) {
 	if !opts.OpenList {
-		fns, err := gate.LoadFunctions(opts.FunctionsFile, cfg.Work.FunctionsSHA256)
+		fns, err := loadServedFunctions(opts, protocol.ListFunctions, opts.FunctionsFile)
 		if err != nil {
 			return nil, fmt.Errorf("worker: %s generator: %w", kind, err)
 		}
@@ -194,13 +192,9 @@ func matchedFunctions(kind string, cfg *config.Config, opts Options) ([]gate.Fun
 	if err != nil {
 		return nil, err
 	}
-	raw, err := os.ReadFile(path) //nolint:gosec // G304: the config names the matched list, and its pin is checked below
+	raw, err := readServed(opts, protocol.ListFunctions, path)
 	if err != nil {
-		return nil, fmt.Errorf("worker: %s generator: read the matched list (work.functions): %w", kind, err)
-	}
-	sum := sha256.Sum256(raw)
-	if !strings.EqualFold(hex.EncodeToString(sum[:]), cfg.Work.FunctionsSHA256) {
-		return nil, fmt.Errorf("worker: %s generator: %s does not match work.functions_sha256", kind, path)
+		return nil, fmt.Errorf("worker: %s generator: the matched list: %w", kind, err)
 	}
 	if strings.TrimSpace(string(raw)) == "" {
 		return nil, nil
@@ -251,8 +245,9 @@ func projectSwitchSets(kind string, cfg *config.Config, opts Options, n int, com
 }
 
 // matchedListPath finds the matched list the config names: as given when absolute, else beside the config (a host-staged
-// list), else in the checkout's .reddington/ (where the worker container's lists are: docker/worker-x86/checkout.sh pins
-// them there while the config is the host's /data/config.toml). Its pin is checked by the caller wherever it was found.
+// list), else in the checkout's .reddington/ (where the worker container's lists are: docker/worker-x86/checkout.sh checks
+// them out at the served base while the config is the host's /data/config.toml). The caller checks its digest wherever it
+// was found.
 func matchedListPath(kind, name string, opts Options) (string, error) {
 	if filepath.IsAbs(name) {
 		return name, nil
@@ -314,13 +309,31 @@ func (g *authorGenerator) Generate(_ string, shardIndex, shardCount int) ([]engi
 	}}, nil
 }
 
-// functionsPin is the digest the config pins for the list the run uses: the open list's for an open run, else the matched list's.
-func functionsPin(cfg *config.Config, opts Options) (string, error) {
-	if !opts.OpenList {
-		return cfg.Work.FunctionsSHA256, nil
+// runList is the list opts.FunctionsFile is: the open list for an open run, else the matched function list.
+func runList(opts Options) protocol.List {
+	if opts.OpenList {
+		return protocol.ListOpen
 	}
-	if cfg.Work.OpenSHA256 == "" {
-		return "", errors.New("the config pins no open list (work.open_sha256)")
+	return protocol.ListFunctions
+}
+
+// readServed reads a list the run uses and refuses it unless its SHA-256 is the one the manifest serves for it.
+func readServed(opts Options, l protocol.List, file string) ([]byte, error) {
+	raw, err := os.ReadFile(file) //nolint:gosec // G304: the operator names the list; its digest is checked before any use
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", file, err)
 	}
-	return cfg.Work.OpenSHA256, nil
+	if err := opts.served.CheckList(l, file, raw); err != nil {
+		return nil, err
+	}
+	return raw, nil
+}
+
+// loadServedFunctions reads a function list (or open list), checks it against the manifest and parses it.
+func loadServedFunctions(opts Options, l protocol.List, file string) ([]gate.Function, error) {
+	raw, err := readServed(opts, l, file)
+	if err != nil {
+		return nil, fmt.Errorf("function list: %w", err)
+	}
+	return gate.ParseFunctions(raw)
 }

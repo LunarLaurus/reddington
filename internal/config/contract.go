@@ -91,18 +91,15 @@ type Work struct {
 	Generators []string `toml:"generators" json:"generators"`
 	ShardCount int      `toml:"shard_count" json:"shard_count"`
 	Salt       string   `toml:"salt" json:"salt"`
-	// Functions names a pinned list of functions (one job each) in the
-	// .reddington folder, and FunctionsSHA256 pins its bytes. Both or neither.
-	Functions       string `toml:"functions,omitempty" json:"functions,omitempty"`
-	FunctionsSHA256 string `toml:"functions_sha256,omitempty" json:"functions_sha256,omitempty"`
-	// Open names a pinned list of OPEN functions (an address and a gap, no size) in the .reddington folder, and OpenSHA256
-	// pins its bytes. Both or neither. An open function declares its size in its source header.
-	Open       string `toml:"open,omitempty" json:"open,omitempty"`
-	OpenSHA256 string `toml:"open_sha256,omitempty" json:"open_sha256,omitempty"`
-	// Symbols names a pinned symbol map (public names and addresses, never bytes) in the .reddington folder, and
-	// SymbolsSHA256 pins its bytes. Both or neither. The gate uses it to resolve calls and globals that carry a name.
-	Symbols       string `toml:"symbols,omitempty" json:"symbols,omitempty"`
-	SymbolsSHA256 string `toml:"symbols_sha256,omitempty" json:"symbols_sha256,omitempty"`
+	// Functions names the list of functions (one job each) in the .reddington folder. The config pins no digest of it:
+	// the coordinator serves the SHA-256 of each list at its base commit in the signed manifest.
+	Functions string `toml:"functions,omitempty" json:"functions,omitempty"`
+	// Open names the list of OPEN functions (an address and a gap, no size) in the .reddington folder. An open function
+	// declares its size in its source header.
+	Open string `toml:"open,omitempty" json:"open,omitempty"`
+	// Symbols names the symbol map (public names and addresses, never bytes) in the .reddington folder. The gate uses it to
+	// resolve calls and globals that carry a name.
+	Symbols string `toml:"symbols,omitempty" json:"symbols,omitempty"`
 }
 
 // Config is the full validated configuration shape.

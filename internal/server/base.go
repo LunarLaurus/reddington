@@ -125,12 +125,14 @@ func (s *Server) saveBasesLocked() error {
 	return nil
 }
 
-// hashesLocked are the list digests served with a registration's base: empty without the clone. Callers hold s.mu.
+// hashesLocked are the list digests served with a registration's base: those of the lists at the base in the clone, or
+// without the clone the registration's own (from the folder of config_path, read at start). A project with no config_path
+// has none. Callers hold s.mu.
 func (s *Server) hashesLocked(reg Registration) listHashes {
 	if pb, ok := s.bases[reg.key()]; ok {
 		return pb.hashes
 	}
-	return listHashes{}
+	return listHashes{functions: reg.FunctionsSHA256, open: reg.OpenSHA256, symbols: reg.SymbolsSHA256}
 }
 
 // baseLocked is the base commit served for a registration: the coordinator's state when it manages the base, else the
@@ -253,9 +255,9 @@ func ensureCommits(ctx context.Context, clone *repoclone.Clone, commits ...strin
 	return nil
 }
 
-// listsAt reads the lists of the project at a commit. The names of the lists come from the host copy of the config. The
-// `*_sha256` pins of the config are ignored: the coordinator computes the hashes itself (see hashesOf). A list the config names
-// must be present at the commit and parse. A project with no host config has no kit and no lists.
+// listsAt reads the lists of the project at a commit. The names of the lists come from the host copy of the config; the config
+// pins no digest of them, the coordinator computes the hashes itself (see hashesOf). A list the config names must be present at
+// the commit and parse. A project with no host config has no kit and no lists.
 func (pb *projectBase) listsAt(ctx context.Context, commit string) (projectcheck.Lists, error) {
 	if pb.host == nil {
 		return projectcheck.Lists{}, nil
@@ -268,7 +270,7 @@ func (pb *projectBase) listsAt(ctx context.Context, commit string) (projectcheck
 		}
 		return pb.clone.Show(ctx, commit, file)
 	}
-	return projectcheck.ReadLists(cfg, read)
+	return projectcheck.CheckLists(cfg, read)
 }
 
 // listHashes are the SHA-256 digests of the lists at a base, served in the manifest. A list that is not there has none.

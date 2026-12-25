@@ -40,7 +40,6 @@ shard_count = 64
 salt = "0b5e11"
 functions = "functions.toml"
 # PLACEHOLDER
-functions_sha256 = "2222222222222222222222222222222222222222222222222222222222222222"
 
 [agent]
 mcp = "suggested"

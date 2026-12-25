@@ -43,6 +43,9 @@ const (
 	recLibHdr  = 0xF0
 )
 
+// classLibMod is the comment class of a library-module name.
+const classLibMod = 0xa3
+
 const (
 	// maxSegment caps one segment's supplied bytes so a corrupt offset cannot demand a huge allocation.
 	maxSegment = 8 << 20
@@ -203,9 +206,11 @@ func checkMagic(data []byte) error {
 }
 
 // checksum verifies a record. A checksum byte of zero means the writer did not compute one and is accepted, as the OMF
-// specification allows.
+// specification allows. A library-module comment (COMENT, class 0xa3) is not checked: it carries only the module's name,
+// which the gate does not read, and Borland's librarian writes it in CW32.LIB with a stored checksum that is neither zero
+// nor correct. Every other record, including the other comments, is checked.
 func checksum(typ byte, n int, body []byte) error {
-	if body[n-1] == 0 {
+	if body[n-1] == 0 || (typ == recCOMENT && n >= 3 && body[1] == classLibMod) {
 		return nil
 	}
 	sum := int(typ) + (n & 0xff) + (n >> 8)

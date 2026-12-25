@@ -214,7 +214,7 @@ func readSymbols(obj *object.Object, data []byte, symPtr, nSyms uint64, strtab [
 			isFunc := typ&0xf0 == typeFunction
 			if class == storageExtern || (class == storageStatic && isFunc) {
 				obj.Publics = append(obj.Publics, object.Public{
-					Name: name, Segment: section - 1, Offset: value, Local: class == storageStatic,
+					Name: name, Segment: section - 1, Offset: value, Local: class == storageStatic, Untyped: !isFunc,
 				})
 			}
 		}

@@ -57,8 +57,8 @@ type Input struct {
 
 	// Function, Target, CompilerDir, Symbols, Functions, FunctionsSHA256 and Runner fill the {function}, {target},
 	// {compiler_dir}, {symbols}, {symbols_sha256}, {functions}, {functions_sha256} and {runner} placeholders of VerifyCommand. They come
-	// from the verifier's own typed data, never from a contributor. Functions is the pinned function list, kept outside
-	// the scratch tree the patch is written into, and FunctionsSHA256 is its pin from the config.
+	// from the verifier's own typed data, never from a contributor. Functions is the function list, kept outside the
+	// scratch tree the patch is written into, and FunctionsSHA256 is its digest from the coordinator's verified manifest.
 	Function string
 	// Source is the function's declared source path from the pinned function list. It is set for a func-bytes
 	// verification (when Function is) and defines the scope of the tree the command sees, with src/ and include/.

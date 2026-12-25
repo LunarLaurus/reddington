@@ -185,7 +185,7 @@ func validateLanding(l *Landing) error {
 }
 
 // validateGateConsistency ties the match gate to the kind of target: a function
-// gate needs a PE target and a pinned function list, and the ROM gates need a ROM.
+// gate needs a PE target and a function list, and the ROM gates need a ROM.
 func validateGateConsistency(c *Config) error {
 	funcGate := c.Build.MatchGate == MatchGateFuncBytes
 	if funcGate && c.Target == nil {
@@ -195,7 +195,7 @@ func validateGateConsistency(c *Config) error {
 		return fmt.Errorf("build.match_gate: a [target] table needs match_gate %q", MatchGateFuncBytes)
 	}
 	if funcGate && c.Work.Functions == "" {
-		return fmt.Errorf("work.functions: %q needs a pinned function list", MatchGateFuncBytes)
+		return fmt.Errorf("work.functions: %q needs a function list", MatchGateFuncBytes)
 	}
 	if funcGate {
 		for _, g := range c.Work.Generators {
@@ -318,37 +318,11 @@ func validateWork(w Work) error {
 	if !hexRe.MatchString(w.Salt) {
 		return fmt.Errorf("work.salt: %q must be hex", w.Salt)
 	}
-	if (w.Functions == "") != (w.FunctionsSHA256 == "") {
-		return fmt.Errorf("work.functions and work.functions_sha256: declare both or neither")
-	}
-	if w.Functions != "" {
-		if hasPathSeparator(w.Functions) || strings.Contains(w.Functions, "..") {
-			return fmt.Errorf("work.functions: %q must be a bare filename", w.Functions)
-		}
-		if !hex64Re.MatchString(w.FunctionsSHA256) {
-			return fmt.Errorf("work.functions_sha256: %q must be 64 hex characters", w.FunctionsSHA256)
-		}
-	}
-	if (w.Open == "") != (w.OpenSHA256 == "") {
-		return fmt.Errorf("work.open and work.open_sha256: declare both or neither")
-	}
-	if w.Open != "" {
-		if hasPathSeparator(w.Open) || strings.Contains(w.Open, "..") {
-			return fmt.Errorf("work.open: %q must be a bare filename", w.Open)
-		}
-		if !hex64Re.MatchString(w.OpenSHA256) {
-			return fmt.Errorf("work.open_sha256: %q must be 64 hex characters", w.OpenSHA256)
-		}
-	}
-	if (w.Symbols == "") != (w.SymbolsSHA256 == "") {
-		return fmt.Errorf("work.symbols and work.symbols_sha256: declare both or neither")
-	}
-	if w.Symbols != "" {
-		if hasPathSeparator(w.Symbols) || strings.Contains(w.Symbols, "..") {
-			return fmt.Errorf("work.symbols: %q must be a bare filename", w.Symbols)
-		}
-		if !hex64Re.MatchString(w.SymbolsSHA256) {
-			return fmt.Errorf("work.symbols_sha256: %q must be 64 hex characters", w.SymbolsSHA256)
+	for _, list := range []struct{ field, name string }{
+		{"work.functions", w.Functions}, {"work.open", w.Open}, {"work.symbols", w.Symbols},
+	} {
+		if list.name != "" && (hasPathSeparator(list.name) || strings.Contains(list.name, "..")) {
+			return fmt.Errorf("%s: %q must be a bare filename", list.field, list.name)
 		}
 	}
 	return nil

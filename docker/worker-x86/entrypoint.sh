@@ -12,8 +12,6 @@
 # Optional:
 #   REDDINGTON_PROJECT_ID      overrides the project id in the config
 #   REDDINGTON_CONFIG          the project config file (default: /data/config.toml, else .reddington/config.toml of the checkout)
-#   REDDINGTON_PROJECT_REF     branch, tag or commit to check out (default: the config's project.base_commit when it is a full commit
-#                              id, else the repository's default branch). The config's list pins are checked against the checkout.
 #   REDDINGTON_LOOP_SLEEP      seconds to wait between worker runs; 0 runs once and exits (default 60)
 #   REDDINGTON_GENERATOR       generator for open functions: flags (the default) or seeds (permute and solve kinds are not allowed for a func-bytes project)
 #   REDDINGTON_FUNCTION_BATCH  most open functions to work on per cycle (default 20)
@@ -25,7 +23,11 @@
 #   /data/assets.json; never the project checkout's) and REDDINGTON_COMPILER_ASSET make the entrypoint fetch it
 #   with reddington-assets; REDDINGTON_COMPILER_SUBDIR (default BC45) and the token variable named by the manifest.
 #
-# A project whose config pins an open list (work.open) runs in function mode: each cycle walks .reddington/open.toml (see
+# Which commit: the one the coordinator serves. Before every cycle the tree is moved to the base commit of the coordinator's
+# signed manifest and its lists are checked against the SHA-256 digests served with it (see checkout.sh), so a landing that moves
+# the base is followed without a restart. REDDINGTON_PROJECT_REF is no longer read: the start stops when it is set.
+#
+# A project whose config names an open list (work.open) runs in function mode: each cycle walks .reddington/open.toml (see
 # open-loop.sh) and runs the worker once per function the coordinator still offers. That mode needs REDDINGTON_PROJECT_ID,
 # the id the coordinator registered the project under, and the target executable staged as /data/target.
 #
@@ -82,6 +84,9 @@ case "$REDDINGTON_PROJECT_REPO" in
     https://*) ;;
     *) fail "REDDINGTON_PROJECT_REPO must be an https:// URL" ;;
 esac
+# The commit to work from is the coordinator's, never a setting: an old setting that named one is refused, not ignored.
+[ -z "${REDDINGTON_PROJECT_REF:-}" ] || fail "REDDINGTON_PROJECT_REF is no longer read: the coordinator serves the commit to" \
+    "work from in its signed manifest. Unset it (see docs/DEPLOYMENT-X86.md)."
 
 [ -w "$DATA" ] || fail "$DATA is not writable; mount a volume there"
 
@@ -103,24 +108,15 @@ if [ ! -x /usr/local/bin/reddington-x86gate ]; then
     echo "entrypoint: warning: this image was built without reddington-x86gate; rebuild after the gate lands" >&2
 fi
 
-# Project checkout (public repository only; no credentials are used), at the commit the config was registered for: the host's
-# own config says which (project.base_commit) unless REDDINGTON_PROJECT_REF names another. Without this the default branch would
-# be cloned and every list pin would fail after the next push to the project repository.
+# Project checkout (public repository only; no credentials are used). It is cloned once here; every cycle then moves it to the
+# coordinator's base commit and checks its lists (sync_tree in run_once), because a landing moves the base.
 # shellcheck disable=SC1091
 . /usr/local/bin/checkout.sh
-PROJECT_CONFIG=""
-if [ -n "${REDDINGTON_CONFIG:-}" ] && [ -f "$REDDINGTON_CONFIG" ]; then
-    PROJECT_CONFIG="$REDDINGTON_CONFIG"
-elif [ -f "$DATA/config.toml" ]; then
-    PROJECT_CONFIG="$DATA/config.toml"
-fi
-export PROJECT_CONFIG
 checkout_tree "$REDDINGTON_PROJECT_REPO" "$TREE"
 # The project config: the host's own (REDDINGTON_CONFIG, or /data/config.toml), else the checkout's.
 # shellcheck disable=SC1091
 . /usr/local/bin/config.sh
 resolve_config
-check_pins "$TREE"
 
 # The compiler: staged in the volume, or fetched by reddington-assets. Stops the start with a clear error when there is none.
 # shellcheck disable=SC1091
@@ -143,6 +139,9 @@ esac
 . /usr/local/bin/open-loop.sh
 
 run_once() {
+    # The tree at the coordinator's current base, its lists checked against the served digests: 1 when the coordinator or the
+    # repository could not be reached (the next cycle tries again), 64 when a list is not the served one (the loop stops).
+    sync_tree "$TREE" || return $?
     if grep -q '^open[[:space:]]*=' "$PROJECT_CONFIG" 2>/dev/null; then
         [ -n "${REDDINGTON_PROJECT_ID:-}" ] || fail "an open-list project needs REDDINGTON_PROJECT_ID (the id the coordinator registered)"
         [ -e "$DATA/target" ] || fail "an open-list project needs the target executable staged as $DATA/target"

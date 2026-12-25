@@ -25,7 +25,7 @@ var vcTemplates = []vcTemplate{
 		"msvc-6.0-8168"},
 }
 
-// Each Visual C++ host config template is a real config once its four placeholders are replaced: it must parse and validate,
+// Each Visual C++ host config template is a real config once its two placeholders are replaced: it must parse and validate,
 // pin the target and the compiler tree, name the compiler profile and declare only the function-scoped generators.
 func TestTheVisualCppHostConfigTemplatesValidateOnceFilledIn(t *testing.T) {
 	for _, vc := range vcTemplates {
@@ -35,11 +35,7 @@ func TestTheVisualCppHostConfigTemplatesValidateOnceFilledIn(t *testing.T) {
 				t.Fatal(err)
 			}
 			text := string(raw)
-			want := map[string]bool{"<SERVER_URL>": true, "<BASE_COMMIT>": true, "<FUNCTIONS_SHA256>": true, "<OPEN_SHA256>": true}
-			if vc.dir == "swat2" {
-				// SWAT 2 pins a symbol map that holds the run-time library's frame handler, which no function name spells.
-				want["<SYMBOLS_SHA256>"] = true
-			}
+			want := map[string]bool{"<SERVER_URL>": true, "<BASE_COMMIT>": true}
 			seen := map[string]bool{}
 			for _, p := range regexp.MustCompile(`<[A-Z0-9_]+>`).FindAllString(text, -1) {
 				if !want[p] {
@@ -57,8 +53,7 @@ func TestTheVisualCppHostConfigTemplatesValidateOnceFilledIn(t *testing.T) {
 					t.Fatal("the template validated with its placeholders still in it")
 				}
 			}
-			filled := strings.NewReplacer("<SERVER_URL>", "https://reddington.example.org", "<BASE_COMMIT>", strings.Repeat("a", 40),
-				"<FUNCTIONS_SHA256>", strings.Repeat("b", 64), "<OPEN_SHA256>", strings.Repeat("c", 64), "<SYMBOLS_SHA256>", strings.Repeat("d", 64)).Replace(text)
+			filled := strings.NewReplacer("<SERVER_URL>", "https://reddington.example.org", "<BASE_COMMIT>", strings.Repeat("a", 40)).Replace(text)
 			c, err := Parse([]byte(filled))
 			if err != nil {
 				t.Fatalf("Parse: %v", err)
@@ -83,12 +78,13 @@ func TestTheVisualCppHostConfigTemplatesValidateOnceFilledIn(t *testing.T) {
 					t.Errorf("build.verify_command lacks %s: %s", flag, c.Build.VerifyCommand)
 				}
 			}
-			if (vc.dir == "swat2") != (c.Work.Symbols == "symbols.toml" && c.Work.SymbolsSHA256 == strings.Repeat("d", 64)) ||
+			// SWAT 2 names a symbol map that holds the run-time library's frame handler, which no function name spells.
+			if (vc.dir == "swat2") != (c.Work.Symbols == "symbols.toml") ||
 				(vc.dir == "swat2") != strings.Contains(c.Build.VerifyCommand, "--symbols {symbols} --symbols-sha256 {symbols_sha256}") {
-				t.Errorf("symbol map pin: work %q %q, verify %s", c.Work.Symbols, c.Work.SymbolsSHA256, c.Build.VerifyCommand)
+				t.Errorf("symbol map: work %q, verify %s", c.Work.Symbols, c.Build.VerifyCommand)
 			}
 			if strings.Join(c.Work.Generators, ",") != "seeds,flags,author" || c.Work.ShardCount != 1 || c.Work.Open != "open.toml" ||
-				c.Work.OpenSHA256 != strings.Repeat("c", 64) || c.Work.Functions != "functions.toml" {
+				c.Work.Functions != "functions.toml" {
 				t.Fatalf("work = %+v", c.Work)
 			}
 		})
