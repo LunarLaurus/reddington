@@ -243,8 +243,12 @@ func validateROM(r ROM) error {
 }
 
 func validateServer(s Server, allowHTTP bool) error {
-	if err := requireServerURL("server.url", s.URL, allowHTTP); err != nil {
-		return err
+	// An empty url is valid: a committed config need not name a public coordinator, and a client takes one from --server
+	// or REDDINGTON_SERVER. A url that is present is checked as before.
+	if s.URL != "" {
+		if err := requireServerURL("server.url", s.URL, allowHTTP); err != nil {
+			return err
+		}
 	}
 	if s.PublicKey == "" {
 		return nil

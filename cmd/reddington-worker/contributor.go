@@ -140,6 +140,11 @@ func runPreflight(ctx context.Context, args []string, out, errw io.Writer, keyri
 	if server == "" {
 		server = strings.TrimRight(cfg.Server.URL, "/")
 	}
+	if server == "" {
+		_, _ = fmt.Fprintln(errw, "preflight: no server URL: the project's config names none, "+
+			"so pass --server or set REDDINGTON_SERVER")
+		return 2
+	}
 	project := *projectID
 	if project == "" {
 		project = cfg.Project.ID

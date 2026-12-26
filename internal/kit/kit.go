@@ -50,7 +50,11 @@ func Build(cfg *config.Config, stats Stats) Kit {
 
 	w("# Contribute to %s\n\n", cfg.Project.ID)
 	w("Repository: %s\n", cfg.Project.Repo)
-	w("Coordinator: %s\n", cfg.Server.URL)
+	coordinator := strings.TrimRight(cfg.Server.URL, "/")
+	if coordinator == "" {
+		coordinator = "<the coordinator's URL>"
+	}
+	w("Coordinator: %s\n", coordinator)
 	if cfg.Target != nil {
 		w("Target: %s (the original executable; you read it from your own copy of the target)\n", cfg.Target.Name)
 	}
@@ -77,7 +81,7 @@ func Build(cfg *config.Config, stats Stats) Kit {
 		"your key. The private key never leaves your machine; the server only ever sees the public half.\n\n")
 	if mcpSuggested(cfg) {
 		w("With the local bridge, one command does steps 1 to 4 below and keeps the key in your keychain:\n\n"+
-			"    reddington-mcp connect --server %s --project %s --label <your machine>\n\n", strings.TrimRight(cfg.Server.URL, "/"), cfg.Project.ID)
+			"    reddington-mcp connect --server %s --project %s --label <your machine>\n\n", coordinator, cfg.Project.ID)
 		b.WriteString("Otherwise, by hand:\n\n")
 	}
 	b.WriteString("1. Make an Ed25519 key pair and keep the private key in your operating system's keychain.\n")
@@ -97,7 +101,7 @@ func Build(cfg *config.Config, stats Stats) Kit {
 			key = "<the server public key>"
 		}
 		b.WriteString("Run the local bridge as a stdio MCP server in your agent's configuration:\n\n")
-		w("    reddington-mcp --server %s --key %s --identity <your name or email>\n\n", strings.TrimRight(cfg.Server.URL, "/"), key)
+		w("    reddington-mcp --server %s --key %s --identity <your name or email>\n\n", coordinator, key)
 		b.WriteString("The bridge speaks JSON-RPC on stdin and stdout. Never pass it a token. Add `--submit` only if the person who " +
 			"owns the contributor key wants `submit` to sign rows with that key (read from their environment or OS keychain); " +
 			"the key never passes through a tool call. It offers these tools:\n\n")

@@ -219,9 +219,9 @@ GitHub release.
 **MCP.** The MCP is shared: the server hosts it when it accepts public connections, and otherwise the client builds and runs
 the local bridge. See [Tier 1 MCP](mcp.md#planned-a-shared-mcp-not-built).
 
-**Config.** The server URL becomes an optional config field, and the base commit and list hashes come from the server (the
-config hash already covers the identity fields only, and the project id is `[project] id`). See
-[the config schema](config-schema.md#planned-three-groups-and-an-optional-server-url-not-built). If the config names no
+**Config.** The server URL is an optional config field (built), and the base commit and list hashes come from the server
+(the config hash already covers the identity fields only, and the project id is `[project] id`). See
+[the config schema](config-schema.md#config-groups-and-the-optional-server-url-partly-built). If the config names no
 public hostname, the user must set one.
 
 **Open decisions.** The GUI toolkit. Whether the translator is ported to Go or fetched as a binary. Whether the `-r`

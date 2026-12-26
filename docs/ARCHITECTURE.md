@@ -62,7 +62,7 @@ Everything in this section is planned, not built. The list above is what the cod
 - Compilers are native Anachron-R programs on the client, with the original compiler under Wine as the server's cross-check.
 
 The detail is in [Client](client.md#planned-one-client-binary-not-built), [Server](server.md#planned-server-management-not-built),
-[Config schema](config-schema.md#planned-three-groups-and-an-optional-server-url-not-built) and
+[Config schema](config-schema.md#config-groups-and-the-optional-server-url-partly-built) and
 [x86 projects](X86.md#planned-native-compilers-and-the-wine-cross-check-not-built).
 
 ## Wire types

@@ -135,6 +135,9 @@ func (a *app) Run(ctx context.Context, args []string, stdout, stderr io.Writer) 
 		if fetcher == nil {
 			fetcher = HTTPManifestFetcher{AllowHTTP: opts.AllowHTTP}
 		}
+		if s.Server == "" {
+			return fmt.Errorf("no server URL: the project's config names none, so pass --server or set REDDINGTON_SERVER")
+		}
 		env, err := fetcher.FetchManifest(ctx, s.Server, s.ProjectID, s.ConfigHash)
 		if err != nil {
 			return fmt.Errorf("fetch manifest: %w", err)

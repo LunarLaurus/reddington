@@ -588,7 +588,8 @@ func containsString(list []string, want string) bool {
 func normalizeServerURL(raw string, allowHTTP bool) (string, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
-		return "", errors.New("worker: server URL required")
+		return "", errors.New("worker: no server URL: the project's config names none, " +
+			"so pass --server or set REDDINGTON_SERVER")
 	}
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {

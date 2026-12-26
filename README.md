@@ -192,7 +192,7 @@ Nothing in this section works yet. It records the maintainer's decisions of 2026
   [Server](docs/server.md#the-base-commit-and-the-lists)), and clients take the base commit and list hashes from the server
   (built: the config pins no list). Still planned: the server URL becomes optional and `project.base_commit` leaves the
   committed config. See
-  [Config schema](docs/config-schema.md#planned-three-groups-and-an-optional-server-url-not-built).
+  [Config schema](docs/config-schema.md#config-groups-and-the-optional-server-url-partly-built).
 - **Native compilers.** Built: the gate runs Anachron-R's recompiled programs (C/C++ 7.0, Visual C++ 5.0 and 6.0, the 386 C
   6.00) as native programs, without Wine. Still planned: the same on every OS, and the server's cross-check of their verdicts
   against the original compiler under Wine. See [x86 projects](docs/X86.md#planned-native-compilers-and-the-wine-cross-check-not-built).

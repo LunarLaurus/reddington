@@ -298,7 +298,7 @@ The maintainer decided on 2026-12-24 how the client and the server should change
 
 Open: the GUI toolkit, whether the translator is ported to Go or fetched as a binary, and whether `-r` gives the same verdicts as
 the Wine originals. Detail: [Client](client.md#planned-one-client-binary-not-built), [Server](server.md#planned-server-management-not-built),
-[Config schema](config-schema.md#planned-three-groups-and-an-optional-server-url-not-built),
+[Config schema](config-schema.md#config-groups-and-the-optional-server-url-partly-built),
 [x86 projects](X86.md#planned-native-compilers-and-the-wine-cross-check-not-built) and
 [Tier 1 MCP](mcp.md#planned-a-shared-mcp-not-built).
 

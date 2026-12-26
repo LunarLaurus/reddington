@@ -62,7 +62,7 @@ and records only the fingerprint locally. It never copies or uploads ROM bytes.
 
 | Field | Type | Rule |
 |---|---|---|
-| `url` | string | HTTPS URL with a non-empty host. This is a suggestion; a contributor's local override wins. |
+| `url` | string | *Optional* (empty means absent). When present, an HTTPS URL with a non-empty host. This is a suggestion; a contributor's local override wins. When the config has none, a client takes the coordinator from `--server` or `REDDINGTON_SERVER` and stops with an error that names both if neither is set. It is not part of the config hash. |
 | `public_key` | string | *Optional* (empty means absent). When present, standard or unpadded base64 decoding must yield exactly 32 bytes (an Ed25519 public key). The client enforces it as a signing-key pin: a manifest signed by any other key is refused. `reddington-landing --real` pins the coordinator's key from it too, and refuses to run on a config that has none. Never put a private key or token here. |
 
 ### `[toolchain]`
@@ -227,13 +227,13 @@ are reviewed in PR and only regenerated with the explicit test flag:
 go test ./internal/config/... -update
 ```
 
-## Planned: three groups and an optional server URL (not built)
+## Config groups and the optional server URL (partly built)
 
 The hash groups are built as described above (identity fields only, version 2, one project id). What is still planned
-records the maintainer's decisions of 2026-12-24 and 2026-12-25. Today `[server] url` is required.
+records the maintainer's decisions of 2026-12-24 and 2026-12-25.
 
-**Committed config.** The server URL becomes an optional field. If the config gives no public hostname, the user must set
-one.
+**Committed config.** Built: `[server] url` is optional. If the config gives no public hostname, the user sets one with
+`--server` or `REDDINGTON_SERVER`.
 
 **Generation.** `base_commit` and the list hashes are generation, not identity. Built: the base commit is state of the
 coordinator, kept per registration, served in the manifest and `GET /projects`, and moved by a landing's signed report; the

@@ -45,6 +45,20 @@ func TestAgentsMDListsTheSixToolsWhenMCPIsSuggested(t *testing.T) {
 	}
 }
 
+func TestAConfigWithoutAServerURLNamesAPlaceholderForTheCoordinator(t *testing.T) {
+	c := testConfig()
+	c.Server.URL = ""
+	k := Build(c, Stats{})
+	for _, want := range []string{"Coordinator: <the coordinator's URL>", "reddington-mcp --server <the coordinator's URL>"} {
+		if !strings.Contains(k.AgentsMD, want) {
+			t.Errorf("AGENTS.md lacks %q:\n%s", want, k.AgentsMD)
+		}
+	}
+	if strings.Contains(k.AgentsMD, "--server  ") || strings.Contains(k.AgentsMD, "Coordinator: \n") {
+		t.Errorf("AGENTS.md leaves the coordinator blank:\n%s", k.AgentsMD)
+	}
+}
+
 func TestTheBridgeCommandCarriesThePinnedServerKeyWhenTheConfigHasOne(t *testing.T) {
 	c := testConfig()
 	c.Server.PublicKey = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
