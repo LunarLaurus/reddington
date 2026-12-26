@@ -228,8 +228,62 @@ func TestAnUnknownForgeIsRefused(t *testing.T) {
 	}
 }
 
-// coordinator serves a registration with the given labels and returns its URL, project id and config hash.
-func coordinator(t *testing.T, labels []string) (url, projectID, hash string) {
+// projectConfig is a project's .reddington/config.toml. pin is its [server] public_key, none when empty.
+func projectConfig(pin ed25519.PublicKey) string {
+	key := ""
+	if pin != nil {
+		key = "public_key = \"" + base64.StdEncoding.EncodeToString(pin) + "\"\n"
+	}
+	return `[project]
+id = "demo"
+repo = "https://github.com/example/demo"
+base_commit = "0123456789abcdef0123456789abcdef01234567"
+
+[rom]
+name = "game.rom"
+sha256 = ["1111111111111111111111111111111111111111111111111111111111111111"]
+
+[server]
+url = "https://coordinator.example.org"
+` + key + `
+[toolchain]
+mode = "local"
+compiler_dir = "tools/cc"
+compiler_dir_sha256 = "2222222222222222222222222222222222222222222222222222222222222222"
+
+[assets]
+manifest = "assets.json"
+
+[build]
+command = "make"
+verify_command = "make verify"
+match_gate = "rom-sha1"
+
+[work]
+generators = ["permute"]
+shard_count = 4
+salt = "0123456789abcdef"
+`
+}
+
+// withConfig commits the project's config, pinning the given key, to the base branch of remote.
+func withConfig(t *testing.T, remote string, pin ed25519.PublicKey) {
+	t.Helper()
+	clone := filepath.Join(t.TempDir(), "clone")
+	gitIn(t, filepath.Dir(clone), "clone", "-q", remote, clone)
+	if err := os.MkdirAll(filepath.Join(clone, ".reddington"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(clone, ".reddington", "config.toml"), []byte(projectConfig(pin)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, clone, "add", "-A")
+	gitIn(t, clone, "commit", "-q", "-m", "chore: the project's config")
+	gitIn(t, clone, "push", "-q", "origin", "main")
+}
+
+// coordinator serves a registration with the given labels and returns its URL, project id, config hash and the key it signs with.
+func coordinator(t *testing.T, labels []string) (url, projectID, hash string, key ed25519.PublicKey) {
 	t.Helper()
 	signer, err := server.GenerateSigner()
 	if err != nil {
@@ -251,7 +305,7 @@ func coordinator(t *testing.T, labels []string) (url, projectID, hash string) {
 	}
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
-	return ts.URL, projectID, hash
+	return ts.URL, projectID, hash, signer.PublicKey()
 }
 
 // realArgs are the arguments of a real run against a coordinator and a forge at the given URLs.
@@ -271,7 +325,8 @@ func realArgs(t *testing.T, remote, batch, coordinatorURL, hash, forgeURL string
 
 func TestARealRunWithNoLabelsInTheProjectsConfigStopsBeforeThePush(t *testing.T) {
 	remote, batch := project(t)
-	url, _, hash := coordinator(t, nil)
+	url, _, hash, key := coordinator(t, nil)
+	withConfig(t, remote, key)
 	args := realArgs(t, remote, batch, url, hash, "http://127.0.0.1:1")
 	code, _, errText := runApp(&app{Lookup: env("FORGE_TOKEN", "tok-secret-value"), Tools: quiet{}}, args...)
 	if code != 1 || !strings.Contains(errText, "pr_labels") || strings.Contains(errText, "tok-secret-value") {
@@ -282,9 +337,42 @@ func TestARealRunWithNoLabelsInTheProjectsConfigStopsBeforeThePush(t *testing.T)
 	}
 }
 
+func TestARealRunRefusesAManifestSignedByAKeyOtherThanTheOneTheConfigPins(t *testing.T) {
+	remote, batch := project(t)
+	url, _, hash, _ := coordinator(t, []string{"minor", "type/feature"})
+	otherPub, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	withConfig(t, remote, otherPub) // the project pins a key that is not the coordinator's
+	args := realArgs(t, remote, batch, url, hash, "http://127.0.0.1:1")
+	code, _, errText := runApp(&app{Lookup: env("FORGE_TOKEN", "tok-secret-value"), Tools: quiet{}}, args...)
+	if code != 1 || !strings.Contains(errText, "public_key is") || !strings.Contains(errText, "refusing it") || strings.Contains(errText, "tok-secret-value") {
+		t.Fatalf("exit %d: %s", code, errText)
+	}
+	if got := gitIn(t, remote, "branch", "--list"); strings.Contains(got, "landing") {
+		t.Fatalf("something was pushed: %q", got)
+	}
+}
+
+func TestARealRunWhoseConfigPinsNoKeyRefusesToStartBeforeThePush(t *testing.T) {
+	remote, batch := project(t)
+	url, _, hash, _ := coordinator(t, []string{"minor", "type/feature"})
+	withConfig(t, remote, nil)
+	args := realArgs(t, remote, batch, url, hash, "http://127.0.0.1:1")
+	code, _, errText := runApp(&app{Lookup: env("FORGE_TOKEN", "tok-secret-value"), Tools: quiet{}}, args...)
+	if code != 1 || !strings.Contains(errText, "public_key") || strings.Contains(errText, "tok-secret-value") {
+		t.Fatalf("exit %d: %s", code, errText)
+	}
+	if got := gitIn(t, remote, "branch", "--list"); strings.Contains(got, "landing") {
+		t.Fatalf("something was pushed: %q", got)
+	}
+}
+
 func TestARealRunStopsBeforeThePushWhenTheForgeLacksALabelOfTheConfig(t *testing.T) {
 	remote, batch := project(t)
-	url, _, hash := coordinator(t, []string{"minor", "type/feature"})
+	url, _, hash, key := coordinator(t, []string{"minor", "type/feature"})
+	withConfig(t, remote, key)
 	forge := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/repos/o/r/labels":

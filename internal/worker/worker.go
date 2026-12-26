@@ -406,17 +406,11 @@ func validateOptions(opts Options) error {
 	return nil
 }
 
-// FetchManifest reads and verifies the coordinator's signed manifest for one project and config hash. It is the read-only
-// path the worker uses before it claims work, exported for tools that need what the registration declares, such as the
-// labels of a landing's pull request. The signature is checked with the key the manifest carries; FetchManifestPinned also
-// requires that key to be a given one.
-func FetchManifest(ctx context.Context, client *http.Client, serverURL, projectID, configHash string) (protocol.Manifest, error) {
-	manifest, _, err := fetchManifest(ctx, client, serverURL, projectID, configHash, "")
-	return manifest, err
-}
-
-// FetchManifestPinned is FetchManifest that, when pin is not empty (base64 of a 32-byte Ed25519 key, as a config's
-// [server] public_key), refuses a manifest signed with any other key.
+// FetchManifestPinned reads and verifies the coordinator's signed manifest for one project and config hash, for tools that need
+// what the registration declares, such as the labels of a landing's pull request. A manifest carries the key it is signed
+// with, so a caller that has a trusted key must pass it: when pin is not empty (base64 of a 32-byte Ed25519 key, as a
+// config's [server] public_key) a manifest signed with any other key is refused. An empty pin trusts the key the manifest
+// carries; a caller that must not do that checks the pin is not empty first, as the landing does.
 func FetchManifestPinned(ctx context.Context, client *http.Client, serverURL, projectID, configHash, pin string) (protocol.Manifest, error) {
 	manifest, _, err := fetchManifest(ctx, client, serverURL, projectID, configHash, pin)
 	return manifest, err

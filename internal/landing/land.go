@@ -71,10 +71,6 @@ type Options struct {
 	// Real says whether to push, open the pull request, merge and record refusals. Without it the run stops after the local
 	// check and changes nothing outside the working copy.
 	Real bool
-	// Labels are put on the pull request when it is opened, for example "minor" and "type/feature". They are the project's
-	// own, declared in its config. A real run needs at least one and stops before it pushes when the repository does not
-	// define one of them; a dry run needs none.
-	Labels []string
 	// Poll is the wait between two looks at the forge's check, and Timeout bounds the sum of those waits.
 	Poll, Timeout time.Duration
 	// TailFill are the family's fill bytes, for proving that a tail is padding.
@@ -90,7 +86,9 @@ type Deps struct {
 	Tools   ToolRunner
 	Creator prbot.PRCreator
 	Forge   Forge
-	Ledger  RefusalSink
+	// Coordinator tells a real run what the project's registration declares. Nil in a dry run.
+	Coordinator Coordinator
+	Ledger      RefusalSink
 	// Tails reads the target's bytes to prove a tail; nil means no tail is ever called padding.
 	Tails TailReader
 	// Log receives the operator's own notes: which tool was red and what it printed. It may hold paths, so it is never public.
@@ -179,20 +177,12 @@ func (o Options) validate(d Deps) error {
 	case d.Repo == nil || d.Tools == nil:
 		return errors.New("landing: a repository and a tool runner are required")
 	}
-	for _, label := range o.Labels {
-		if strings.TrimSpace(label) == "" || strings.ContainsFunc(label, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
-			return errors.New("landing: a label must be a name without control characters")
-		}
-	}
 	if _, err := attribution.LandingSubject(attribution.LandingOptions{ProjectID: p.ID, ReleaseTag: "v0.0.0", Credit: o.Credit,
 		Functions: []attribution.LandedFunction{{Name: "x", Tail: "none"}}}); err != nil {
 		return fmt.Errorf("landing: the credit: %w", err)
 	}
-	if o.Real && len(o.Labels) == 0 {
-		return errors.New("landing: a real run needs the labels of the pull request, from the project's config")
-	}
-	if o.Real && (d.Creator == nil || d.Forge == nil || d.Ledger == nil) {
-		return errors.New("landing: a real run needs a pull request creator, the forge and the ledger")
+	if o.Real && (d.Creator == nil || d.Forge == nil || d.Ledger == nil || d.Coordinator == nil) {
+		return errors.New("landing: a real run needs a pull request creator, the forge, the ledger and the coordinator")
 	}
 	return nil
 }
@@ -204,6 +194,8 @@ type lander struct {
 	report Report
 	base   string
 	gaps   map[uint32]int
+	// labels are the pull request's labels, read in run from the coordinator under the key the project's config pins.
+	labels []string
 }
 
 // Land puts the batch on the project's main branch, or as much of it as the project's own checks allow. It stops after the
@@ -238,6 +230,12 @@ func (l *lander) run(ctx context.Context) error {
 		return err
 	}
 	l.base, l.report.BaseSHA = base, base
+	if l.o.Real {
+		// Before the ledger, the plan, the push: the key to trust comes from the project's own config on the base branch.
+		if l.labels, err = l.readLabels(ctx); err != nil {
+			return err
+		}
+	}
 	if err := l.checkSymbols(); err != nil {
 		return err
 	}
@@ -263,7 +261,7 @@ func (l *lander) run(ctx context.Context) error {
 	l.report.Branch = l.branchName(plan.Take)
 	if l.o.Real {
 		// Fail closed before anything is pushed: a pull request without its labels is the fault this check prevents.
-		if err := l.d.Forge.CheckLabels(ctx, l.o.Project.Repo, l.o.Labels); err != nil {
+		if err := l.d.Forge.CheckLabels(ctx, l.o.Project.Repo, l.labels); err != nil {
 			return err
 		}
 		exists, err := l.d.Repo.RemoteHas(ctx, l.report.Branch)

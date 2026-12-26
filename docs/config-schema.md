@@ -63,7 +63,7 @@ and records only the fingerprint locally. It never copies or uploads ROM bytes.
 | Field | Type | Rule |
 |---|---|---|
 | `url` | string | HTTPS URL with a non-empty host. This is a suggestion; a contributor's local override wins. |
-| `public_key` | string | *Optional* (empty means absent). When present, standard or unpadded base64 decoding must yield exactly 32 bytes (an Ed25519 public key). The client enforces it as a signing-key pin: a manifest signed by any other key is refused. Never put a private key or token here. |
+| `public_key` | string | *Optional* (empty means absent). When present, standard or unpadded base64 decoding must yield exactly 32 bytes (an Ed25519 public key). The client enforces it as a signing-key pin: a manifest signed by any other key is refused. `reddington-landing --real` pins the coordinator's key from it too, and refuses to run on a config that has none. Never put a private key or token here. |
 
 ### `[toolchain]`
 

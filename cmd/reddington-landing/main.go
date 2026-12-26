@@ -14,6 +14,7 @@ package main
 import (
 	"context"
 	"crypto/ed25519"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -179,16 +180,6 @@ func (a *app) landing(ctx context.Context, v values, note func(string)) (landing
 		if client == nil {
 			client = &http.Client{Timeout: v.toolTimeout}
 		}
-		// The labels are the project's own, read from the coordinator's signed manifest for this registration; no flag
-		// or variable can name them. A project that declares none is refused here, before anything is pushed.
-		manifest, err := worker.FetchManifest(ctx, client, strings.TrimRight(v.serverURL, "/"), v.project, v.configHash)
-		if err != nil {
-			return landing.Report{}, err
-		}
-		if len(manifest.PRLabels) == 0 {
-			return landing.Report{}, errors.New("the project's config declares no [landing] pr_labels, so a real landing has no labels to put on the pull request")
-		}
-		opts.Labels = manifest.PRLabels
 		creator, err := prbot.NewHTTPCreator(v.apiURL, token)
 		if err != nil {
 			return landing.Report{}, err
@@ -204,9 +195,26 @@ func (a *app) landing(ctx context.Context, v values, note func(string)) (landing
 			return landing.Report{}, err
 		}
 		deps.Creator, deps.Forge = creator, host
+		deps.Coordinator = manifestCoordinator{client: client, url: strings.TrimRight(v.serverURL, "/"), project: v.project, hash: v.configHash}
 		deps.Ledger = &landing.ServerLedger{URL: v.serverURL, Project: v.project, ConfigHash: v.configHash, Key: key, Client: client}
 	}
 	return landing.Land(ctx, opts, deps, batch)
+}
+
+// manifestCoordinator reads the project's declarations from the coordinator's signed manifest, for the project and config hash
+// the run was given, and only when the manifest is signed by the key the project's own config pins.
+type manifestCoordinator struct {
+	client             *http.Client
+	url, project, hash string
+}
+
+// PRLabels implements landing.Coordinator.
+func (m manifestCoordinator) PRLabels(ctx context.Context, pin ed25519.PublicKey) ([]string, error) {
+	manifest, err := worker.FetchManifestPinned(ctx, m.client, m.url, m.project, m.hash, base64.StdEncoding.EncodeToString(pin))
+	if err != nil {
+		return nil, err
+	}
+	return manifest.PRLabels, nil
 }
 
 func (v values) options() (landing.Options, error) {

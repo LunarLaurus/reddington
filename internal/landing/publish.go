@@ -40,7 +40,7 @@ func (l *lander) publish(ctx context.Context, good []Unit, refusals []Refusal) e
 	}
 	l.report.PRNumber, l.report.PRURL = pr.Number, pr.URL
 	// Before the check is awaited and before any merge: a pull request must never be merged without its labels.
-	if err := l.d.Forge.AddLabels(ctx, l.o.Project.Repo, pr.Number, l.o.Labels); err != nil {
+	if err := l.d.Forge.AddLabels(ctx, l.o.Project.Repo, pr.Number, l.labels); err != nil {
 		return err
 	}
 

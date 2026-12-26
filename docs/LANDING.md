@@ -44,11 +44,13 @@ The folder is read as data, not trusted:
    `STATUS.md` (below), commits as the bot, then runs the check commands. A unit that turns the check red is found by
    bisecting the plan in address order and left out; every function in it is recorded as refused.
 5. Without `--real` it stops here. The report says what would land. Nothing outside the working directory changed.
-6. With `--real`: first reads the project's pull request labels from the coordinator's manifest (none is a refusal) and asks
-   the forge whether the repository defines each (see Labels, below); a missing one stops the run, named, before anything is
-   pushed. Then pushes one branch (never forced, and a branch that exists already stops the
-   run), opens the pull request through prbot's creator, puts the labels on it, and waits for the forge's required check on
-   the head commit. A forge that refuses the labels stops the run before the merge; the pull request stays open.
+6. With `--real`: first pins the coordinator's key from the project's config on the base branch (`[server] public_key`; none is a
+   refusal), reads the project's pull request labels from the coordinator's manifest under that pin (a manifest signed by any
+   other key, or no label, is a refusal) and asks the forge whether the repository defines each (see Labels, below); a
+   missing one stops the run, named, before anything is pushed. Then pushes one branch (never forced, and a branch that
+   exists already stops the run), opens the pull request through prbot's creator, puts the labels on it, and waits for the
+   forge's required check on the head commit. A forge that refuses the labels stops the run before the merge; the pull
+   request stays open.
 7. When the check is green it merges with a merge commit, tied to the checked head commit.
    After the merge, a real run finds the merge commit on the base branch (the commit whose second parent is the checked head)
    and reports it to the coordinator with `POST /base`, signed with the verifier key (see [Server](server.md#the-base-commit-and-the-lists)).
@@ -152,8 +154,15 @@ after the pull request is opened, so none is ever merged without them.
 
 The bot's token therefore needs to read the repository's labels and, on Gitea, the organization's, and to label pull requests.
 A label that neither the repository nor its organization defines stops a real run before the push, with the name in the error.
-A dry run needs no labels and asks the coordinator and the forge nothing. The manifest is signed with the key it carries, as for
-the worker, so the labels are as trustworthy as the coordinator's address.
+A dry run needs no labels and asks the coordinator and the forge nothing.
+
+**The coordinator's key is pinned.** A manifest carries the key it is signed with, so on its own it proves nothing about who
+answered. A real run therefore takes the key from the project's own config, `.reddington/config.toml` in the working copy it
+just synced to the base branch (`[server] public_key`, base64 of an Ed25519 key), and accepts a manifest only when that key
+signed it; any other signer is refused before the signature is even checked. A config that declares no `public_key`, or no
+config on the base branch, stops a real run before anything is pushed. The key therefore comes from the repository the
+landings go into, not from `--server-url`: whoever can answer at that address cannot name the labels. (Changing the pin is a
+change to the base branch.)
 
 ## Credentials
 

@@ -121,7 +121,9 @@ reddington-x86gate <command> ...                   # the x86 function gate: regr
 
 `reddington-landing` is for the operator of a project: it lands functions that `reddington-x86gate rounds` proved, as one
 pull request that it merges when the project's check is green. The project's repository must allow merge commits (see
-[Landing](docs/LANDING.md#requirement-merge-commits)). See [Landing](docs/LANDING.md).
+[Landing](docs/LANDING.md#requirement-merge-commits)). A real run trusts the coordinator's manifest only when it is signed by the
+key the project's own config pins (`[server] public_key` on the base branch), and refuses a project that pins none. See
+[Landing](docs/LANDING.md#labels).
 
 A project commits `.reddington/config.toml` and the lists it names. `reddington-config-check project` checks them, and the
 coordinator runs the same check before it registers a project. See
