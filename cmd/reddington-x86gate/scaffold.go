@@ -34,6 +34,7 @@ func runScaffold(args []string, stdout, stderr io.Writer) int {
 	set.StringVar(&o.Prefix, settings.ScaffoldPrefix)
 	set.StringVar(&o.Flags, settings.ScaffoldFlags)
 	exeName := set.String(settings.X86ExeName)
+	programs := set.List(settings.ScaffoldPrograms)
 	refresh := set.String(settings.X86Refresh)
 	check := set.Bool(settings.X86Check)
 	if err := set.Parse(args); err != nil {
@@ -73,6 +74,13 @@ func runScaffold(args []string, stdout, stderr io.Writer) int {
 	if o.Ghidra, err = scaffold.ParseGhidra(list); err != nil {
 		return usageError(stderr, "scaffold: Ghidra list "+*ghidra+": "+err.Error())
 	}
+	for _, spec := range *programs {
+		p, err := readProgram(spec)
+		if err != nil {
+			return usageError(stderr, "scaffold: --program "+spec+": "+err.Error())
+		}
+		o.Programs = append(o.Programs, p)
+	}
 
 	res, err := scaffold.Write(*out, o)
 	if err != nil {
@@ -85,12 +93,76 @@ func runScaffold(args []string, stdout, stderr io.Writer) int {
 	_, _ = fmt.Fprintf(stdout, "scaffold: wrote %d files to %s (%s); %d Ghidra functions; code 0x%08x to 0x%08x, %d bytes "+
 		"from the first function\n", len(res.Files), *out, layer, len(o.Ghidra), o.Target.CodeStart, o.Target.CodeEnd,
 		res.CodeBytes)
+	for _, p := range o.Programs {
+		_, _ = fmt.Fprintf(stdout, "scaffold: program %s (%s) below programs/%s: %d Ghidra functions; code 0x%08x to 0x%08x\n",
+			p.Target.Name, p.Title, p.Prefix, len(p.Ghidra), p.Target.CodeStart, p.Target.CodeEnd)
+	}
 	return 0
+}
+
+// readProgram reads one --program value, EXE,title=TITLE,prefix=P,compiler=ID,ghidra=LIST[,flags=SWITCHES][,name=NAME]:
+// the executable for its hash, size and code section (never copied) and the Ghidra list for its function starts.
+func readProgram(spec string) (scaffold.Program, error) {
+	parts := strings.Split(spec, ",")
+	file := strings.TrimSpace(parts[0])
+	if file == "" || strings.Contains(file, "=") {
+		return scaffold.Program{}, fmt.Errorf("start with the executable's path")
+	}
+	kv := map[string]string{}
+	known := map[string]bool{"title": true, "prefix": true, "compiler": true, "ghidra": true, "flags": true, "name": true}
+	for _, part := range parts[1:] {
+		if strings.TrimSpace(part) == "" {
+			return scaffold.Program{}, fmt.Errorf("an empty part: remove the extra comma")
+		}
+		k, v, ok := strings.Cut(part, "=")
+		k = strings.TrimSpace(k)
+		if !ok || !known[k] {
+			return scaffold.Program{}, fmt.Errorf("%q: use title=, prefix=, compiler=, ghidra=, flags= or name=", part)
+		}
+		if _, twice := kv[k]; twice {
+			return scaffold.Program{}, fmt.Errorf("%s= is given twice", k)
+		}
+		kv[k] = strings.TrimSpace(v)
+	}
+	for _, k := range []string{"title", "prefix", "compiler", "ghidra"} {
+		if kv[k] == "" {
+			return scaffold.Program{}, fmt.Errorf("%s= is needed", k)
+		}
+	}
+	prof, ok := family.Lookup(kv["compiler"])
+	if !ok {
+		return scaffold.Program{}, fmt.Errorf("no compiler profile %q; known: %s", kv["compiler"],
+			strings.Join(family.IDs(), ", "))
+	}
+	exe, err := os.ReadFile(file) //nolint:gosec // G304: the program the caller names
+	if err != nil {
+		return scaffold.Program{}, err
+	}
+	sum := sha256.Sum256(exe)
+	p := scaffold.Program{Title: kv["title"], Prefix: kv["prefix"], Flags: kv["flags"], Profile: prof}
+	if p.Target, err = scaffold.ReadTarget(file, hex.EncodeToString(sum[:])); err != nil {
+		return scaffold.Program{}, err
+	}
+	if kv["name"] != "" {
+		p.Target.Name = kv["name"]
+	}
+	list, err := os.ReadFile(kv["ghidra"]) //nolint:gosec // G304: the list the caller names
+	if err != nil {
+		return scaffold.Program{}, fmt.Errorf("read Ghidra list: %w", err)
+	}
+	if p.Ghidra, err = scaffold.ParseGhidra(list); err != nil {
+		return scaffold.Program{}, fmt.Errorf("the Ghidra list %s: %w", kv["ghidra"], err)
+	}
+	return p, nil
 }
 
 // runRefresh writes the template's own files of a scaffolded project again, or with check reports those that differ.
 func runRefresh(dir string, check bool, stdout, stderr io.Writer) int {
 	changed, err := scaffold.Refresh(dir, check)
+	if err != nil {
+		return usageError(stderr, "scaffold: "+err.Error())
+	}
+	total, err := scaffold.RefreshedFiles(dir)
 	if err != nil {
 		return usageError(stderr, "scaffold: "+err.Error())
 	}
@@ -100,9 +172,9 @@ func runRefresh(dir string, check bool, stdout, stderr io.Writer) int {
 			strings.Join(changed, ", "), dir)
 		return 1
 	case check:
-		_, _ = fmt.Fprintf(stdout, "PASS: the template's %d files are current\n", len(scaffold.Owned))
+		_, _ = fmt.Fprintf(stdout, "PASS: the template's %d files are current\n", total)
 	default:
-		_, _ = fmt.Fprintf(stdout, "scaffold: refreshed %d of the template's %d files: %s\n", len(changed), len(scaffold.Owned),
+		_, _ = fmt.Fprintf(stdout, "scaffold: refreshed %d of the template's %d files: %s\n", len(changed), total,
 			strings.Join(changed, ", "))
 	}
 	return 0

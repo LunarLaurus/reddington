@@ -68,16 +68,35 @@ type record struct {
 	// Basis says who found each figure of the page: "reproduced" when the maintainer repeated it, else
 	// "contributor-claimed". The keys are main, program, made, mfc, runtime and imports. A table, so it comes last.
 	Basis map[string]string `toml:"basis,omitempty"`
+	// Programs are the repository's other game programs (see Program): what the scaffold was given for each, so the
+	// record says how the repository was set up. Their hashes are in SHA256 too.
+	Programs []recordProgram `toml:"program,omitempty"`
+}
+
+// recordProgram is the record of one other program.
+type recordProgram struct {
+	Title    string `toml:"title"`
+	Exe      string `toml:"exe"`
+	Prefix   string `toml:"prefix"`
+	Compiler string `toml:"compiler"`
+	Flags    string `toml:"flags"`
+	CodeEnd  string `toml:"code_end"`
 }
 
 // basisKeys are the figures a record can say the basis of.
 var basisKeys = []string{"main", "program", "made", "mfc", "runtime", "imports"}
 
 func recordOf(o Options) record {
-	return record{ID: o.ID, Title: o.Title, Publisher: o.Publisher, Build: o.Build, Rights: o.Rights, Owner: o.Owner,
+	r := record{ID: o.ID, Title: o.Title, Publisher: o.Publisher, Build: o.Build, Rights: o.Rights, Owner: o.Owner,
 		Prefix: o.Prefix, Flags: o.Flags, Compiler: o.Profile.ID, Exe: o.Target.Name,
 		CodeEnd: fmt.Sprintf("0x%X", o.Target.CodeEnd), SHA256: []string{o.Target.SHA256},
 		RuntimeLabel: o.RuntimeLabel, ExtraChecks: o.ExtraChecks, Basis: o.Basis}
+	for _, p := range o.Programs {
+		r.SHA256 = append(r.SHA256, p.Target.SHA256)
+		r.Programs = append(r.Programs, recordProgram{Title: p.Title, Exe: p.Target.Name, Prefix: p.Prefix,
+			Compiler: p.Profile.ID, Flags: p.Flags, CodeEnd: fmt.Sprintf("0x%X", p.Target.CodeEnd)})
+	}
+	return r
 }
 
 // validate refuses a recorded value that would break an owned file.
@@ -91,6 +110,14 @@ func (r record) validate() error {
 	for _, c := range r.ExtraChecks {
 		if strings.TrimSpace(c) == "" {
 			bad = append(bad, "an extra check is empty")
+		}
+	}
+	for _, p := range r.Programs {
+		if msg := programPrefixProblem(p.Prefix); msg != "" {
+			bad = append(bad, fmt.Sprintf("program %q: %s", p.Exe, msg))
+		}
+		if !programName.MatchString(p.Exe) || strings.Contains(p.Exe, "..") || strings.Contains(p.Exe, "@@") {
+			bad = append(bad, fmt.Sprintf("program exe %q: give a file name or a path below the game's folder", p.Exe))
 		}
 	}
 	for k, v := range r.Basis {
@@ -130,25 +157,55 @@ func (r record) options() (Options, error) {
 	if err := r.validate(); err != nil {
 		return Options{}, err
 	}
-	return Options{ID: r.ID, Title: r.Title, Publisher: r.Publisher, Build: r.Build, Rights: r.Rights, Owner: r.Owner,
+	o := Options{ID: r.ID, Title: r.Title, Publisher: r.Publisher, Build: r.Build, Rights: r.Rights, Owner: r.Owner,
 		Prefix: r.Prefix, Flags: r.Flags, Profile: p, Target: Target{Name: r.Exe, CodeEnd: uint32(end)},
-		RuntimeLabel: r.RuntimeLabel, ExtraChecks: r.ExtraChecks, Basis: r.Basis}, nil
+		RuntimeLabel: r.RuntimeLabel, ExtraChecks: r.ExtraChecks, Basis: r.Basis}
+	for _, rp := range r.Programs {
+		prof, ok := family.Lookup(rp.Compiler)
+		if !ok {
+			return Options{}, fmt.Errorf("scaffold: %s: program %q: no compiler profile %q", RecordFile, rp.Exe, rp.Compiler)
+		}
+		pend, err := strconv.ParseUint(strings.TrimPrefix(strings.ToLower(rp.CodeEnd), "0x"), 16, 32)
+		if err != nil {
+			return Options{}, fmt.Errorf("scaffold: %s: program %q: code_end %q is not an address", RecordFile, rp.Exe,
+				rp.CodeEnd)
+		}
+		o.Programs = append(o.Programs, Program{Title: rp.Title, Prefix: rp.Prefix, Flags: rp.Flags, Profile: prof,
+			Target: Target{Name: rp.Exe, CodeEnd: uint32(pend)}})
+	}
+	return o, nil
+}
+
+// recordedOptions reads the record of the project in dir and turns it back into the options its owned files need.
+func recordedOptions(dir string) (Options, error) {
+	raw, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(RecordFile))) //nolint:gosec // G304: the project to refresh
+	if errors.Is(err, fs.ErrNotExist) {
+		return Options{}, fmt.Errorf("scaffold: %s is missing; write it with the values the project was scaffolded with",
+			RecordFile)
+	} else if err != nil {
+		return Options{}, err
+	}
+	var r record
+	if err := toml.Unmarshal(raw, &r); err != nil {
+		return Options{}, fmt.Errorf("scaffold: read %s: %w", RecordFile, err)
+	}
+	return r.options()
+}
+
+// RefreshedFiles is how many files Refresh checks in the project in dir: the template's own (Owned) and each other
+// program's tools/progress.py.
+func RefreshedFiles(dir string) (int, error) {
+	o, err := recordedOptions(dir)
+	if err != nil {
+		return 0, err
+	}
+	return len(Owned) + len(o.Programs), nil
 }
 
 // Refresh writes the template's own files of the project in dir again from its recorded values, and returns those that
 // change. With check it writes nothing: a project is current when the list is empty.
 func Refresh(dir string, check bool) ([]string, error) {
-	raw, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(RecordFile))) //nolint:gosec // G304: the project to refresh
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, fmt.Errorf("scaffold: %s is missing; write it with the values the project was scaffolded with", RecordFile)
-	} else if err != nil {
-		return nil, err
-	}
-	var r record
-	if err := toml.Unmarshal(raw, &r); err != nil {
-		return nil, fmt.Errorf("scaffold: read %s: %w", RecordFile, err)
-	}
-	o, err := r.options()
+	o, err := recordedOptions(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -164,8 +221,17 @@ func Refresh(dir string, check bool) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	names := append([]string{}, Owned...)
+	for _, p := range o.Programs { // each program's own tools/progress.py is the template's too
+		body, err := programProgress(p)
+		if err != nil {
+			return nil, err
+		}
+		out[programProgressFile(p)] = body
+		names = append(names, programProgressFile(p))
+	}
 	var changed []string
-	for _, name := range Owned {
+	for _, name := range names {
 		p := filepath.Join(dir, filepath.FromSlash(name))
 		current, err := os.ReadFile(p) //nolint:gosec // G304: a file of the project being refreshed
 		if err == nil && bytes.Equal(current, out[name]) {

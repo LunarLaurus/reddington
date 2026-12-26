@@ -295,6 +295,7 @@ changed on the way, but anyone on the network can read them. project.repo always
 | scaffold.id | --id | flag only: a per-run argument | empty | string | repository name, for example simant-decomp |
 | scaffold.owner | --owner | REDDINGTON_SCAFFOLD_OWNER | empty | string | the account that hosts the repository, for links |
 | scaffold.prefix | --prefix | REDDINGTON_SCAFFOLD_PREFIX | empty | string | source file prefix: src/<prefix>_<address>.cpp |
+| scaffold.program | --program | flag only: a per-run argument | empty | list | another game program of the repository, as EXE,title=TITLE,prefix=P,compiler=ID,ghidra=LIST with optional flags=SWITCHES and name=NAME (its file name, or its path below the game's folder as a survey writes it); its files go below programs/P/; repeat for several |
 | scaffold.publisher | --publisher | REDDINGTON_SCAFFOLD_PUBLISHER | empty | string | the game's publisher |
 | scaffold.rights | --rights | REDDINGTON_SCAFFOLD_RIGHTS | empty | string | who holds the rights, for the disclaimer (default: the publisher) |
 | scaffold.title | --title | flag only: a per-run argument | empty | string | the game's name |

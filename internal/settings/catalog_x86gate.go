@@ -248,6 +248,11 @@ var (
 	// ScaffoldPrefix is the source file prefix.
 	ScaffoldPrefix = define(Spec{Key: "scaffold.prefix", Command: "reddington-x86gate", Flag: "prefix", Env: "REDDINGTON_SCAFFOLD_PREFIX",
 		Help: "source file prefix: src/<prefix>_<address>.cpp"})
+	// ScaffoldPrograms are the repository's other game programs.
+	ScaffoldPrograms = define(Spec{Key: "scaffold.program", Command: "reddington-x86gate", Flag: "program", Kind: KindList,
+		FlagOnly: "a per-run argument", Help: "another game program of the repository, as EXE,title=TITLE,prefix=P,compiler=ID," +
+			"ghidra=LIST with optional flags=SWITCHES and name=NAME (its file name, or its path below the game's folder " +
+			"as a survey writes it); its files go below programs/P/; repeat for several"})
 	// ScaffoldFlags are the starting compiler switches.
 	ScaffoldFlags = define(Spec{Key: "scaffold.flags", Command: "reddington-x86gate", Flag: "flags", Env: "REDDINGTON_SCAFFOLD_FLAGS",
 		DefaultDoc: "the family's starting switches", Help: "compiler switches"})

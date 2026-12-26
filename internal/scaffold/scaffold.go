@@ -24,6 +24,7 @@ import (
 	"strings"
 
 	"reddington/internal/adapters/x86/family"
+	"reddington/internal/adapters/x86/survey"
 )
 
 //go:embed all:templates
@@ -81,7 +82,26 @@ type Options struct {
 	RuntimeLabel string
 	ExtraChecks  []string
 	Basis        map[string]string
+	// Programs are the repository's other game programs, for example an expansion's executable beside the original's. Each
+	// is matched on its own (see Program); the target above stays the program the page and STATUS.md count.
+	Programs []Program
 }
+
+// Program is another game program of the same repository. Its files live under programs/<Prefix>/: src/ for its sources
+// (named <Prefix>_<address>.cpp), ghidra_functions.txt for its function starts and tables/ for its curated tables, so
+// that its addresses, which may be the same as the target's, never mix with the target's. .reddington/modules.toml
+// names it as a game program, which tools/progress.py counts on its own.
+type Program struct {
+	Title   string // for example "Legends of Aranna"
+	Prefix  string // its source prefix and folder below programs/
+	Flags   string // compiler switches; the family's DefaultFlags when empty
+	Profile family.Profile
+	Target  Target
+	Ghidra  []uint32
+}
+
+// programDir is the folder of a program below the repository.
+func programDir(p Program) string { return "programs/" + p.Prefix }
 
 // Target is what the scaffold reads from the target executable. The executable itself is never copied.
 type Target struct {
@@ -186,11 +206,83 @@ func (o *Options) check() error {
 			bad = append(bad, fmt.Sprintf("%q holds @@, which marks a template value", v))
 		}
 	}
+	bad = append(bad, o.checkPrograms()...)
 	sort.Strings(bad)
 	if len(bad) > 0 {
 		return errors.New(strings.Join(bad, "; "))
 	}
 	return nil
+}
+
+// checkPrograms lists what is wrong with the other programs: each needs a prefix of its own, a runnable PE compiler, a
+// known code section and its function starts, and an executable name the target and the other programs do not use.
+func (o *Options) checkPrograms() []string {
+	var bad []string
+	prefixes := map[string]bool{o.Prefix: true}
+	names := map[string]bool{strings.ToUpper(o.Target.Name): true}
+	hashes := map[string]bool{strings.ToLower(o.Target.SHA256): true}
+	for _, p := range o.Programs {
+		who := fmt.Sprintf("program %q", p.Target.Name)
+		if msg := programPrefixProblem(p.Prefix); msg != "" {
+			bad = append(bad, who+": "+msg)
+		} else if prefixes[p.Prefix] {
+			bad = append(bad, fmt.Sprintf("%s: prefix %q is already used", who, p.Prefix))
+		}
+		prefixes[p.Prefix] = true
+		if !programName.MatchString(p.Target.Name) || strings.Contains(p.Target.Name, "..") {
+			bad = append(bad, fmt.Sprintf("%s: give a file name, or a path below the game's folder with forward slashes: "+
+				"letters, digits, '.', '_' and '-', no part starting with a dot", who))
+		}
+		if names[strings.ToUpper(p.Target.Name)] {
+			bad = append(bad, fmt.Sprintf("%s: the name is already used by another program of the repository", who))
+		}
+		names[strings.ToUpper(p.Target.Name)] = true
+		if h := strings.ToLower(p.Target.SHA256); h != "" && hashes[h] {
+			bad = append(bad, fmt.Sprintf("%s: it is the same file as another program of the repository", who))
+		} else if h != "" {
+			hashes[h] = true
+		}
+		if strings.TrimSpace(p.Title) == "" || strings.Contains(p.Title, "@@") {
+			bad = append(bad, fmt.Sprintf("%s: give it a title without @@", who))
+		}
+		if windowsPath.MatchString(p.Flags) {
+			bad = append(bad, fmt.Sprintf("%s: flags %q look like a path: the shell converted a switch (in Git Bash set "+
+				"MSYS_NO_PATHCONV=1)", who, p.Flags))
+		}
+		if !p.Profile.Runnable {
+			bad = append(bad, fmt.Sprintf("%s: compiler %q is not runnable in the gate: %s", who, p.Profile.ID, p.Profile.Note))
+		}
+		if !p.Profile.PE() {
+			bad = append(bad, fmt.Sprintf("%s: compiler %q builds %s programs; the scaffold reads PE targets only", who,
+				p.Profile.ID, p.Profile.Target))
+		}
+		if p.Target.Name == "" || p.Target.CodeEnd <= p.Target.CodeStart {
+			bad = append(bad, who+": its code section is unknown")
+		}
+		if len(p.Ghidra) == 0 {
+			bad = append(bad, who+": no Ghidra function starts: run scripts/ghidra/export-functions.sh on it first")
+		}
+	}
+	return bad
+}
+
+// programName is the form of another program's executable name: a file name, or a path below the game's folder with
+// forward slashes as a survey writes it (LOA/DSLOA.EXE). No part starts with a dot, so none is "..", and none is empty.
+var programName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*(/[A-Za-z0-9_][A-Za-z0-9_.-]*)*$`)
+
+// reservedNames are the device names Windows will not take as a folder name, so programs/<prefix>/ cannot be one.
+var reservedNames = map[string]bool{"con": true, "prn": true, "aux": true, "nul": true}
+
+// programPrefixProblem says what is wrong with an other program's prefix, which also names its folder; "" when nothing.
+func programPrefixProblem(prefix string) string {
+	switch {
+	case !prefixPattern.MatchString(prefix):
+		return fmt.Sprintf("prefix %q: use lower-case letters and digits, starting with a letter", prefix)
+	case reservedNames[prefix], len(prefix) == 4 && prefix[3] >= '1' && prefix[3] <= '9' &&
+		(strings.HasPrefix(prefix, "com") || strings.HasPrefix(prefix, "lpt")):
+		return fmt.Sprintf("prefix %q is a device name on Windows, which cannot name the folder programs/%s", prefix, prefix)
+	}
+	return ""
 }
 
 // codeBytes is the figure tools/progress.py computes before the library is separated: from the first function start below
@@ -208,6 +300,11 @@ func (o *Options) codeBytes() uint32 {
 func Write(dir string, o Options) (Result, error) {
 	if o.Flags == "" {
 		o.Flags = DefaultFlags[o.Profile.Family]
+	}
+	for i := range o.Programs {
+		if o.Programs[i].Flags == "" {
+			o.Programs[i].Flags = DefaultFlags[o.Programs[i].Profile.Family]
+		}
 	}
 	if o.Rights == "" {
 		o.Rights = o.Publisher
@@ -255,6 +352,11 @@ func Write(dir string, o Options) (Result, error) {
 	}
 	out["ghidra_functions.txt"] = []byte(list.String())
 	out["src/.gitkeep"] = nil
+	if len(o.Programs) > 0 {
+		if err := writePrograms(o, out); err != nil {
+			return Result{}, err
+		}
+	}
 
 	for name, body := range out {
 		p := filepath.Join(dir, filepath.FromSlash(name))
@@ -269,6 +371,64 @@ func Write(dir string, o Options) (Result, error) {
 	}
 	sort.Strings(res.Files)
 	return res, nil
+}
+
+// writePrograms adds the files of the other programs to out: each program's folder (an empty src/ and its function
+// starts) and .reddington/modules.toml, which names the target and every other program as confirmed game programs with
+// their compiler, tables and sources, so that tools/progress.py counts each on its own. A later
+// "reddington-x86gate survey" keeps those fields for each program its folder holds under the same name and drops the
+// entry of a program the folder lacks.
+func writePrograms(o Options, out map[string][]byte) error {
+	file := survey.File{Target: o.Target.Name}
+	file.Modules = append(file.Modules, survey.Entry{File: o.Target.Name, Format: "pe", Kind: "game", Confirmed: true,
+		Why: "the scaffold's target", Description: o.Title, CodeBytes: int(o.Target.CodeEnd - o.Target.CodeStart),
+		Uses: []string{}, Notices: []string{}, Compiler: o.Profile.ID, Tables: "tables", Sources: "src/**/*.cpp"})
+	for _, p := range o.Programs {
+		dir := programDir(p)
+		var list strings.Builder
+		fmt.Fprintf(&list, "# Function starts of %s from a Ghidra headless analysis, one per line.\n", p.Target.Name)
+		for _, a := range p.Ghidra {
+			fmt.Fprintf(&list, "0x%08x\n", a)
+		}
+		out[dir+"/ghidra_functions.txt"] = []byte(list.String())
+		out[dir+"/src/.gitkeep"] = nil
+		progress, err := programProgress(p)
+		if err != nil {
+			return err
+		}
+		out[programProgressFile(p)] = progress
+		file.Modules = append(file.Modules, survey.Entry{File: p.Target.Name, Format: "pe", Kind: "game", Confirmed: true,
+			Why: "another game program of the repository, given to the scaffold", Description: p.Title,
+			CodeBytes: int(p.Target.CodeEnd - p.Target.CodeStart), Uses: []string{}, Notices: []string{},
+			Compiler: p.Profile.ID, Tables: dir + "/tables", Sources: dir + "/src/**/*.cpp"})
+	}
+	body, err := file.Marshal()
+	if err != nil {
+		return err
+	}
+	out[".reddington/modules.toml"] = body
+	return nil
+}
+
+// programProgressFile is where a program's own tools/progress.py goes.
+func programProgressFile(p Program) string { return programDir(p) + "/tools/progress.py" }
+
+// programProgress is tools/progress.py for a program: the template filled with the program's prefix, executable and
+// code end. The script counts the folder above its tools/, so programs/<prefix>/tools/progress.py counts the program's
+// src/, ghidra_functions.txt and tables/ with the program's own file names and library start, as the target's copy
+// counts the repository's. The template's other values are not used by that file; one left unfilled is an error.
+func programProgress(p Program) ([]byte, error) {
+	body, err := templates.ReadFile("templates/common/tools/progress.py")
+	if err != nil {
+		return nil, fmt.Errorf("scaffold: template tools/progress.py: %w", err)
+	}
+	v := strings.NewReplacer("@@PREFIX@@", p.Prefix, "@@EXE@@", p.Target.Name,
+		"@@CODE_END@@", fmt.Sprintf("0x%X", p.Target.CodeEnd))
+	out, err := fill(map[string][]byte{"tools/progress.py": body}, v)
+	if err != nil {
+		return nil, err
+	}
+	return out["tools/progress.py"], nil
 }
 
 // values are the template values of a project.
