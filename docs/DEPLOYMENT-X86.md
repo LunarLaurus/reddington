@@ -205,7 +205,7 @@ a function the trusted verifier confirmed answers 404) it runs `reddington-worke
 --functions .reddington/open.toml --open --generator G`, which claims a lease, generates candidates, scores them with the pinned
 gate command and submits the signed rows. This mode needs `REDDINGTON_PROJECT_ID` (the id the coordinator registered the project
 under, which can differ from the id in the config), the target staged as `/data/target`, and the compiler as `/data/compiler`.
-Extra settings: `REDDINGTON_GENERATOR` (`flags` by default, or `seeds`, which writes the readers' source for an open function's code and needs no agent; `permute` and the solve kinds are refused for an x86 project, and the `author` generator needs an agent) and
+Extra settings: `REDDINGTON_GENERATOR` (`flags` by default, or `seeds`, which writes the readers' source for an open function's code and needs no agent, or `permute`, which tries every single rewrite of a function's source; the solve kinds are refused for an x86 project, and the `author` generator needs an agent) and
 `REDDINGTON_FUNCTION_BATCH` (most functions per cycle, default 20) and `REDDINGTON_OPEN_ORDER` (`largest` walks the open list as it is
 written, largest gap first; `smallest` walks it smallest gap first, equal gaps by name; the default is `smallest` when
 `REDDINGTON_GENERATOR` is `seeds`, because the readers take small functions and the largest are where they never match, and

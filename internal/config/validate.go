@@ -35,7 +35,7 @@ var (
 	AllowedRunners        = []string{RunnerNative, RunnerWine}
 	AllowedTargetKinds    = []string{TargetKindPEExe, TargetKindNEExe}
 	AllowedAgentMCP       = []string{MCPSuggested, MCPOff}
-	// Implemented generators. Each entry must have a bh.NewGenerator profile
+	// Implemented generators. Each entry must have a permute.NewGenerator profile
 	// and an end-to-end proof in internal/e2e before it is added here.
 	// solve:pool and solve:auto are deliberately absent: see docs/GENERATORS.md.
 	AllowedGenerators = []string{
@@ -55,8 +55,9 @@ var (
 )
 
 // FuncBytesGenerators are the generators a func-bytes project may declare: the ones whose candidates are confined to one
-// function's declared source. The tree-wide generators (permute and the solve kinds) are for ROM projects.
-var FuncBytesGenerators = []string{"flags", "author", "seeds"}
+// function's declared source. permute is confined to it in such a project; the solve kinds rewrite the whole tree and are for
+// ROM projects.
+var FuncBytesGenerators = []string{"flags", "author", "seeds", "permute"}
 
 var (
 	hex40Re = regexp.MustCompile(`^[0-9a-fA-F]{40}$`)

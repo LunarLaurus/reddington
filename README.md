@@ -153,13 +153,15 @@ is not supported, even where some code for it exists.
 | Win32 PE executable (x86) | Microsoft Visual C++ 5.0 SP3, 6.0 (the release build and the 8447, 8799 and 8966 back ends; SP5 with Processor Pack 5) and .NET 2003 (`cl.exe`; profiles `msvc-5.0-sp3`, `msvc-6.0-8168`, `msvc-6.0-8447`, `msvc-6.0-8799`, `msvc-6.0-8966`, `msvc-6.0-sp5pp`, `msvc-7.1`), or Anachron-R's recompiled 5.0 and 6.0 | COFF | one function | In use on three projects (see [Used on](#used-on)). Not complete: references into the object's own sections are masked for COFF, and COMDAT sections and exception-handling tables are not compared yet (see [x86 projects](docs/X86.md#msvc-what-is-still-to-do)). |
 | Win16 NE executable (x86, 16-bit) | Microsoft C/C++ 7.0, run as Anachron-R's recompiled `msc7-r` (profile `msc-7.0`) | OMF | one function at its `segment:offset` | In use on one program (SimAnt's `SIMANTW.EXE`). Every reference is resolved, not masked (see [16-bit Windows programs](docs/X86.md#16-bit-windows-programs)). |
 | Win32 (x86) | Microsoft 386 C Compiler 6.00 of December 1991, recompiled (profile `msc-6.0-386`) | OMF | one function | A profile only: no project uses it yet. |
+| Win32 (x86), functions written by hand | Microsoft Macro Assembler 5 of Windows NT, recompiled (profile `masm-5.nt`) | OMF | one function, or routines that jump to each other's entry | A profile only: no project uses it yet. |
 
 The gate also knows other Borland compilers by name only (Borland C++ 4.0 to 5.02, C++Builder 1 to 6, the free 5.5
 tools, and the 16-bit Borland C++ 2.0 and 3.1 and Turbo C): no copy of them has been run through the gate, so they are not
 supported.
 
 Generators: `permute` and the `solve:*` kinds for ROM projects; `flags` (compiler
-switch sets) and `author` (one source an agent wrote) for function projects. See
+switch sets), `author` (one source an agent wrote), `seeds` and `permute` (every single
+rewrite of one source) for function projects. See
 [Generators](docs/GENERATORS.md).
 
 Across every project: a signed protocol, an asset cache with pinned hashes (archive.org,

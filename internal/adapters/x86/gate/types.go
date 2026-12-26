@@ -64,6 +64,9 @@ type Config struct {
 	// MovedBlocks compares a function that is not Same a second time, by following its blocks to wherever a tool moved them
 	// after linking (compareMoved). It never changes Same; an equal function gets Moved. 32-bit programs only.
 	MovedBlocks bool
+
+	// lines asks the compiler for line numbers, which do not change the code. Only a search does.
+	lines bool
 }
 
 // Verdict is the result of a comparison.

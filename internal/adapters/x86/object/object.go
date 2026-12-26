@@ -32,6 +32,15 @@ type Segment struct {
 	Mask []bool
 	// Fixups lists every fixup in the segment.
 	Fixups []Fixup
+	// Lines says which source line the code from an offset on comes from, in the order of the offsets, when the compiler
+	// was asked for line numbers.
+	Lines []Line
+}
+
+// Line is where the code of one source line begins.
+type Line struct {
+	Offset uint32
+	Line   int
 }
 
 // Fixup is one place the linker will overwrite: a call target or a data address.
@@ -117,6 +126,8 @@ type Function struct {
 	Mask []bool
 	// Fixups lists the fixups that start inside the function and fit in it; Offset is relative to the function start.
 	Fixups []Fixup
+	// Lines are the segment's lines inside the function; Offset is relative to the function start.
+	Lines []Line
 }
 
 // Errors returned by Find.
@@ -185,8 +196,15 @@ func (s *Segment) slice(name string, si int, off, end uint32) (Function, error) 
 			fixups = append(fixups, f)
 		}
 	}
+	var lines []Line
+	for _, l := range s.Lines {
+		if l.Offset >= off && l.Offset < end {
+			lines = append(lines, Line{l.Offset - off, l.Line})
+		}
+	}
 	return Function{
 		Fixups:  fixups,
+		Lines:   lines,
 		Name:    name,
 		Segment: si,
 		Offset:  off,

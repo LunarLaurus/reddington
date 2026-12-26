@@ -273,7 +273,7 @@ changed on the way, but anyone on the network can read them. project.repo always
 | worker.contributor_login | --contributor-login | REDDINGTON_CONTRIBUTOR_LOGIN | empty | string | optional public contributor login |
 | worker.contributor_name | --contributor-name | REDDINGTON_CONTRIBUTOR_NAME | empty | string | public contributor name for PR attribution |
 | worker.function | --function | flag only: a per-run argument | empty | string | function to work on (func-bytes projects) |
-| worker.generator | --generator | REDDINGTON_GENERATOR | empty | string | generator to claim (default: permute for a ROM project; for a func-bytes project the first generator its config declares, flags when it declares none); a func-bytes project may use only flags, author or seeds |
+| worker.generator | --generator | REDDINGTON_GENERATOR | empty | string | generator to claim (default: permute for a ROM project; for a func-bytes project the first generator its config declares, flags when it declares none); a func-bytes project may use only flags, author, seeds or permute |
 | worker.open | --open | flag only: it changes how the --functions file is read, so it goes with the file on the command line | empty | boolean | the --functions file is the pinned list of open functions (config work.open) |
 | worker.process | --process | flag only: an explicit opt-in | empty | boolean | after submitting, run the trusted gate and publish an attributed PR |
 | worker.submission_key | --submission-key | REDDINGTON_SUBMISSION_KEY | none (secret) | string, secret | runtime base64 Ed25519 seed (tests and local use; prefer --submission-key-file) |
@@ -298,6 +298,7 @@ changed on the way, but anyone on the network can read them. project.repo always
 | scaffold.publisher | --publisher | REDDINGTON_SCAFFOLD_PUBLISHER | empty | string | the game's publisher |
 | scaffold.rights | --rights | REDDINGTON_SCAFFOLD_RIGHTS | empty | string | who holds the rights, for the disclaimer (default: the publisher) |
 | scaffold.title | --title | flag only: a per-run argument | empty | string | the game's name |
+| x86gate.also | --also | flag only: it depends on the program | empty | list | search: another switch set some of the program's files were built with; a function is searched under the one its drafts come nearest with; repeat for several |
 | x86gate.callees | --callees | flag only: a per-run mode | empty | boolean | libmatch: also name the functions below the 8-byte floor that a named library function calls |
 | x86gate.candidates | --candidates | flag only: a per-run output path | tables/candidates.csv | string | the table of candidates |
 | x86gate.check | --check | flag only: a per-run mode | empty | boolean | write nothing; exit 1 when the files are not current |
@@ -309,6 +310,7 @@ changed on the way, but anyone on the network can read them. project.repo always
 | x86gate.compiler_program | --compiler-program | flag only: it selects what the gate compiles with | REDDINGTON_COMPILER_<PROFILE>, then the profile's programs under the compiler directory | string | the program that runs the compiler, original or an Anachron-R -r build |
 | x86gate.csv | --csv | flag only: a per-run output path | empty | string | also write the gate table, for a repository's progress page |
 | x86gate.dir | --dir | flag only: a per-run argument | empty | string | the game's folder, as installed (read only) |
+| x86gate.donor | --donor | flag only: a per-run argument | empty | list | another project's matched functions for the twin passes, as PROJECTDIR=TARGET; repeatable, implies --twins |
 | x86gate.end | --end | flag only: a per-run argument | empty | string | open: the address just past the code, 0x...; it bounds the last gap (default: code_end of the record) |
 | x86gate.exe_name | --exe-name | flag only: a per-run argument | empty | string | the program's file name as the game ships it (default: the --target file's name) |
 | x86gate.expect_moved | --expect-moved | flag only: a gate strictness: the environment must not loosen a verdict | empty | string | regress: a file of [[moved]] name and address entries whose SAME-MOVED verdict does not make the exit code 4; needs --moved-blocks |
@@ -321,11 +323,13 @@ changed on the way, but anyone on the network can read them. project.repo always
 | x86gate.function_list | --functions | REDDINGTON_X86GATE_FUNCTION_LIST | empty | string | the function list of matched functions, .reddington/functions.toml |
 | x86gate.functions | --functions | flag only: it selects what the gate compares, and a verify command inherits the environment | .reddington/functions.toml | string | path of the function list |
 | x86gate.functions_sha256 | --functions-sha256 | flag only: a pin: it belongs to the command that verifies | empty | string | pinned SHA-256 of the function list; a different file is refused |
+| x86gate.furthest | --furthest | REDDINGTON_X86GATE_FURTHEST | 45 | integer | search: the largest distance from the target a draft is worth searching from |
 | x86gate.ghidra | --ghidra | REDDINGTON_X86GATE_GHIDRA | ghidra_functions.txt for map, none for scaffold | string | the function start list exported from Ghidra |
 | x86gate.header | --header | flag only: a per-run argument | empty | string | open: a file with the comment that opens the list (default: a line naming this command) |
 | x86gate.import_lib | --import-lib | flag only: it selects what the gate resolves against | empty | list | an import library (such as LIBW.LIB) that names a 16-bit program's calls into other modules; repeat for several |
 | x86gate.include_dir | --include-dir | flag only: it selects what the gate compiles against | empty | list | a project include directory, relative to the working tree and inside it; repeat for several |
 | x86gate.inline_csv | --inline-csv | flag only: a per-run output path | empty | string | also write the inline functions the compiler wrote that SAME functions proved equal to the target |
+| x86gate.into | --into | flag only: a per-run argument | empty | string | a project's source folder to copy the accepted sources into; a file there is never replaced |
 | x86gate.jobs | --jobs | REDDINGTON_X86GATE_JOBS | 2 | integer | functions checked at once (1 to 4; more is cut to 4) |
 | x86gate.json | --json | flag only: a per-run mode | empty | boolean | write a machine-readable report instead of one line per function |
 | x86gate.keep | --keep | REDDINGTON_X86GATE_KEEP | 3 | integer | how many matched functions to list per function |
@@ -334,6 +338,7 @@ changed on the way, but anyone on the network can read them. project.repo always
 | x86gate.last | --last | flag only: a per-run argument | empty | string | open: a file of addresses (0x... first on a line, or a CSV with an address column) to list after all others |
 | x86gate.last_note | --last-note | flag only: a per-run argument | empty | string | open: a file with the comment to put above the first of the --last entries; {count} and {bytes} are filled in |
 | x86gate.lib | --lib | flag only: a per-run argument | empty | list | a library; give it once per library (COFF archives or OMF libraries; for a 16-bit program, OMF) |
+| x86gate.lift | --lift | flag only: a per-run mode | empty | boolean | also lift whole functions to candidate source (branches, calls, locals); use with a larger --max-rounds |
 | x86gate.matched | --matched | flag only: a per-run argument | empty | list | open: a function list of matched functions to leave out, such as .reddington/functions.toml; repeat for several |
 | x86gate.max_masked | --max-masked | flag only: a gate strictness: the environment must not loosen a verdict | 0 | integer | how many fixup-covered bytes a SAME may contain |
 | x86gate.max_rounds | --max-rounds | REDDINGTON_X86GATE_MAX_ROUNDS | 32 | integer | the most candidates of each function to try |
@@ -347,7 +352,10 @@ changed on the way, but anyone on the network can read them. project.repo always
 | x86gate.round | --round | flag only: a per-run argument | 0 | integer | which candidate of each function to write, from 0 |
 | x86gate.rtl | --rtl | flag only: a per-run argument | empty | string | optional tables/rtl_symbols.csv: address,name of the run-time library's functions |
 | x86gate.runner | --runner | flag only: it selects how the gate compiles | native | string | native or wine |
+| x86gate.seed | --seed | flag only: a per-run argument | 1 | integer | search: starts the random choices; the same seed and drafts give the same result |
 | x86gate.segment | --segment | flag only: a per-run argument | 0 | integer | the number of the code segment to search |
+| x86gate.shard | --shard | flag only: a per-run argument | 0/1 | string | the part of the functions this process takes, i/n with i from 0; one process compiles one file at a time |
+| x86gate.solved | --solved | flag only: a per-run argument | empty | list | port: a function list of another program or release whose sources are tried on this one; repeat for several |
 | x86gate.source_dir | --source-dir | flag only: a per-run argument | empty | string | open: for a 16-bit program, the repository folder its sources go in, such as src/simantw (default: src) |
 | x86gate.src | --src | flag only: a per-run argument | empty | string | open: a source folder whose MATCH header lines (// 0x00401234 MATCH) name matched functions to leave out |
 | x86gate.strict_paths | --strict-paths | flag only: a gate strictness: the environment must not loosen it | empty | boolean | require the function list and symbol map to be outside the working directory |
@@ -356,6 +364,8 @@ changed on the way, but anyone on the network can read them. project.repo always
 | x86gate.symbols_sha256 | --symbols-sha256 | flag only: a pin: it belongs to the command that verifies | empty | string | pinned SHA-256 of the symbol map; a different file is refused |
 | x86gate.table | --table | REDDINGTON_X86GATE_TABLE | empty | string | the project's table of trusted functions, tables/functions.csv |
 | x86gate.target | --target | flag only: it selects what the gate compares | empty | string | path of the target PE executable |
+| x86gate.tries | --tries | REDDINGTON_X86GATE_TRIES | 600 | integer | search: how many spellings in a row may bring no progress before a function is given up |
+| x86gate.twins | --twins | flag only: a per-run mode | empty | boolean | after the seed rounds, rewrite matched sources onto functions whose code differs only in addresses, until none is new |
 | x86gate.with_matched | --with-matched | flag only: a per-run mode | empty | boolean | propose for matched functions too (to measure the generator) |
 | x86gate.write | --write | flag only: a per-run output path | empty | string | libmatch: write the table of address,name here |
 

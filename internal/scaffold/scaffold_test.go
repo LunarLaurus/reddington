@@ -8,10 +8,15 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
 	"reddington/internal/adapters/x86/family"
+	"reddington/internal/adapters/x86/family/borland"
+	"reddington/internal/adapters/x86/family/masm386"
+	"reddington/internal/adapters/x86/family/msc386"
+	"reddington/internal/adapters/x86/family/msvc"
 )
 
 // writePE writes a minimal 32-bit PE whose one code section starts at image base + 0x1000 and is virtualSize bytes long.
@@ -88,7 +93,7 @@ func TestAMicrosoftProjectGetsTheCommonFilesAndTheMicrosoftOnes(t *testing.T) {
 		t.Fatal("the msvc family's files were not used")
 	}
 	for _, name := range []string{".gitignore", "AGENTS.md", "CLAUDE.md", "LICENSE", "NOTICE", "README.md", "STATUS.md",
-		"docs/TOOLCHAIN.md", "orig/README.md", ".reddington/functions.toml", "site/index.html", "site/main.js",
+		".claude/skills/reddington/SKILL.md", "docs/TOOLCHAIN.md", "orig/README.md", ".reddington/functions.toml", "site/index.html", "site/main.js",
 		"site/style.css", "tools/progress.py", "tools/publish_pages.py", "tools/function_list.py",
 		".github/workflows/pages.yml",
 		"ghidra_functions.txt", "src/.gitkeep"} {
@@ -166,6 +171,47 @@ func TestDefaultSetsStartWithTheDefaultFlags(t *testing.T) {
 	for fam, flags := range DefaultFlags {
 		if sets := DefaultSets[fam]; len(sets) == 0 || sets[0] != flags {
 			t.Errorf("%s: DefaultSets = %v, want it to start with %q", fam, sets, flags)
+		}
+	}
+}
+
+// A project's starting switches and the sets the flags generator tries are what its functions are headed with, so each
+// must pass its family's own switch check or the gate refuses every function of a new project.
+func TestEveryDefaultSwitchSetIsAcceptedByItsFamily(t *testing.T) {
+	checkers := map[string]interface{ CheckSwitches([]string) error }{
+		"borland": borland.Family{}, "msvc": msvc.Family{}, "msc386": msc386.Family{}, "masm386": masm386.Family{},
+	}
+	for fam, flags := range DefaultFlags {
+		checker, ok := checkers[fam]
+		if !ok {
+			t.Errorf("family %q has default switches but this test has no checker for it", fam)
+			continue
+		}
+		sets := append([]string{flags}, DefaultSets[fam]...)
+		for _, set := range sets {
+			if err := checker.CheckSwitches(strings.Fields(set)); err != nil {
+				t.Errorf("%s: the default switches %q are refused by the family: %v", fam, set, err)
+			}
+		}
+	}
+}
+
+// A scaffolded assembler project records the family's starting switches in its pages; the gate must take them.
+func TestAScaffoldedMasm386ProjectRecordsSwitchesItsFamilyAccepts(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "out")
+	if _, err := Write(dir, options(t, "masm-5.nt")); err != nil {
+		t.Fatal(err)
+	}
+	for file, re := range map[string]*regexp.Regexp{
+		"docs/TOOLCHAIN.md": regexp.MustCompile("switches `([^`]*)`"),
+		"AGENTS.md":         regexp.MustCompile(`MATCH flags=(.*?) size=`),
+	} {
+		m := re.FindStringSubmatch(read(t, dir, file))
+		if m == nil {
+			t.Fatalf("%s records no switches", file)
+		}
+		if err := (masm386.Family{}).CheckSwitches(strings.Fields(m[1])); err != nil {
+			t.Errorf("%s records %q, which the family refuses: %v", file, m[1], err)
 		}
 	}
 }

@@ -1,4 +1,4 @@
-package bh
+package permute
 
 import (
 	"regexp"
@@ -15,23 +15,23 @@ var paramRE = regexp.MustCompile(`^[A-Za-z_][\w\s*]*?[\s*]([A-Za-z_]\w*)$`)
 // sideEffectRE finds an increment, a decrement or an assignment (not a comparison) in an argument.
 var sideEffectRE = regexp.MustCompile(`\+\+|--|(^|[^=!<>])=($|[^=])`)
 
-// slot is one comma-separated part of a list, kept with the white space around it.
-type slot struct{ lead, core, trail string }
+// argument is one comma-separated part of a list, kept with the white space around it.
+type argument struct{ lead, core, trail string }
 
 // splitList splits a parameter or argument list at its commas.
-func splitList(s string) []slot {
+func splitList(s string) []argument {
 	parts := strings.Split(s, ",")
-	out := make([]slot, len(parts))
+	out := make([]argument, len(parts))
 	for i, p := range parts {
 		rest := strings.TrimLeft(p, " \t")
 		core := strings.TrimRight(rest, " \t")
-		out[i] = slot{p[:len(p)-len(rest)], core, rest[len(core):]}
+		out[i] = argument{p[:len(p)-len(rest)], core, rest[len(core):]}
 	}
 	return out
 }
 
 // joinSwapped joins the list with the cores of slots i and i+1 exchanged.
-func joinSwapped(slots []slot, i int) string {
+func joinSwapped(slots []argument, i int) string {
 	cores := make([]string, len(slots))
 	for k, s := range slots {
 		cores[k] = s.core

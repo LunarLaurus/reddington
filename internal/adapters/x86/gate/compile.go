@@ -48,6 +48,16 @@ func Compile(ctx context.Context, cfg Config, run Runner) (*object.Object, error
 		return nil, err
 	}
 
+	if checker, ok := fam.(sourceChecker); ok {
+		src, err := os.ReadFile(fn.Source) //nolint:gosec // G304: the source path was checked to lie inside the scratch tree
+		if err != nil {
+			return nil, fmt.Errorf("read source: %w", err)
+		}
+		if err := checker.CheckSource(fn.Source, src); err != nil {
+			return nil, &RefusedError{Token: err.Error(), Detail: fn.Source}
+		}
+	}
+
 	flagText := fn.Flags
 	switch {
 	case cfg.Flags != nil: // the scratch tree's .reddington/flags
@@ -71,6 +81,10 @@ func Compile(ctx context.Context, cfg Config, run Runner) (*object.Object, error
 	}
 	if err := fam.CheckSwitches(flags); err != nil {
 		return nil, err
+	}
+
+	if cfg.lines && prof.Family == "msvc" {
+		flags = append(flags, "/Zd")
 	}
 
 	if err := checkIncludeDirs(cfg.IncludeDirs); err != nil {
@@ -103,6 +117,26 @@ func Compile(ctx context.Context, cfg Config, run Runner) (*object.Object, error
 	name, args, env, err := buildCommand(fam, prog, cfg.Runner, cfg.CompilerDir, iso.objArg, fn.Source, flags, cfg.IncludeDirs)
 	if err != nil {
 		return nil, err
+	}
+	if cfg.Runner == "wine" {
+		// wine hands the program its prefix's TMP and TEMP, not ours: set them inside wine (see wineTempBatch). The batch
+		// file would turn a missing program into the interpreter's "not recognized" (exit 9009), so look for it first.
+		st, statErr := os.Stat(prog.Path)
+		if statErr == nil && st.IsDir() {
+			statErr = errors.New("is a directory")
+		}
+		if statErr != nil {
+			return nil, &CompileError{Err: fmt.Errorf("compiler program %s: %w", prog.Path, statErr)}
+		}
+		// A recompiled program's TMP is a path on the drive D: that only a native build maps (see isolate), which wine
+		// does not have, so wine is given the Z: form of the same directory.
+		tmp := iso.tmpDir
+		if prog.Recompiled {
+			tmp = WinePath(iso.tmpHost)
+		}
+		if name, args, err = wineTempBatch(dir, tmp, args); err != nil {
+			return nil, err
+		}
 	}
 	out, runErr := runCommand(ctx, run, iso, name, args, env)
 	if runErr != nil {

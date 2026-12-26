@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"reddington/internal/adapters/bh"
 	"reddington/internal/adapters/x86/family"
 	"reddington/internal/adapters/x86/flagsgen"
 	"reddington/internal/adapters/x86/gate"
@@ -16,6 +15,7 @@ import (
 	"reddington/internal/adapters/x86/seedgen"
 	"reddington/internal/config"
 	"reddington/internal/engine"
+	"reddington/internal/permute"
 	"reddington/internal/protocol"
 	"reddington/internal/scaffold"
 )
@@ -33,16 +33,34 @@ const flagsSetCount = 6
 // seedsSetCount is the most switch sets the seeds generator tries: each set repeats every reader's source, so it is fewer.
 const seedsSetCount = 3
 
-// newGenerator builds the generator of one kind over the contributor's tree. The "flags" and "author" generators work on one
-// function: they read its source path from the function list (its SHA-256 is checked first against the manifest's). Every other kind comes
-// from the Body Harvest adapter.
+// newGenerator builds the generator of one kind over the contributor's tree. Where the gate compares one function, every kind
+// works on that function: its source path comes from the function list (whose SHA-256 is checked first against the manifest's).
+// permute then lists the changes of that source alone, because a change of another file would pass the gate unseen. Where the
+// gate compares a whole ROM, permute and the solve kinds list the changes of every file.
 func newGenerator(kind string, base map[string][]byte, cfg *config.Config, opts Options) (engine.Generator, error) {
 	switch kind {
 	case flagsgen.Kind, AuthorGenerator:
 	case seedgen.GeneratorKind:
 		return newSeedsGenerator(base, cfg, opts)
+	case permute.FunctionKind:
+		if cfg.Build.MatchGate != config.MatchGateFuncBytes {
+			return permute.NewGenerator(kind, base)
+		}
+		if n := maskedBytes(cfg.Build.VerifyCommand); n != "0" {
+			return nil, fmt.Errorf("worker: %s generator: the project's gate lets %s bytes go uncompared, and a change that does "+
+				"not keep the meaning must be judged by all of them: use --max-masked 0", kind, n)
+		}
+		source, err := functionSource(kind, cfg, opts)
+		if err != nil {
+			return nil, err
+		}
+		gen, err := permute.NewFunction(base, source)
+		if err != nil {
+			return nil, fmt.Errorf("worker: %s generator: %w", kind, err)
+		}
+		return gen, nil
 	default:
-		gen, err := bh.NewGenerator(kind, base)
+		gen, err := permute.NewGenerator(kind, base)
 		if err != nil {
 			return nil, err
 		}
@@ -86,6 +104,22 @@ func newGenerator(kind string, base map[string][]byte, cfg *config.Config, opts 
 		return nil, fmt.Errorf("worker: flags generator: %w", err)
 	}
 	return gen, nil
+}
+
+// maskedBytes is how many bytes that no name resolves the pinned gate command accepts in a match, as it is written there.
+// A flag given twice takes its last value, as Go's flag package does.
+func maskedBytes(command string) string {
+	words := strings.Fields(command)
+	found := "0" // the gate's own default
+	for i, w := range words {
+		flag := strings.TrimLeft(w, "-") // Go takes one dash or two
+		if v, ok := strings.CutPrefix(flag, "max-masked="); ok {
+			found = v
+		} else if flag == "max-masked" && flag != w && i+1 < len(words) {
+			found = words[i+1]
+		}
+	}
+	return found
 }
 
 // functionSource reads the source path of opts.Function from the function list.

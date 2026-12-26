@@ -75,13 +75,53 @@ func TestTheFlagsGeneratorRefusesAWrongListOrFunction(t *testing.T) {
 	}
 }
 
-func TestOtherGeneratorsStillComeFromTheBodyHarvestAdapter(t *testing.T) {
+func TestARomProjectPermutesItsWholeTree(t *testing.T) {
 	gen, err := newGenerator("permute", flagsBase(), &config.Config{}, Options{})
 	if err != nil || gen.Kind() != "permute" {
 		t.Fatalf("permute: %v, %v", gen, err)
 	}
 	if _, err := newGenerator("nonsense", flagsBase(), &config.Config{}, Options{}); err == nil {
 		t.Fatal("an unknown generator was built")
+	}
+}
+
+func TestAnX86ProjectPermutesTheFunctionsOwnSourceOnly(t *testing.T) {
+	path, sum := listFile(t, listText)
+	base := map[string][]byte{
+		"src/ww_1.cpp":  []byte("// 0x00401000 OPEN flags=-3 size=6\nint f(int a, int b)\n{\n    return a + b;\n}\n"),
+		"src/other.cpp": []byte("int g(int a, int b)\n{\n    return a * b;\n}\n"),
+	}
+	cfg := &config.Config{}
+	cfg.Build.MatchGate = config.MatchGateFuncBytes
+	cfg.Build.VerifyCommand = "gate --target T.EXE --max-masked 0"
+	opts := Options{Function: "ww_1", FunctionsFile: path, served: protocol.RunData{Functions: sum}}
+	gen, err := newGenerator("permute", base, cfg, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := gen.Generate("h", 0, 1)
+	if err != nil || len(got) == 0 {
+		t.Fatalf("%d candidates, %v", len(got), err)
+	}
+	swapped := false
+	for _, c := range got {
+		text, ok := c.Files["src/ww_1.cpp"]
+		if !ok || len(c.Files) != 1 || c.Kind != "permute" {
+			t.Fatalf("a candidate touches %v", c.Files)
+		}
+		if !strings.HasPrefix(string(text), "// 0x00401000 OPEN flags=-3 size=6\n") {
+			t.Fatalf("a candidate lost its header:\n%s", text)
+		}
+		swapped = swapped || strings.Contains(string(text), "return b + a;")
+	}
+	if !swapped {
+		t.Error("no candidate exchanges the operands")
+	}
+	for _, loose := range []string{"gate --max-masked 4", "gate --max-masked=4", "gate -max-masked 4"} {
+		cfg.Build.VerifyCommand = loose
+		if _, err := newGenerator("permute", base, cfg, opts); err == nil || !strings.Contains(err.Error(), "4 bytes go uncompared") {
+			t.Errorf("%s: %v", loose, err)
+		}
 	}
 }
 

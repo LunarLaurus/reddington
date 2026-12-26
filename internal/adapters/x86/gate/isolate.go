@@ -25,6 +25,10 @@ type isolation struct {
 	objArg string
 	// tmpEnv is TMP, TEMP and TMPDIR, naming this compile's temporary directory as the program sees it.
 	tmpEnv []string
+	// tmpDir is the value of TMP and TEMP: this compile's temporary directory as the program sees it.
+	tmpDir string
+	// tmpHost is the host path of the same directory, absolute.
+	tmpHost string
 }
 
 // isolate prepares the scratch directory dir of one compile. Two compilers started in one directory use the same temporary
@@ -68,6 +72,8 @@ func withTmp(dir string, iso isolation, name, value string) (isolation, error) {
 		return isolation{}, err
 	}
 	iso.tmpEnv = []string{"TMP=" + value, "TEMP=" + value, "TMPDIR=" + host}
+	iso.tmpDir = value
+	iso.tmpHost = host
 	return iso, nil
 }
 

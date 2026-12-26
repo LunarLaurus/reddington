@@ -45,6 +45,7 @@ type moved struct {
 	sites   int            // fixups compared
 	entry   uint32         // the target address of the function under test
 	jumps   map[uint32]int // target address -> length of each unconditional jump the walk followed
+	learn   *learner       // set when the walk finds out what the names stand for instead of checking them
 }
 
 // indexTable is a table of bytes that selects the entry of a jump table: where it lies on both sides, and the address of the
@@ -66,7 +67,13 @@ type pair struct {
 // the text says at which target address it stopped and why.
 func compareMoved(obj *object.Object, f object.Function, address uint32, size int, img imageReader,
 	syms symbolResolver) (string, int, bool) {
-	m := &moved{obj: obj, f: f, img: img, syms: syms, tables: newDataTables(), target: map[int]uint32{},
+	return walkMoved(obj, f, address, size, img, syms, nil)
+}
+
+// walkMoved is the walk of compareMoved. With a learner, a name that spells an address is not checked but learned.
+func walkMoved(obj *object.Object, f object.Function, address uint32, size int, img imageReader, syms symbolResolver,
+	learn *learner) (string, int, bool) {
+	m := &moved{obj: obj, f: f, img: img, syms: syms, learn: learn, tables: newDataTables(), target: map[int]uint32{},
 		object: map[uint32]int{}, covered: make([]bool, len(f.Bytes)), pieces: map[uint32]int{}, entry: address,
 		jumps: map[uint32]int{}}
 	// A pointer into the function anywhere but its entry has no fixed place in the target once its blocks moved.
@@ -120,7 +127,7 @@ func (m *moved) path(p pair) ([]pair, string) {
 			// Equal bytes in a moved block reach another place: the walk cannot say where the call goes.
 			return nil, fmt.Sprintf("the object's call at offset %d has no relocation", at)
 		}
-		tail, isTail := m.tailJump(at, x, fixups)
+		tail, isTail := m.tailJump(at, x, fixups, p.target)
 		to, fault := m.skipTargetJumps(p.target, tail, isTail)
 		if fault != "" {
 			return nil, fault
@@ -302,7 +309,7 @@ func (m *moved) listedRange(address uint32, size int) string {
 
 // tailJump returns where the object's jump out of the function goes, when x at offset at is one: jmp rel32 whose field is a
 // relative fixup to a known symbol, with nothing added to it. Any other jump with a fixup is compared byte for byte.
-func (m *moved) tailJump(at int, x x86asm.Inst, fixups []object.Fixup) (uint32, bool) {
+func (m *moved) tailJump(at int, x x86asm.Inst, fixups []object.Fixup, target uint32) (uint32, bool) {
 	if _, ok := x.Args[0].(x86asm.Rel); !ok || x.Op != x86asm.JMP || len(fixups) != 1 {
 		return 0, false
 	}
@@ -310,6 +317,10 @@ func (m *moved) tailJump(at int, x x86asm.Inst, fixups []object.Fixup) (uint32, 
 	if !fx.Relative || fx.Width != 4 || int(fx.Offset) != at+x.Len-4 || fx.Symbol == "" ||
 		binary.LittleEndian.Uint32(m.f.Bytes[fx.Offset:])+fx.Displacement != 0 {
 		return 0, false
+	}
+	if m.learn != nil && m.learn.names(fx.Symbol) {
+		addr, ok := m.learn.leaving(m, target)
+		return addr, ok && m.learn.take(fx.Symbol, addr) == ""
 	}
 	addr, ok := m.syms.resolve(fx.Symbol)
 	return addr, ok
@@ -395,6 +406,9 @@ func (m *moved) instruction(at int, to uint32, x x86asm.Inst, raw []byte, fixups
 // fixup compares one resolved fixup, whose field holds found in the target.
 func (m *moved) fixup(fx object.Fixup, at int, to, found uint32) string {
 	site := to - uint32(at) //nolint:gosec // G115: 32-bit address arithmetic: the function's start, had this block not been moved
+	if m.learn != nil && m.learn.names(fx.Symbol) {
+		return m.learn.take(fx.Symbol, found-(fixupValue(fx, m.f.Bytes, site, 0)))
+	}
 	addr, known := m.syms.resolve(fx.Symbol)
 	if m.tables.inline.moved.symbolInside(fx.Symbol, binary.LittleEndian.Uint32(m.f.Bytes[fx.Offset:])+fx.Displacement) {
 		return fmt.Sprintf("the fixup at 0x%08x refers into the function itself, whose blocks lie elsewhere", to+fx.Offset-uint32(at)) //nolint:gosec // G115: 32-bit address arithmetic

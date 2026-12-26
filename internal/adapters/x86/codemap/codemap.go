@@ -53,6 +53,7 @@ var Families = map[string]Family{
 	"msvc": {Fill: []byte{0xCC, 0x90}},
 	// Microsoft's early 32-bit C compilers pad with nop.
 	"msc386":  {Fill: []byte{0xCC, 0x90}},
+	"masm386": {Fill: []byte{0xCC, 0x90}},
 	"borland": {Fill: []byte{0x00, 0xCC, 0x90}, DeadTails: true},
 }
 

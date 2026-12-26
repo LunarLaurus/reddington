@@ -32,7 +32,7 @@ local outbox; they never verify, sign or open PRs.
 - `internal/config`, `internal/protocol`, `internal/assets`, `internal/server`,
   `internal/verify`, `internal/prbot`, `internal/attribution`, `internal/metrics`,
   `internal/ingest`, `internal/mcp` and `internal/rom` are implemented and tested.
-- The config allowlist (`config.AllowedGenerators`) holds `permute` (`internal/adapters/bh`), the `solve:*` kinds and, for x86
+- The config allowlist (`config.AllowedGenerators`) holds `permute` and the `solve:*` kinds (`internal/permute`) and, for x86
   function projects, `flags`, `author` and `seeds`; unimplemented generator ideas are not advertised. See
   [Generators](GENERATORS.md).
 - `reddington` does contributor setup and the status page. `reddington-worker`

@@ -85,6 +85,24 @@ var (
 	X86SwitchSets = define(Spec{Key: "x86gate.flags", Command: "reddington-x86gate", Flag: "flags", Kind: KindList,
 		FlagOnly: "a switch set holds characters (a colon in /Zc:x) that a variable list would split",
 		Help:     "a switch set to try; repeat for several (default: the three the list uses most)"})
+	// X86Tries is how long the search goes on without progress.
+	X86Tries = define(Spec{Key: "x86gate.tries", Command: "reddington-x86gate", Flag: "tries", Env: "REDDINGTON_X86GATE_TRIES", Kind: KindInt,
+		Default: "600", Help: "search: how many spellings in a row may bring no progress before a function is given up"})
+	// X86Furthest is the largest distance the search starts from.
+	X86Furthest = define(Spec{Key: "x86gate.furthest", Command: "reddington-x86gate", Flag: "furthest", Env: "REDDINGTON_X86GATE_FURTHEST",
+		Kind: KindInt, Default: "45", Help: "search: the largest distance from the target a draft is worth searching from"})
+	// X86Also names further switch sets that the search measures a function's drafts under.
+	X86Also = define(Spec{Key: "x86gate.also", Command: "reddington-x86gate", Flag: "also", Kind: KindList, FlagOnly: "it depends on the program",
+		Help: "search: another switch set some of the program's files were built with; a function is searched under the one its drafts come nearest with; repeat for several"})
+	// X86Seed starts the random choices of the search.
+	X86Seed = define(Spec{Key: "x86gate.seed", Command: "reddington-x86gate", Flag: "seed", Kind: KindInt, Default: "1", FlagOnly: "a per-run argument",
+		Help: "search: starts the random choices; the same seed and drafts give the same result"})
+	// X86Solved is a list of matched functions of another program.
+	X86Solved = define(Spec{Key: "x86gate.solved", Command: "reddington-x86gate", Flag: "solved", Kind: KindList, FlagOnly: "a per-run argument",
+		Help: "port: a function list of another program or release whose sources are tried on this one; repeat for several"})
+	// X86Shard is the part of the work this process does.
+	X86Shard = define(Spec{Key: "x86gate.shard", Command: "reddington-x86gate", Flag: "shard", Default: "0/1", FlagOnly: "a per-run argument",
+		Help: "the part of the functions this process takes, i/n with i from 0; one process compiles one file at a time"})
 	// X86Ghidra is the function start list.
 	X86Ghidra = define(Spec{Key: "x86gate.ghidra", Command: "reddington-x86gate", Flag: "ghidra", Env: "REDDINGTON_X86GATE_GHIDRA",
 		DefaultDoc: "ghidra_functions.txt for map, none for scaffold", Help: "the function start list exported from Ghidra"})
@@ -127,6 +145,18 @@ var (
 	// X86WithMatched also proposes for matched functions.
 	X86WithMatched = define(Spec{Key: "x86gate.with_matched", Command: "reddington-x86gate", Flag: "with-matched", Kind: KindBool,
 		FlagOnly: "a per-run mode", Help: "propose for matched functions too (to measure the generator)"})
+	// X86Lift adds the lifter's candidates to the rounds and seeds.
+	X86Lift = define(Spec{Key: "x86gate.lift", Command: "reddington-x86gate", Flag: "lift", Kind: KindBool,
+		FlagOnly: "a per-run mode", Help: "also lift whole functions to candidate source (branches, calls, locals); use with a larger --max-rounds"})
+	// X86Into is the folder rounds copies accepted sources to.
+	X86Into = define(Spec{Key: "x86gate.into", Command: "reddington-x86gate", Flag: "into", FlagOnly: "a per-run argument",
+		Help: "a project's source folder to copy the accepted sources into; a file there is never replaced"})
+	// X86Twins adds the twin passes to the rounds.
+	X86Twins = define(Spec{Key: "x86gate.twins", Command: "reddington-x86gate", Flag: "twins", Kind: KindBool,
+		FlagOnly: "a per-run mode", Help: "after the seed rounds, rewrite matched sources onto functions whose code differs only in addresses, until none is new"})
+	// X86Donors are other projects whose matched sources the twin passes also use.
+	X86Donors = define(Spec{Key: "x86gate.donor", Command: "reddington-x86gate", Flag: "donor", Kind: KindList,
+		FlagOnly: "a per-run argument", Help: "another project's matched functions for the twin passes, as PROJECTDIR=TARGET; repeatable, implies --twins"})
 	// X86Dir is the game's folder.
 	X86Dir = define(Spec{Key: "x86gate.dir", Command: "reddington-x86gate", Flag: "dir", FlagOnly: "a per-run argument",
 		Help: "the game's folder, as installed (read only)"})

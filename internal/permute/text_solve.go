@@ -1,4 +1,4 @@
-package bh
+package permute
 
 import (
 	"regexp"

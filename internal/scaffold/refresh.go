@@ -23,6 +23,7 @@ const RecordFile = ".reddington/scaffold.toml"
 // Owned are the files the template owns in every project: the same in each, apart from the recorded values. Refresh
 // writes them again; every other file belongs to the project once it is scaffolded.
 var Owned = []string{
+	".claude/skills/reddington/SKILL.md",
 	".githooks/commit-msg",
 	".githooks/pre-commit",
 	".githooks/pre-push",

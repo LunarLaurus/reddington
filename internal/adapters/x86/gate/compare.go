@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"strings"
 
 	"reddington/internal/adapters/x86/object"
 )
@@ -38,6 +39,72 @@ func compare(obj *object.Object, fn Function, img imageReader, target []byte, ma
 		}
 		return Verdict{}, &CompileError{Err: err}
 	}
+	return compareFunction(obj, f, fn, img, target, maxMasked, syms)
+}
+
+// nearTarget is the value of a relative fixup from the function into itself: an assembler leaves one on a forward near
+// jump within its own segment. Both ends move together, so the displacement is known whatever address the linker chooses.
+func nearTarget(f object.Function, fx object.Fixup) (uint32, bool) {
+	at := int(fx.Offset)
+	if fx.Symbol != "" || !fx.Relative || fx.Width != 4 || fx.Kind != object.FixupOffset || fx.TargetSegment != f.Segment+1 ||
+		at+4 > len(f.Bytes) {
+		return 0, false
+	}
+	// Only a jump: a call may mean another function of the file, which its offset alone does not identify.
+	if !followsNearJump(f, at) {
+		return 0, false
+	}
+	to := binary.LittleEndian.Uint32(f.Bytes[at:]) + fx.Displacement
+	if to < f.Offset || uint64(to) >= uint64(f.Offset)+uint64(len(f.Bytes)) {
+		return 0, false
+	}
+	return to - (f.Offset + fx.Offset + 4), true
+}
+
+// followsNearJump reports whether the four bytes at offset at of f are the displacement of a near jmp or jcc.
+func followsNearJump(f object.Function, at int) bool {
+	jmp := at >= 1 && f.Bytes[at-1] == 0xE9
+	jcc := at >= 2 && f.Bytes[at-2] == 0x0F && f.Bytes[at-1]&0xF0 == 0x80
+	return jmp || jcc
+}
+
+// moduleTarget is the value of a relative jump from the function to the entry of another routine of the same object, when
+// the project's symbol map places that routine as far from this function in the target as the object does. Only the
+// displacement is established here. The routine at the destination is not checked by this function, and the project may
+// not list it at all.
+func moduleTarget(obj *object.Object, f object.Function, fx object.Fixup, fn Function, syms symbolResolver) (uint32, bool) {
+	at := int(fx.Offset)
+	if fx.Symbol != "" || !fx.Relative || fx.Width != 4 || fx.Kind != object.FixupOffset || fx.TargetSegment != f.Segment+1 ||
+		at+4 > len(f.Bytes) {
+		return 0, false
+	}
+	// Only a jump, as for nearTarget: a call's offset does not identify its callee.
+	if !followsNearJump(f, at) {
+		return 0, false
+	}
+	to := binary.LittleEndian.Uint32(f.Bytes[at:]) + fx.Displacement
+	// The destination must be the entry of a public the project's own symbol map places, at the address the object's layout
+	// implies. A name the candidate source spells is not trusted; a jump into the middle of a routine, or to a label the map
+	// does not hold, stays with the masked bytes (judging jumps into a routine is follow-up issue 374).
+	for i := range obj.Publics {
+		p := &obj.Publics[i]
+		if p.Segment != f.Segment || p.Offset != to {
+			continue
+		}
+		address, known := syms.explicit[p.Name]
+		if !known {
+			address, known = syms.explicit[strings.TrimPrefix(p.Name, "_")]
+		}
+		if known && address-fn.Address == p.Offset-f.Offset {
+			return to - (f.Offset + fx.Offset + 4), true
+		}
+	}
+	return 0, false
+}
+
+// compareFunction compares one function of obj with the target's bytes.
+func compareFunction(obj *object.Object, f object.Function, fn Function, img imageReader, target []byte, maxMasked int,
+	syms symbolResolver) (Verdict, error) {
 	// A header may declare that the compiler's symbol holds the file's own unnamed code after the function. The whole extent is
 	// then compared, so those bytes are verified against the target and not trusted.
 	declared := fn.Size + fn.Behind
@@ -85,6 +152,25 @@ func compare(obj *object.Object, fn Function, img imageReader, target []byte, ma
 	inline := tables.inline
 	inline.place(f.Segment+1, fn.Address-f.Offset) // the function fixes where its own code segment sits in the target
 	for _, fx := range f.Fixups {
+		near, ok := nearTarget(f, fx)
+		if !ok {
+			near, ok = moduleTarget(obj, f, fx, fn, syms)
+		}
+		if ok {
+			at := int(fx.Offset)
+			for k := 0; k < 4; k++ {
+				resolvedByte[at+k] = true
+			}
+			if found := binary.LittleEndian.Uint32(target[at:]); found != near {
+				if fixupFault == "" {
+					faultAt, fixupFault = at, fmt.Sprintf("jump at 0x%08x: expected a displacement of %#x, the target has %#x",
+						fn.Address+fx.Offset, near, found)
+				}
+				continue
+			}
+			selfSegment++
+			continue
+		}
 		addr, known := syms.resolve(fx.Symbol)
 		if fx.Symbol == "" || !known || fx.Width != 4 {
 			res := checkSelfSegment(obj, f, fx, fn, img, target, syms, tables)

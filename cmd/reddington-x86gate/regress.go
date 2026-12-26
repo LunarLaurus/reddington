@@ -159,7 +159,12 @@ func runRegress(args []string, stdout, stderr io.Writer, runner gate.Runner) int
 			return usageError(stderr, err.Error())
 		}
 	}
+	heldBefore := gate.HeldOutputs()
 	results := gate.RunAll(context.Background(), cfg, list, *jobs, runner)
+	if held := gate.HeldOutputs() - heldBefore; held > 0 {
+		_, _ = fmt.Fprintf(stderr, "NOTE %d compiles exited with success while a process they started still held the output; "+
+			"each was counted as run and its object checked\n", held)
+	}
 	sum := summarizeExpecting(results, expected)
 	if *table != "" {
 		if err := writeTable(*table, results, sum); err != nil {

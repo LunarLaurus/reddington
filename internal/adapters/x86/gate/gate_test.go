@@ -13,10 +13,12 @@ import (
 
 // unwine maps a Wine path (drive Z:) back to the host path the way Wine does, on a Unix host.
 func unwine(p string) string {
-	if filepath.Separator == '/' && strings.HasPrefix(p, "Z:") {
-		return strings.ReplaceAll(p[2:], "\\", "/")
+	if filepath.Separator != '/' {
+		return p
 	}
-	return p
+	// An absolute path is Z:\...; a relative one (a recompiled program's object outside its own directory) has only its
+	// backslashes, which name a file with backslashes in it on this host unless they are turned back.
+	return strings.ReplaceAll(strings.TrimPrefix(p, "Z:"), "\\", "/")
 }
 
 // stubRunner stands in for the compiler: it records the command and writes a fixed object to the -o / /Fo path.
@@ -27,6 +29,43 @@ type stubRunner struct {
 	name   string
 	args   []string
 	env    []string
+	// batch is the batch file a wine compile was run from, read when it was run.
+	batch string
+	// tmpExists says whether the directory the batch file sets TMP to was there when the compile ran.
+	tmpExists bool
+}
+
+// batchTmpExists says whether the directory a batch file made by wineTempBatch sets TMP to exists now.
+func batchTmpExists(batch string) bool {
+	info, err := os.Stat(unwine(setValue(batch, "TMP")))
+	return err == nil && info.IsDir()
+}
+
+// batchWords returns the words of the program's command line in a batch file made by wineTempBatch: the line that is
+// neither the echo, a set, nor the exit. Quotes are removed.
+func batchWords(batch string) []string {
+	for _, line := range strings.Split(batch, "\r\n") {
+		if line == "" || strings.HasPrefix(line, "@echo") || strings.HasPrefix(line, "set ") ||
+			strings.HasPrefix(line, "exit ") {
+			continue
+		}
+		var words []string
+		var cur strings.Builder
+		quoted := false
+		for _, r := range line {
+			switch {
+			case r == '"':
+				quoted = !quoted
+			case r == ' ' && !quoted:
+				words = append(words, cur.String())
+				cur.Reset()
+			default:
+				cur.WriteRune(r)
+			}
+		}
+		return append(words, cur.String())
+	}
+	return nil
 }
 
 // RunEnv records the added environment and runs as Run does.
@@ -36,9 +75,19 @@ func (s *stubRunner) RunEnv(ctx context.Context, name string, args, env []string
 }
 
 func (s *stubRunner) Run(_ context.Context, name string, args []string) ([]byte, error) {
-	s.name, s.args = name, args
+	s.name, s.args, s.batch, s.tmpExists = name, args, "", false
 	if s.fail != nil {
 		return []byte(s.out), s.fail
+	}
+	if name == "wine" && len(args) == 1 && strings.HasSuffix(args[0], ".bat") {
+		// A wine compile runs from a batch file: the program's own arguments are the words of its command line.
+		raw, err := os.ReadFile(unwine(args[0]))
+		if err != nil {
+			return nil, err
+		}
+		s.batch = string(raw)
+		s.tmpExists = batchTmpExists(s.batch)
+		args = batchWords(s.batch)
 	}
 	for _, a := range args {
 		for _, p := range []string{"-o", "/Fo"} {
@@ -308,11 +357,13 @@ func TestCommandLines(t *testing.T) {
 		t.Fatalf("include switch missing: %v", stub.args)
 	}
 	cfg.Runner = "wine"
+	withProgramFile(t, cfg)
 	if _, err := Check(context.Background(), cfg, stub); err != nil {
 		t.Fatal(err)
 	}
-	if stub.name != "wine" || !strings.HasSuffix(stub.args[0], `\compiler\BIN\BCC32.EXE`) || stub.args[1] != "-c" {
-		t.Fatalf("wine: %s %v", stub.name, stub.args)
+	words := batchWords(stub.batch)
+	if stub.name != "wine" || len(words) < 2 || !strings.HasSuffix(words[0], `\compiler\BIN\BCC32.EXE`) || words[1] != "-c" {
+		t.Fatalf("wine: %s %v\n%s", stub.name, stub.args, stub.batch)
 	}
 }
 

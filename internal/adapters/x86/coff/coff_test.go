@@ -174,3 +174,29 @@ func FuzzParse(f *testing.F) {
 		_, _ = obj.Functions()
 	})
 }
+
+// TestLineNumbersAreRead lays out one section with three line records of a function that begins on line 7.
+func TestLineNumbersAreRead(t *testing.T) {
+	const sym = 200
+	data := make([]byte, 400)
+	put := func(at int, v uint32, line uint16) {
+		binary.LittleEndian.PutUint32(data[at:], v)
+		binary.LittleEndian.PutUint16(data[at+4:], line)
+	}
+	put(100, 0, 0) // the function is symbol 0
+	put(106, 3, 1)
+	put(112, 9, 4)
+	binary.LittleEndian.PutUint32(data[sym+symbolSize:], 2)     // its auxiliary record: .bf is symbol 2
+	binary.LittleEndian.PutUint16(data[sym+3*symbolSize+4:], 7) // the one of .bf: line 7
+	got := sectionLines(data, 100, 3, sym, 4)
+	if len(got) != 2 || got[0] != (object.Line{Offset: 3, Line: 7}) || got[1] != (object.Line{Offset: 9, Line: 10}) {
+		t.Errorf("lines %v", got)
+	}
+	put(100, 99, 0) // a function that does not exist
+	if got = sectionLines(data, 100, 3, sym, 4); got != nil {
+		t.Errorf("lines of no function: %v", got)
+	}
+	if got = sectionLines(data, 390, 3, sym, 4); got != nil {
+		t.Errorf("lines behind the file: %v", got)
+	}
+}

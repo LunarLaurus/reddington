@@ -317,6 +317,31 @@ drive `Z:`), a path with a drive keeps it, and every separator is a backslash, s
 it as a file name), so the conversion is for Wine's sake, not to avoid a switch. The conversion is unit-tested
 (`WinePath`); it has not been run on a real Wine.
 
+Wine gives a Windows program the `TMP` and `TEMP` of its prefix (`C:\users\example\Temp`), whatever the gate's environment
+says, and a Microsoft `cl` writes its intermediate files there, so compiles that run at once (`--jobs`) in one prefix would
+take each other's files (`C1083: Cannot open compiler intermediate file`, or another source's object). With `--runner wine`
+the gate therefore does not run the compiler directly: it writes `.x86gate-run.bat` in the compile's scratch directory,
+which sets `TMP` and `TEMP` to the compile's own temporary directory (a `Z:\...` path) and then runs the compiler, and wine
+runs that file. A batch file rather than `cmd /c "..."`, because wine hands a quote in an argument to `cmd` as `\"`.
+Only what the command interpreter acts on is quoted in an argument (a space or tab, an empty word, `& | < > ^`); a
+comma, semicolon, `=`, parenthesis, `@` or `!` stays bare (also at the start of an argument: under wine's `cmd` a word
+that starts with `,`, `;` or `=` reached the program unchanged), so a tool that reads its own command line (the
+assembler's `src.asm,out.obj;`) sees what it saw before. The program's own name is also quoted for those characters,
+because the interpreter does not start a program whose name holds one. `%` is doubled. Refused, with an error that names
+the cause: a quote (it reaches the program, but it flips the interpreter's idea of what is quoted, so a later `&` would
+run as a command), a control character below 0x20 other than a tab (a line break and NUL split a line, and the Windows
+interpreter ends a file at 0x1A; a tab inside quotes reached the program unchanged), a character outside ASCII (the
+batch file is read in the OEM code page, so a UTF-8 path would reach the program as other characters, and `chcp 65001`
+does not change that under wine's `cmd`; this covers every path on the line and the temporary directory, so under
+`--runner wine` the compiler, the sources, the include directories and the work directory must all have ASCII paths),
+and a command line over 8190 characters (the interpreter cuts a line at 8191
+and runs the rest as a command). A program that does not exist, or is a directory, is reported by name before the batch
+file is written. A scratch directory whose path holds a space is passed to wine as one argument and started. A
+recompiled program is run from the batch file as well, with `TMP` and `TEMP` set to the `Z:` form of its temporary
+directory, not the `D:` form a native build maps (wine ignores the host `TMP` in either form). Limit: no recompiled
+Windows build was available to run, so that such a build writes to `TMP` is assumed from the original compilers, and the
+batch file around it was tested with stubs only.
+
 Planned, not built: the gate's native runner would run Anachron-R `-r` programs on every OS, and `--runner wine` would remain
 as a fallback for a compiler without a `-r` build and as the server's cross-check of the original compiler. See
 [x86 projects](X86.md#planned-native-compilers-and-the-wine-cross-check-not-built). The runner is already outside the
@@ -367,6 +392,12 @@ compile failure or refused source, `1` any DIFFERENT, `4` any SAME-MOVED that `-
 function SAME or an expected SAME-MOVED. A forbidden file anywhere in the tree refuses
 every function, as it does in a single check.
 
+A compile that exits with success while a process it started still holds its output (under wine, on a loaded host, a
+wine process can) is waited for 2 seconds and then counted as run: its object is checked as for any compile, so one
+that wrote none still fails. A compile that is stopped still fails. When any compile of the run ended so, regress writes
+`NOTE N compiles exited with success while a process they started still held the output; each was counted as run and
+its object checked` to standard error.
+
 `--json` prints one JSON document instead of the lines: `functions` (each with `name`, `address`, `size`, `verdict`
 (`SAME`, `DIFFERENT`, `REFUSED`, `COMPILE-FAILED`, `ERROR`, and with `--moved-blocks` `SAME-MOVED`), `resolved`, `masked`,
 `first_diff` (the position inside the function of the first difference, or null) and `detail`), `summary` (the counts;
@@ -409,6 +440,112 @@ output file is written even when the answer is `no`, so it can be inspected; `--
 may not be the same file as `--target` (exit 3, nothing is compiled): the original is never overwritten. The report names
 positions and counts and never prints target bytes. Exit codes, highest first: `3`, `2`, `1` (a different function or an image
 that does not equal the original), `0`.
+
+## `draft`: write a first source from the machine code
+
+`draft` reads every function of the table that the function list does not hold and writes it as plain C, so that `search`
+has something to start from. Both together match functions without a person or a model:
+
+```sh
+reddington-x86gate draft --target <exe> --table tables/functions.csv --functions .reddington/functions.toml \
+  --flags "/O2" --out drafts
+cd drafts
+reddington-x86gate search --functions functions.toml --out found ...
+```
+
+It follows the function's jumps, blocks that a tool moved away included, and works out what each register and stack slot
+holds. A value that meets another at a join becomes a variable, a value used as an address becomes a pointer to a structure
+with the members the code reads, and a global, a function or an import is named by its address or its import name. It knows
+how the program's functions are called: arguments on the stack, an object in `ecx`, and with `/Gr` in `--flags` arguments in
+`ecx` and `edx`. It also reads what the compiler makes of a `switch`, a division by a constant power of two, a truth value,
+`strlen`, `strcpy`, `memcpy` and `memset`.
+
+- **Blocks that are listed as functions.** Where a tool moved blocks away, a disassembler lists some of them as functions of their own.
+  `draft` leaves out an address that nothing calls and nothing holds, that jumps lead to, and that goes on with another
+  function's work: a conditional jump leads to it, or it reads a register no caller fills, or takes off the stack what it did
+  not put there. `refused.csv` calls it `a block of another function`. `search` and `port` treat such an address as part
+  of the function that jumps to it. A called address that the table lacks is taken for a function.
+- **A draft is a guess.** Names, and types that the code does not show, are invented. What cannot be told for certain is said
+  approximately, because a wrong draft costs a few compiles: only the gate accepts a source.
+- **Output.** `src/` holds up to eight drafts of a function: with and without a returned value, with a value read twice or
+  kept, and with ifs and loops or with gotos. `functions.toml` lists them, several entries to an address, as `search` takes
+  them. `refused.csv` says for each function it could not draft what stopped it.
+- **Not read yet:** floating point, a jump or call into the middle of another function, 16-bit programs, and `--flags` beyond
+  one set: run it once per set.
+- Drafts come from the program's code. Whether they may be published is for the project to decide, as for any decompiler's output;
+  what `search` accepts is a source that a person can read and change.
+
+## `search`: find the spelling that matches
+
+What an optimising compiler writes depends on how the source says it: the order of two statements, a value kept in a variable
+or read twice, an early return or an `else`. A draft with the right meaning is therefore often a few instructions away from
+the target. `search` closes that gap without a person or a model. It rewrites a draft, compiles the result, keeps what came
+nearer and goes on from there, until the gate says that a spelling is equal.
+
+```sh
+reddington-x86gate search --target <exe> --functions drafts.toml --compiler-dir <dir> --compiler msvc-6.0-8168 \
+  --table tables/functions.csv --symbols .reddington/symbols.toml --out found
+```
+
+- **Input.** A function list whose sources are the drafts. Several entries with one address are drafts of the same function.
+  A draft holds one function in plain C or C++ (`internal/csrc`); one that is not understood is `REFUSED`, with
+  the line. `--table` names further function starts, so that a jump to another function is not followed.
+- **Output.** `accepted/` holds a source for each function that the whole gate called `SAME` (or `SAME-MOVED`, with
+  `--moved-blocks`), simplified as far as it stays equal. `nearest/` holds the nearest spelling of the others, a better start
+  for the next attempt. `search.csv` has a row per function. `rewrites.csv` says how often each rewrite was tried, came nearer and
+  was kept, which is what the weights in the table of rewrites should follow. The `accepted/` files are candidates like any other: a project
+  still verifies them.
+- **The verdict is the gate's.** Only `--max-masked 0` is allowed. The rewrites need not keep the draft's meaning, unlike those
+  of a ROM project: a function whose every byte and every address equal the target's means what the
+  target means.
+- **It repeats.** The same drafts, `--seed` and compiler give the same result, unless a compile ran into the time limit.
+- **It aims.** Visual C++ says which line each instruction comes from (`/Zd`, which does not change the code). Three changes in four go to
+  the statements whose instructions the target does not have, and to their neighbours.
+- **Bounds.** A function is given up after `--tries` spellings without progress, and not searched at all when its nearest
+  draft is further than `--furthest` away. A compile that takes far longer than the ones before it is stopped and its spellings
+  left out: some send an old compiler into an endless loop. It never gets more than 20 seconds, and
+  a function with which that happens twelve times is given up.
+- **Speed.** With Visual C++ one run of the compiler takes 40 spellings, each in a namespace of its own. Borland's compilers
+  have no namespaces, so they get one at a time. A process runs one compile at a time; `--shard i/n` splits the list between
+  processes.
+
+The rewrites are the tree forms of [the one table](GENERATORS.md#permute-in-an-x86-project) that `permute` works from too:
+`permute` tries every single step of a source in order, `search` puts steps together. A new rewrite in the table serves both.
+
+**Other switches.** Not every file of a program is built alike. `--also SET` names another switch set, and a function is searched
+under the set its first drafts come clearly nearest with. The passes of Visual C++ 6.0 are `/O2`, with some files at `/O1`.
+
+**Below its headers.** Visual C++ 5.0 settles a tie between equal choices, such as which of two members to load first, by the number
+the function's names got. That number depends on how much was declared before it, so a function alone in a file can come out
+otherwise than the same text below `<stdio.h>`. Some choices change with every eighth declaration, others only once there are
+fifty. The original files had headers. For such a compiler (`Contexts` in its profile) `search` and `port` therefore try a source
+that is equal, or nearly so, below ordinary sets of standard headers, and keep the `#include` lines that make it `SAME`.
+
+The distance counts what only one side has: 3 for each instruction with its registers left out, 1 for each pair of such
+neighbours, and a quarter and an eighth for the same with their registers. One value in another register renames many
+instructions, so registers weigh little until the rest is right. An address counts as "some address", because which one it must be
+is the gate's to check. 0 means the same instructions in the same order.
+
+Some habits of a compiler are not spellings of a value. Borland writes a jump to the next instruction for a return with
+dead code behind it, so when the nearest spelling still differs, `search` tries it with that ending on each return and on
+all of them, for Borland only. It then tries the `permute` generator's line rewrites of that spelling, and the same
+source under the other switch sets common for the compiler: a function need not be built as its neighbours were.
+
+## `port`: use what another program already matched
+
+Two releases of a program, or two programs built from shared sources, hold many of the same functions at other addresses.
+`port` takes the sources matched for one and tries them on the other:
+
+```sh
+reddington-x86gate port --target <exe> --functions .reddington/functions.toml --table tables/functions.csv \
+  --compiler-dir <dir> --compiler msvc-5.0-sp3 --solved ../other/.reddington/functions.toml --out ported
+```
+
+It compiles each source of the `--solved` lists with this program's compiler, looks up the open functions with the same
+instructions, and reads there what each `fn_XXXXXXXX` and `g_XXXXXXXX` of the source stands for in this program. A name that
+would have to be two addresses rules the function out. The renamed source goes through the whole gate like any other;
+`accepted/` holds the ones it called `SAME` (or `SAME-MOVED`, with `--moved-blocks`), and `port.csv` says which source each
+came from. Sources that differ only in their addresses are tried once. Run it again after a search has found more.
 
 ## Switch sets in the source header
 
@@ -509,3 +646,21 @@ A truncated or corrupt object is an error, never a panic or a partial result. Th
 
 Every test builds its objects and executables from bytes inside the test (package `x86fixture`) and uses a stub compiler
 through the `Runner` interface. No compiler, game file or object from a real project is needed.
+
+## Functions written in assembly
+
+Some functions of a program were written by hand, and no C compiler reproduces them. The profile `masm-5.nt` assembles
+`.asm` sources with Microsoft's MASM386 5.NT.02, run as Anachron-R's native build (`BIN/masm386-r` with
+`toolset/BIN/MASM386.EXE`). A source states instructions only: the gate refuses `db`, `dd`, `dup`, `org`, `include`,
+macros and the other directives that would place bytes or pull in text.
+
+```
+reddington-x86gate asm --target PROGRAM.EXE --table tables/functions.csv --functions .reddington/functions.toml --out OUT
+cd OUT && reddington-x86gate regress --target PROGRAM.EXE --functions functions.toml --compiler masm-5.nt \
+    --compiler-dir DIR --max-masked 0 --symbols-from-names
+```
+
+`asm` picks the functions that show signs of hand writing (instructions compilers do not write, flags read straight after
+a call, or the other encoding of a register instruction than the matched functions use) and writes a source for each.
+`OUT/asm.csv` gives the reasons, and why a source could not be written. Count these matches apart from C matches.
+The assembler cannot write 16-bit absolute addresses, so functions that use them are reported and left alone.

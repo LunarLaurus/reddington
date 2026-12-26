@@ -3,6 +3,7 @@ package gate
 import (
 	"reddington/internal/adapters/x86/family"
 	"reddington/internal/adapters/x86/family/borland"
+	"reddington/internal/adapters/x86/family/masm386"
 	"reddington/internal/adapters/x86/family/msc16"
 	"reddington/internal/adapters/x86/family/msc386"
 	"reddington/internal/adapters/x86/family/msvc"
@@ -32,9 +33,15 @@ type compilerFamily interface {
 	AddressFromName(name string) (uint32, bool)
 }
 
+// sourceChecker is a family with rules of its own for what a source may hold, beyond those every source is held to.
+type sourceChecker interface {
+	CheckSource(path string, src []byte) error
+}
+
 // families lists the compiler families by name. This is the only place in the gate that knows which families exist.
 var families = map[string]compilerFamily{
 	"borland": borland.Family{},
+	"masm386": masm386.Family{},
 	"msvc":    msvc.Family{},
 	"msc16":   msc16.Family{},
 	"msc386":  msc386.Family{},

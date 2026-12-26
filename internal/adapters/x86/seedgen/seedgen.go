@@ -9,6 +9,7 @@ import (
 
 	"reddington/internal/adapters/x86/ctors"
 	"reddington/internal/adapters/x86/gate"
+	"reddington/internal/adapters/x86/lift"
 	"reddington/internal/adapters/x86/pe"
 	"reddington/internal/adapters/x86/seeds"
 	"reddington/internal/adapters/x86/wrappers"
@@ -30,6 +31,25 @@ type Candidate struct {
 // reader (then the readers of destructors, start-up functions and new-expressions), and returns the kind and the candidates in order under the given switch sets. When all refuse it, ok is false
 // and the kind is the wrapper reader's reason instead.
 func For(code []byte, va uint32, img *pe.Image, sets []string) (kind string, cands []Candidate, ok bool) {
+	return read(code, va, img, sets)
+}
+
+// ForLifted is For with the lifter's candidates of the whole function after the reader's, or alone under the kind "lift"
+// when every reader refuses.
+func ForLifted(code []byte, va uint32, img *pe.Image, sets []string, dialect lift.Dialect) (kind string, cands []Candidate, ok bool) {
+	kind, cands, ok = For(code, va, img, sets)
+	lifted := liftCandidates(code, va, img, sets, dialect)
+	switch {
+	case len(lifted) == 0:
+		return kind, cands, ok
+	case !ok:
+		return liftKind, lifted, true
+	}
+	return kind, append(cands, lifted...), true
+}
+
+// read is For without the lifter.
+func read(code []byte, va uint32, img *pe.Image, sets []string) (kind string, cands []Candidate, ok bool) {
 	if facts, ok := seeds.Read(code); ok {
 		var out []Candidate
 		for _, c := range seeds.Candidates(facts, sets) {

@@ -11,6 +11,7 @@ import (
 
 	"reddington/internal/adapters/x86/census"
 	"reddington/internal/adapters/x86/gate"
+	"reddington/internal/adapters/x86/lift"
 	"reddington/internal/adapters/x86/pe"
 	"reddington/internal/adapters/x86/seedgen"
 	"reddington/internal/adapters/x86/seeds"
@@ -31,6 +32,8 @@ func runSeeds(args []string, stdout, stderr io.Writer) int {
 	out := set.String(settings.X86Out)
 	round := set.Int(settings.X86Round)
 	flagSets := set.List(settings.X86SwitchSets)
+	lifting := set.Bool(settings.X86Lift)
+	compiler := set.String(settings.X86Compiler)
 	if err := set.Parse(args); err != nil {
 		return usageError(stderr, "seeds: "+err.Error())
 	}
@@ -85,7 +88,7 @@ func runSeeds(args []string, stdout, stderr io.Writer) int {
 		if err != nil {
 			return usageError(stderr, "seeds: "+err.Error())
 		}
-		kind, cands, ok := seedgen.For(code, r.Address, img, sets)
+		kind, cands, ok := reader(*lifting, *compiler)(code, r.Address, img, sets)
 		if !ok {
 			if kind != "no call" {
 				fmt.Fprintf(&refused, "0x%08x,%d,%s\n", r.Address, r.Size, csvField(kind))
@@ -117,6 +120,17 @@ func runSeeds(args []string, stdout, stderr io.Writer) int {
 		*round, written, eligible, kinds[string(seeds.KindGet)], kinds[string(seeds.KindSet)], kinds[string(seeds.KindStore)],
 		kinds[string(seeds.KindConst)], kinds["call"], kinds["ctor"], kinds["dtor"])
 	return 0
+}
+
+// reader is the seed readers, with the lifter in the compiler's dialect when lifting.
+func reader(lifting bool, compiler string) func([]byte, uint32, *pe.Image, []string) (string, []seedgen.Candidate, bool) {
+	if lifting {
+		dialect := lift.DialectFor(compiler)
+		return func(code []byte, va uint32, img *pe.Image, sets []string) (string, []seedgen.Candidate, bool) {
+			return seedgen.ForLifted(code, va, img, sets, dialect)
+		}
+	}
+	return seedgen.For
 }
 
 // commonPrefix is the part before the address in most of the list's source file names ("tl_" for "src/tl_0041c7b0.cpp"),

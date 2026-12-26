@@ -1,0 +1,368 @@
+package permute
+
+import (
+	"errors"
+	"math/rand"
+	"slices"
+	"sort"
+	"strings"
+
+	"reddington/internal/csrc"
+)
+
+// Measure is how near the code of one spelling is to the target's. Each kind of code has its own.
+type Measure interface {
+	// Same reports whether the instructions are the target's, in any order.
+	Same() bool
+	// Distance is how far they are from the target's.
+	Distance() float64
+	// Wrong says how much is wrong with the instruction at each offset that has something wrong with it.
+	Wrong() map[int]float64
+}
+
+// Compiled is one spelling that compiled.
+type Compiled struct {
+	// Index is its place in the list that was compiled.
+	Index int
+	// Code is what the compiler made of it, measured against the target.
+	Code Measure
+	// Line is the source line that the instruction at an offset comes from, or 0. It may be nil.
+	Line func(offset int) int
+	// Equal asks the gate whether the function is the target's. The search calls it only when the instructions are the same.
+	Equal func() bool
+}
+
+// Compile compiles spellings and returns the ones that compiled. An error ends the search.
+type Compile func(texts []string) ([]Compiled, error)
+
+// ErrStop is what a Compile returns to end a search early. The search then gives back the nearest spelling it has.
+var ErrStop = errors.New("the search is stopped")
+
+// Options bound a search. The same options, drafts and compiler give the same result.
+type Options struct {
+	// Seed starts the random choices.
+	Seed int64
+	// Tries is how many spellings in a row may bring no progress before the search gives up.
+	Tries int
+	// Batch is how many spellings are compiled at once.
+	Batch int
+	// Furthest is the largest distance worth searching from.
+	Furthest float64
+}
+
+// Result is what a search found.
+type Result struct {
+	// Source is the equal spelling when Found is set, else the nearest one. Empty when no draft compiled.
+	Source string
+	Found  bool
+	// Near are the nearest spellings when none was found, for a caller that has something left to try: first those with the
+	// target's instructions in another order, then the others.
+	Near []string
+	// First and Best are the distances of the nearest draft and of Source.
+	First, Best float64
+	// Tried counts the spellings compiled.
+	Tried int
+	// Rewrites says of each rewrite how it did, by its name.
+	Rewrites map[string]Record
+}
+
+// Record is how one rewrite did in a search.
+type Record struct {
+	// Tried counts the compiled spellings it had a part in, Nearer those of them that came nearer to the target.
+	Tried, Nearer int
+	// Kept counts the times it is among the steps from the draft to the result.
+	Kept int
+}
+
+// keep is how many of the nearest spellings the search goes on from.
+const keep = 24
+
+// mostNear is how many of the nearest spellings a Result names.
+const mostNear = 12
+
+// longest is the longest source the search keeps, in bytes.
+const longest = 24000
+
+type entry struct {
+	text string
+	file *csrc.File
+	far  float64
+	heat []float64 // how much is wrong with the code of each statement, in the order of places
+	from string    // the spelling it was made from, and how far that was
+	by   []string  // the rewrites that made it of that one
+	path []string  // those that made it of a draft
+	was  float64
+}
+
+// heat finds the statements whose code has what the target has not.
+func heat(f *csrc.File, c Compiled) []float64 {
+	if c.Line == nil {
+		return nil
+	}
+	at := map[int]float64{}
+	for off, w := range c.Code.Wrong() {
+		at[c.Line(off)] += w
+	}
+	lines := f.Lines()
+	ps := (&change{f: f}).places()
+	out := make([]float64, len(ps))
+	names := map[string]float64{}
+	for i, p := range ps {
+		// a statement's lines run up to where the next one begins, so the last one on or before a line owns it
+		from, to := lines[p.stmt()], 1<<30
+		if i+1 < len(ps) {
+			to = lines[ps[i+1].stmt()]
+		}
+		for l, w := range at {
+			if l >= from && l < to {
+				out[i] += w
+			}
+		}
+		if out[i] > 0 {
+			for _, s := range slots(p) {
+				if (*s.at).Op == csrc.Name {
+					names[(*s.at).Text] += out[i]
+				}
+			}
+		}
+	}
+	// The neighbours are often to blame, and so is the declaration of what a wrong statement uses.
+	spread := append([]float64(nil), out...)
+	for i, p := range ps {
+		if i > 0 {
+			spread[i-1] += 0.3 * out[i]
+		}
+		if i+1 < len(ps) {
+			spread[i+1] += 0.3 * out[i]
+		}
+		if s := p.stmt(); s.Kind == csrc.Decl {
+			spread[i] += 0.5 * names[s.Label]
+		}
+	}
+	return spread
+}
+
+// Search looks for a spelling of the drafts that is the target's function.
+func Search(o Options, drafts []*csrc.File, compile Compile) (Result, error) {
+	r := rand.New(rand.NewSource(o.Seed)) //nolint:gosec // G404: choices that have to be repeatable, not secret
+	var res Result
+	var pool, better []entry
+	var near []string
+	seen := map[string]bool{}
+	res.Rewrites = map[string]Record{}
+	note := func(names []string, add func(*Record)) {
+		for i, name := range names {
+			if !slices.Contains(names[:i], name) {
+				n := res.Rewrites[name]
+				add(&n)
+				res.Rewrites[name] = n
+			}
+		}
+	}
+	count := func(e entry, nearer bool) {
+		note(e.by, func(n *Record) {
+			n.Tried++
+			if nearer {
+				n.Nearer++
+			}
+		})
+	}
+	kept := func(e entry) { note(e.path, func(n *Record) { n.Kept++ }) }
+	run := func(batch []entry) (string, error) {
+		texts := make([]string, len(batch))
+		for i, e := range batch {
+			texts[i] = e.text
+		}
+		res.Tried += len(batch)
+		done, err := compile(texts)
+		if err != nil {
+			return "", err
+		}
+		better = nil
+		for _, c := range done {
+			e := batch[c.Index]
+			if c.Code.Same() && c.Equal() {
+				count(e, true)
+				kept(e)
+				return e.text, nil
+			}
+			if c.Code.Same() && len(near) < mostNear {
+				near = append(near, e.text)
+			}
+			e.heat = heat(e.file, c)
+			e.far = c.Code.Distance() + float64(len(e.text))/50000 // of two equals, the shorter
+			pool = append(pool, e)
+			count(e, e.far < e.was-0.1)
+			if e.from != "" && e.far < e.was-0.1 {
+				better = append(better, e)
+			}
+		}
+		sort.SliceStable(better, func(i, j int) bool { return better[i].was-better[i].far > better[j].was-better[j].far })
+		sort.SliceStable(pool, func(i, j int) bool { return pool[i].far < pool[j].far })
+		if len(pool) > keep {
+			pool = pool[:keep]
+		}
+		return "", nil
+	}
+	found := func(text string) (Result, error) {
+		res.Source, res.Found, res.Best = text, true, 0
+		return res, nil
+	}
+	add := func(batch []entry, f *csrc.File) []entry {
+		if t := f.String(); !seen[t] && len(t) <= longest {
+			seen[t] = true
+			batch = append(batch, entry{text: t, file: f})
+		}
+		return batch
+	}
+	var first []entry
+	for _, d := range drafts {
+		first = add(first, d)
+		c := &change{f: d.Clone(), r: rand.New(rand.NewSource(o.Seed))} //nolint:gosec // G404: as above
+		if mergeCopies(c) {
+			tidy(c.f)
+			first = add(first, c.f)
+		}
+	}
+	for len(first) > 0 {
+		n := min(o.Batch, len(first))
+		text, err := run(first[:n])
+		if errors.Is(err, ErrStop) {
+			break
+		}
+		if err != nil {
+			return res, err
+		}
+		if text != "" {
+			return found(text)
+		}
+		first = first[n:]
+	}
+	if len(pool) == 0 {
+		return res, nil
+	}
+	res.First = pool[0].far
+	// What came nearer can lead nowhere: a statement that was dropped does not come back. Half way through its patience the
+	// search therefore starts again from the drafts, with the nearest spelling put aside.
+	origin, nearest := append([]entry(nil), pool...), pool[0]
+	best, idle, again := pool[0].far, 0, false
+	for best <= o.Furthest && idle < o.Tries {
+		if idle >= o.Tries/2 && !again {
+			pool, again = append([]entry(nil), origin...), true
+		}
+		var batch []entry
+		for _, e := range together(pool[0], better) {
+			if len(batch) < o.Batch/2 && !seen[e.text] && len(e.text) <= longest {
+				seen[e.text] = true
+				e.from, e.was = pool[0].text, pool[0].far
+				batch = append(batch, e)
+			}
+		}
+		for n := 0; n < 4*o.Batch && len(batch) < o.Batch; n++ {
+			from := pool[min(int(r.ExpFloat64()/0.35), len(pool)-1)]
+			f, hot := from.file, from.heat
+			var by []string
+			for {
+				if g, name := mutate(f, hot, r); name != "" {
+					f, hot = g, nil // the places have moved
+					by = append(by, name)
+				}
+				if r.Float64() > 0.45 {
+					break
+				}
+			}
+			k := len(batch)
+			if batch = add(batch, f); len(batch) > k {
+				batch[k].from, batch[k].was = from.text, from.far
+				batch[k].by, batch[k].path = by, append(slices.Clone(from.path), by...)
+			}
+		}
+		if len(batch) == 0 {
+			break
+		}
+		text, err := run(batch)
+		if errors.Is(err, ErrStop) {
+			break
+		}
+		if err != nil {
+			return res, err
+		}
+		if text != "" {
+			return found(text)
+		}
+		idle += len(batch)
+		if pool[0].far < nearest.far {
+			nearest = pool[0]
+		}
+		if pool[0].far < best-0.3 {
+			best, idle, again = pool[0].far, 0, false
+		}
+	}
+	res.Source, res.Best = nearest.text, nearest.far
+	kept(nearest)
+	for _, e := range append([]entry{nearest}, pool...) {
+		if len(near) < mostNear && !slices.Contains(near, e.text) {
+			near = append(near, e.text)
+		}
+	}
+	res.Near = near
+	return res, nil
+}
+
+// cost is how hard a source is to read: its length, with a charge for each goto and each local.
+func cost(text string) int {
+	body := text
+	if i := strings.Index(text, "\n{\n"); i >= 0 {
+		body = text[i:]
+	}
+	n := len(strings.Join(strings.Fields(body), "")) + 25*strings.Count(body, "goto ")
+	for _, l := range strings.Split(body, "\n") {
+		if strings.HasPrefix(l, "    ") && !strings.ContainsAny(l, "(=") && strings.HasSuffix(l, ";") && strings.Count(strings.TrimSpace(l), " ") > 0 &&
+			!strings.HasPrefix(strings.TrimSpace(l), "return") && !strings.HasPrefix(strings.TrimSpace(l), "goto") {
+			n += 12
+		}
+	}
+	return n
+}
+
+// Shorten looks for a simpler spelling of an equal source that is still equal. It gives up after o.Tries spellings that
+// were no better.
+func Shorten(o Options, source *csrc.File, compile Compile) (string, error) {
+	r := rand.New(rand.NewSource(o.Seed)) //nolint:gosec // G404: as in Search
+	now, text := source, source.String()
+	least, seen := cost(text), map[string]bool{text: true}
+	for idle := 0; idle < o.Tries; {
+		var files []*csrc.File
+		var texts []string
+		for n := 0; n < 8*o.Batch && len(texts) < o.Batch; n++ {
+			f := now
+			for k := r.Intn(3); k >= 0; k-- {
+				if g, name := Mutate(f, r); name != "" {
+					f = g
+				}
+			}
+			if t := f.String(); !seen[t] && cost(t) < least {
+				seen[t] = true
+				files, texts = append(files, f), append(texts, t)
+			}
+		}
+		if len(texts) == 0 {
+			idle += o.Batch
+			continue
+		}
+		done, err := compile(texts)
+		if errors.Is(err, ErrStop) {
+			break
+		}
+		if err != nil {
+			return "", err
+		}
+		idle += len(texts)
+		for _, c := range done {
+			if n := cost(texts[c.Index]); n < least && c.Equal() {
+				least, now, text, idle = n, files[c.Index], texts[c.Index], 0
+			}
+		}
+	}
+	return text, nil
+}

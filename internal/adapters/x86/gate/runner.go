@@ -3,11 +3,14 @@ package gate
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
+	"time"
 )
 
 // Runner runs a compiler command. Production uses ExecRunner; tests inject a stub that writes a fixed object.
@@ -25,9 +28,33 @@ func (ExecRunner) Run(ctx context.Context, name string, args []string) ([]byte, 
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &out
-	err := cmd.Run()
+	endWithChildren(cmd)
+	err := finished(cmd.Run())
 	return out.Bytes(), err
 }
+
+// finished is the result of a compile that ran: Run's error, except that exec.ErrWaitDelay is none. Run returns it only
+// when the program exited with a success status and was not stopped, but something it started still held the output
+// after stopGrace. In the #373 regress under wine, on a loaded host, 23 of 6,953 compiles ended so; master, which set
+// no WaitDelay, gave 22 of them SAME and one DIFFERENT. The gate then reads the object as for any compile, so a missing
+// object still fails. Each such compile is counted, for HeldOutputs.
+func finished(err error) error {
+	if errors.Is(err, exec.ErrWaitDelay) {
+		heldOutputs.Add(1)
+		return nil
+	}
+	return err
+}
+
+// heldOutputs counts the compiles finished let through since the program started.
+var heldOutputs atomic.Int64
+
+// HeldOutputs is the number of compiles that exited with a success status while something they started still held
+// their output past stopGrace, and that were counted as run. A command reports it so that the event is not silent.
+func HeldOutputs() int64 { return heldOutputs.Load() }
+
+// stopGrace is how long a stopped command may keep its output open.
+const stopGrace = 2 * time.Second
 
 // EnvRunner is a Runner that can also add variables to the compiler's environment, which a recompiled compiler needs to
 // find its toolset. ExecRunner is one.
@@ -59,7 +86,8 @@ func (ExecRunner) RunIn(ctx context.Context, dir, name string, args, env []strin
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &out
-	err := cmd.Run()
+	endWithChildren(cmd)
+	err := finished(cmd.Run())
 	return out.Bytes(), err
 }
 

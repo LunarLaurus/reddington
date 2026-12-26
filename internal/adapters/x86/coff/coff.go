@@ -120,6 +120,7 @@ func Parse(data []byte) (*object.Object, error) {
 			seg.Data = append([]byte(nil), data[rawPtr:rawPtr+rawSize]...)
 			seg.Mask = make([]bool, rawSize)
 		}
+		seg.Lines = sectionLines(data, uint64(le.Uint32(h[28:])), uint64(le.Uint16(h[34:])), symPtr, nSyms)
 		if relPtr+nReloc*relocSize > size(data) {
 			return nil, fmt.Errorf("%w: the relocations of section %q are cut off", ErrCorrupt, name)
 		}
@@ -257,4 +258,40 @@ func size(b []byte) uint64 {
 		return 0
 	}
 	return uint64(n)
+}
+
+// sectionLines reads a section's line numbers. A record is an offset and a line, counted from the line the function begins on;
+// one with line 0 names the function whose records follow. They only help a search, so a table that makes no sense gives none.
+func sectionLines(data []byte, at, n, symPtr, nSyms uint64) []object.Line {
+	const record = 6
+	if n == 0 || at+n*record > size(data) {
+		return nil
+	}
+	le := binary.LittleEndian
+	aux := func(sym uint64) []byte { // the record behind symbol number sym
+		if sym+1 >= nSyms {
+			return nil
+		}
+		return data[symPtr+(sym+1)*symbolSize:][:symbolSize]
+	}
+	var out []object.Line
+	base := 0
+	for i := uint64(0); i < n; i++ {
+		r := data[at+i*record:]
+		v, line := le.Uint32(r), int(le.Uint16(r[4:]))
+		if line != 0 {
+			if base > 0 {
+				out = append(out, object.Line{Offset: v, Line: base + line - 1})
+			}
+			continue
+		}
+		// the function's own auxiliary record names its .bf symbol, whose auxiliary record holds the line
+		base = 0
+		if f := aux(uint64(v)); f != nil {
+			if bf := aux(uint64(le.Uint32(f))); bf != nil {
+				base = int(le.Uint16(bf[4:]))
+			}
+		}
+	}
+	return out
 }

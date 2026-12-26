@@ -1,4 +1,4 @@
-package bh
+package permute
 
 import "fmt"
 
@@ -12,44 +12,28 @@ import "fmt"
 // A kind is only allowlisted once its profile has an end-to-end proof in
 // internal/e2e.
 
+// permuteRewrites are the axes of permute, the general-purpose baseline. The order is part of the shard contract: never reorder
+// it, here or in a solve kind.
+var permuteRewrites = named("reorder-decls", "swap-commutative", "inc-form", "mirror-cmp", "swap-stmts", "compound", "hoist-temp")
+
 // solveProfiles is the single source of truth for implemented solve kinds.
 var solveProfiles = map[string][]rewrite{
 	// Register pressure and evaluation order.
-	"solve:regs": {
-		{"reorder-decls", reorderDecls},
-		{"compound", compound},
-		{"inc-form", incForm},
-		{"hoist-temp", hoistTemp},
-	},
+	"solve:regs": named("reorder-decls", "compound", "inc-form", "hoist-temp"),
 	// Declared type visibility: make implicit assignment conversions explicit.
-	"solve:types": {
-		{"explicit-cast", explicitCast},
-	},
+	"solve:types": named("explicit-cast"),
 	// Addressing modes.
-	"solve:addr": {
-		{"index-to-pointer", indexToPointer},
-	},
+	"solve:addr": named("index-to-pointer"),
 	// Read-only data layout.
-	"solve:rodata": {
-		{"reorder-const", reorderConst},
-	},
+	"solve:rodata": named("reorder-const"),
 	// Literal spelling.
-	"solve:literals": {
-		{"literal-base", literalBase},
-	},
+	"solve:literals": named("literal-base"),
 	// Loop shapes.
-	"solve:loops": {
-		{"while-to-for", whileToFor},
-		{"loop-increment", loopIncrement},
-	},
+	"solve:loops": named("while-to-for", "loop-increment"),
 	// Struct access model.
-	"solve:model": {
-		{"arrow-to-dot", arrowToDot},
-	},
+	"solve:model": named("arrow-to-dot"),
 	// Argument order: the parameters of a static function, with every call in the file.
-	"solve:args": {
-		{"swap-params", swapParams},
-	},
+	"solve:args": named("swap-params"),
 }
 
 // SolveKinds lists every implemented solve kind in stable order.
@@ -73,7 +57,7 @@ func NewGenerator(kind string, base map[string][]byte) (*Generator, error) {
 	}
 	profile, ok := solveProfiles[kind]
 	if !ok {
-		return nil, fmt.Errorf("bh: generator %q is not implemented", kind)
+		return nil, fmt.Errorf("permute: generator %q is not implemented", kind)
 	}
 	files := make(map[string][]byte, len(base))
 	for path, data := range base {

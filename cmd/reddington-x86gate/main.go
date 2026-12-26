@@ -56,6 +56,14 @@ func run(args []string, stdout, stderr io.Writer, runner gate.Runner) int {
 			return runSeeds(args[1:], stdout, stderr)
 		case "rounds":
 			return runRounds(args[1:], stdout, stderr, runner)
+		case "asm":
+			return runAsm(args[1:], stdout, stderr)
+		case "draft":
+			return runDraft(args[1:], stdout, stderr)
+		case "port":
+			return runPort(args[1:], stdout, stderr, runner)
+		case "search":
+			return runSearch(args[1:], stdout, stderr, runner)
 		case "open":
 			return runOpen(args[1:], stdout, stderr)
 		case "typeinfo":

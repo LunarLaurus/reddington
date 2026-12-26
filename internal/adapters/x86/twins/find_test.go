@@ -65,3 +65,15 @@ func TestFindIgnoresFunctionsOfAnotherSizeOrThatDoNotDecode(t *testing.T) {
 		t.Fatalf("proposals = %+v err=%v", got, err)
 	}
 }
+
+// A function of another program is read from that program, and may sit at the very address of its twin here.
+func TestFindReadsADonorFromItsOwnProgram(t *testing.T) {
+	getter := []byte{0x8b, 0x41, 0x08, 0xc3}
+	read := func(uint32, int) ([]byte, error) { return getter, nil }
+	other := func(uint32, int) ([]byte, error) { return getter, nil }
+	known := []Known{{Address: 0x401000, Size: 4, Source: "donor/a.cpp", Read: other, Contains: inImage}}
+	got, err := Find(known, []Target{{Address: 0x401000, Size: 4}}, read, inImage)
+	if err != nil || len(got) != 1 || got[0].From.Source != "donor/a.cpp" {
+		t.Fatalf("proposals = %+v err=%v", got, err)
+	}
+}

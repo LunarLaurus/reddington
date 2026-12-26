@@ -205,11 +205,11 @@ func TestOpenListFieldsDoNotChangeTheHashOfAConfigWithoutThem(t *testing.T) {
 	}
 }
 
-// A func-bytes project is matched one function at a time. The permute and solve generators rewrite arbitrary files of the
+// A func-bytes project is matched one function at a time. The solve generators rewrite arbitrary files of the
 // tree, and the gate only compiles the function's own source, so every such candidate would score "match" without having
 // changed that source. Only the function-scoped generators may be declared.
 func TestFuncBytesProjectRefusesTreeWideGenerators(t *testing.T) {
-	for _, kind := range []string{"permute", "solve:regs", "solve:types", "solve:model"} {
+	for _, kind := range []string{"solve:regs", "solve:types", "solve:model"} {
 		t.Run(kind, func(t *testing.T) {
 			doc := strings.Replace(loadX86Fixture(t), `generators = ["flags"]`, `generators = ["flags", "`+kind+`"]`, 1)
 			c, err := Parse([]byte(doc))
@@ -228,14 +228,14 @@ func TestFuncBytesProjectRefusesTreeWideGenerators(t *testing.T) {
 	}
 }
 
-func TestFuncBytesProjectMayDeclareFlagsAndAuthor(t *testing.T) {
-	doc := strings.Replace(loadX86Fixture(t), `generators = ["flags"]`, `generators = ["author", "flags"]`, 1)
+func TestFuncBytesProjectMayDeclareTheGeneratorsOfOneFunction(t *testing.T) {
+	doc := strings.Replace(loadX86Fixture(t), `generators = ["flags"]`, `generators = ["author", "flags", "seeds", "permute"]`, 1)
 	c, err := Parse([]byte(doc))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := Validate(c); err != nil {
-		t.Fatalf("flags and author were refused: %v", err)
+		t.Fatalf("a generator of one function was refused: %v", err)
 	}
 }
 

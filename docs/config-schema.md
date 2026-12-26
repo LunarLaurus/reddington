@@ -118,7 +118,8 @@ solve:literals  solve:loops     solve:model     solve:args
 ```
 
 A project with `build.match_gate = "func-bytes"` (an x86 project, matched one function at a time) may declare only `flags`,
-`author` and `seeds`. The tree-wide kinds (`permute` and the `solve:*` kinds) rewrite arbitrary files of the checkout, but the gate
+`author`, `seeds` and `permute`, which there [rewrites one function's own source](GENERATORS.md#permute-in-an-x86-project). The
+`solve:*` kinds rewrite arbitrary files of the checkout, but the gate
 compares only the function's own source, so every such candidate would score a match without changing that source; the
 config is refused with an error that says so.
 

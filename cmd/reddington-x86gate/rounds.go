@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -16,6 +17,7 @@ import (
 	"reddington/internal/adapters/x86/gate"
 	"reddington/internal/adapters/x86/pe"
 	"reddington/internal/adapters/x86/seedgen"
+	"reddington/internal/adapters/x86/twins"
 	"reddington/internal/settings"
 )
 
@@ -42,6 +44,10 @@ func runRounds(args []string, stdout, stderr io.Writer, runner gate.Runner) int 
 	maxRounds := c.set.Int(settings.X86MaxRounds)
 	jobs := c.set.Int(settings.X86Jobs)
 	flagSets := c.set.List(settings.X86SwitchSets)
+	lifting := c.set.Bool(settings.X86Lift)
+	into := c.set.String(settings.X86Into)
+	twinning := c.set.Bool(settings.X86Twins)
+	donors := c.set.List(settings.X86Donors)
 	if err := parse(fs, args, c, namedFlag{"--table", table}, namedFlag{"--out", out}); err != nil {
 		return usageError(stderr, "rounds: "+err.Error())
 	}
@@ -56,14 +62,38 @@ func runRounds(args []string, stdout, stderr io.Writer, runner gate.Runner) int 
 	if _, err := os.Stat(*out); err == nil {
 		return usageError(stderr, "rounds: "+*out+" exists; each run writes a new folder")
 	}
+	if *into != "" {
+		if info, err := os.Stat(*into); err != nil || !info.IsDir() {
+			return usageError(stderr, "rounds: --into needs an existing folder")
+		}
+		abs, err := filepath.Abs(*into)
+		if err != nil {
+			return usageError(stderr, "rounds: "+err.Error())
+		}
+		*into = abs
+	}
 	*c.fromNames = true
 	cfg, fns, err := c.load(stderr)
 	if err != nil {
 		return usageError(stderr, "rounds: "+err.Error())
 	}
-	entries, err := seedEntries(cfg.Target, *table, fns, *flagSets)
+	entries, err := seedEntries(cfg.Target, *table, fns, *flagSets, *lifting, cfg.Compiler)
 	if err != nil {
 		return usageError(stderr, "rounds: "+err.Error())
+	}
+	var sources twinSources
+	var image *pe.Image
+	var rows []census.Row
+	if *twinning || len(*donors) > 0 {
+		if image, rows, err = twinTargets(cfg.Target, *table); err != nil {
+			return usageError(stderr, "rounds: "+err.Error())
+		}
+		if err := sources.add(".", fns, nil, nil); err != nil {
+			return usageError(stderr, "rounds: "+err.Error())
+		}
+		if err := sources.addDonors(*donors); err != nil {
+			return usageError(stderr, "rounds: "+err.Error())
+		}
 	}
 	if cfg.Target, err = filepath.Abs(cfg.Target); err != nil {
 		return usageError(stderr, "rounds: "+err.Error())
@@ -93,6 +123,7 @@ func runRounds(args []string, stdout, stderr io.Writer, runner gate.Runner) int 
 	defer func() { _ = os.Chdir(back) }()
 	prefix := commonPrefix(fns)
 	accepted := map[uint32]bool{}
+	acceptedFlags := map[uint32]string{}
 	taken := map[uint32]bool{} // the list's functions and the extra functions of kept sources: never written again
 	for _, f := range fns {
 		taken[f.Address] = true
@@ -179,9 +210,33 @@ func runRounds(args []string, stdout, stderr io.Writer, runner gate.Runner) int 
 				keptSymbols[name] = addr
 			}
 			accepted[e.row.Address] = true
+			acceptedFlags[e.row.Address] = cand.Flags
 			kept++
 		}
 		_, _ = fmt.Fprintf(stdout, "round %d: %d candidates: %s; kept %d\n", r, len(files), summarize(results).line(), kept)
+	}
+	seeded := len(accepted)
+	if image != nil {
+		for address := range accepted {
+			name := fmt.Sprintf("%s%08x.cpp", prefix, address)
+			abs, err := filepath.Abs(filepath.Join("accepted", name))
+			if err != nil {
+				return usageError(stderr, "rounds: "+err.Error())
+			}
+			for _, e := range entries {
+				if e.row.Address == address {
+					sources.known = append(sources.known, twins.Known{Address: address, Size: e.row.Size, Source: abs})
+					sources.flags[abs] = acceptedFlags[address]
+				}
+			}
+			taken[address] = true
+		}
+		sort.Slice(sources.known, func(i, j int) bool { return sources.known[i].Source < sources.known[j].Source })
+		twinned, err := twinPasses(cfg, sources, image, rows, taken, prefix, *jobs, runner, &report, stdout)
+		if err != nil {
+			return usageError(stderr, "rounds: "+err.Error())
+		}
+		_, _ = fmt.Fprintf(stdout, "accepted: %d twins\n", twinned)
 	}
 	if err := os.WriteFile("accepted.csv", []byte(report.String()), 0o644); err != nil { //nolint:gosec // G306: a report
 		return usageError(stderr, "rounds: "+err.Error())
@@ -191,7 +246,14 @@ func runRounds(args []string, stdout, stderr io.Writer, runner gate.Runner) int 
 			return usageError(stderr, "rounds: "+err.Error())
 		}
 	}
-	_, _ = fmt.Fprintf(stdout, "accepted: %d of %d seed functions\n", len(accepted), len(entries))
+	_, _ = fmt.Fprintf(stdout, "accepted: %d of %d seed functions\n", seeded, len(entries))
+	if *into != "" {
+		added, held, err := copyNew("accepted", *into)
+		if err != nil {
+			return usageError(stderr, "rounds: "+err.Error())
+		}
+		_, _ = fmt.Fprintf(stdout, "added %d sources to %s; %d were there already\n", added, *into, held)
+	}
 	return 0
 }
 
@@ -270,7 +332,7 @@ func symbolsTOML(syms map[string]uint32) string {
 
 // seedEntries reads the target and the table and returns every seed function the list does not hold, with its
 // candidates under the given switch sets, or under the three the list uses most.
-func seedEntries(target, table string, fns []gate.Function, flagSets []string) ([]roundEntry, error) {
+func seedEntries(target, table string, fns []gate.Function, flagSets []string, lifting bool, compiler string) ([]roundEntry, error) {
 	data, err := os.ReadFile(target) //nolint:gosec // G304: the target the caller names
 	if err != nil {
 		return nil, err
@@ -304,9 +366,37 @@ func seedEntries(target, table string, fns []gate.Function, flagSets []string) (
 		if err != nil {
 			return nil, err
 		}
-		if kind, cands, ok := seedgen.For(code, r.Address, img, sets); ok {
+		if kind, cands, ok := reader(lifting, compiler)(code, r.Address, img, sets); ok {
 			entries = append(entries, roundEntry{row: r, kind: kind, cands: cands})
 		}
 	}
 	return entries, nil
+}
+
+// copyNew copies each file of from into the folder into, and leaves a file that is there already as it is.
+func copyNew(from, into string) (added, held int, err error) {
+	files, err := os.ReadDir(from)
+	if err != nil {
+		return 0, 0, err
+	}
+	for _, f := range files {
+		raw, err := os.ReadFile(filepath.Join(from, f.Name())) //nolint:gosec // G304: a folder the caller names
+		if err != nil {
+			return added, held, err
+		}
+		out, err := os.OpenFile(filepath.Join(into, f.Name()), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644) //nolint:gosec // G302,G304: a source in the folder the caller names
+		if errors.Is(err, os.ErrExist) {
+			held++
+			continue
+		}
+		if err != nil {
+			return added, held, err
+		}
+		_, werr := out.Write(raw)
+		if err := errors.Join(werr, out.Close()); err != nil {
+			return added, held, err
+		}
+		added++
+	}
+	return added, held, nil
 }

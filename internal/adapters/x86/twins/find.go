@@ -10,6 +10,10 @@ type Known struct {
 	Address uint32
 	Size    int
 	Source  string
+	// Read and Contains are set for a function of another program: they read that program's bytes and say whether an
+	// address is inside it. Nil means the function is the target's own.
+	Read     Reader
+	Contains func(uint32) bool
 }
 
 // Target is a function to find a twin for.
@@ -53,11 +57,15 @@ type masked struct {
 func Find(known []Known, targets []Target, read Reader, inImage func(uint32) bool) ([]Proposal, error) {
 	byShape := map[string][]masked{}
 	for _, k := range known {
-		code, err := read(k.Address, k.Size)
+		readKnown, contains := read, inImage
+		if k.Read != nil {
+			readKnown, contains = k.Read, k.Contains
+		}
+		code, err := readKnown(k.Address, k.Size)
 		if err != nil {
 			return nil, fmt.Errorf("read 0x%08x: %w", k.Address, err)
 		}
-		shape, refs, ok := Mask(code, k.Address, inImage)
+		shape, refs, ok := Mask(code, k.Address, contains)
 		if !ok {
 			continue
 		}
@@ -81,7 +89,7 @@ func Find(known []Known, targets []Target, read Reader, inImage func(uint32) boo
 		var matches []Match
 		var others []uint32
 		for _, m := range byShape[string(shape)] {
-			if m.known.Address == tg.Address {
+			if m.known.Read == nil && m.known.Address == tg.Address {
 				continue
 			}
 			p, consistent := Pairs(m.refs, refs)

@@ -36,6 +36,9 @@ type Profile struct {
 	// Target is the executable format the compiler's programs use: empty for a 32-bit PE program, "ne" for a 16-bit
 	// Windows program, which the gate matches by segment and offset.
 	Target string
+	// Contexts are sets of standard headers to try a source below, for a compiler whose choice between equals depends on how
+	// many names were declared before the function. Every set gives another count. Empty for a compiler without that habit.
+	Contexts [][]string
 	// Programs are the files under the compiler directory that run this compiler, in the order the gate tries them, when
 	// neither --compiler-program nor the profile's variable (ProgramEnv) names one. Empty means the family's own list.
 	Programs []Program
@@ -43,6 +46,17 @@ type Profile struct {
 
 // PE reports whether the profile's programs are 32-bit PE executables, the ones the code map and the scaffold read.
 func (p Profile) PE() bool { return p.Target == "" }
+
+// headerSets splits lists of header names.
+func headerSets(lists ...string) [][]string {
+	out := make([][]string, len(lists))
+	for i, l := range lists {
+		for _, h := range strings.Fields(l) {
+			out[i] = append(out[i], h+".h")
+		}
+	}
+	return out
+}
 
 // frame is a compiler known by name only.
 func frame(id, family, format, product, note string) Profile {
@@ -118,6 +132,11 @@ var Profiles = []Profile{
 	frame("msvc-4.2", "msvc", "coff", "Visual C++ 4.2", notStaged),
 	{ID: "msvc-5.0-sp3", Family: "msvc", ObjFormat: "coff", Product: "Visual C++ 5.0 SP3 (cl 11.00.7022, c1xx and c2 11.00.7303)",
 		Runnable: true, NoStamp: true, Required: []string{"c1.dll", "c1xx.dll", "c2.exe", "mspdb50.dll"},
+		Contexts: headerSets("stdio", "stdio stdlib", "stdio stdlib string", "string", "stdlib", "stdio string", "stdlib string",
+			"stdio stdlib string ctype", "stdio stdlib string memory", "stdio stdlib string malloc", "stdio stdlib string limits",
+			"stdio stdlib string time", "stdio stdlib string io", "stdio stdlib string ctype io", "stdio stdlib string errno",
+			"stdio stdlib string signal", "stdio stdlib string process", "stdio stdlib string stdarg", "stdio stdlib string math",
+			"stdio stdlib string ctype io process", "stdio stdlib string ctype malloc io process", "stddef"),
 		Note: "measured with a staged copy: its compiler writes no @comp.id, so a target's Rich header lists only the linker " +
 			"(5.10.7303) and cvtres and the build cannot be checked against the target"},
 	frame("msvc-7.0", "msvc", "coff", "Visual C++ .NET 2002 (cl 13.00.9466)", notStaged),
@@ -129,6 +148,10 @@ var Profiles = []Profile{
 		Note:     "measured: the CL386.EXE of the preview prints this banner; code built with it matches functions of the C 7.0 passes",
 		Required: []string{"toolset"},
 		Programs: []Program{{Path: "BIN/cl386-600-r.exe", Recompiled: true}, {Path: "BIN/cl386-600-r", Recompiled: true}}},
+	{ID: "masm-5.nt", Family: "masm386", ObjFormat: "omf", Product: "Microsoft Macro Assembler 5.NT.02 (MASM386 of the NT previews)",
+		Runnable: true, Required: []string{"toolset"},
+		Note:     "for functions written by hand in assembly: sources are .asm files that state instructions only",
+		Programs: []Program{{Path: "BIN/masm386-r.exe", Recompiled: true}, {Path: "BIN/masm386-r", Recompiled: true}}},
 	{ID: "msc-7.0", Family: "msc16", ObjFormat: "omf", Target: "ne", Runnable: true, Required: []string{"toolset"},
 		Product: "Microsoft C/C++ 7.0 (retail, 1992), run as msc7-r, Anachron-R's native recompilation",
 		Note:    "16-bit Windows (NE) targets, matched by segment and offset; measured on SIMANTW.EXE with /AM /G2 /Ox /Gs",

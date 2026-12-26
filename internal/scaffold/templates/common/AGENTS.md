@@ -4,6 +4,8 @@ Goal: C++ that a @@PUBLISHER@@ programmer could have written and that the origin
 of `@@EXE@@` (@@BUILD@@). The compiler: @@PRODUCT@@.
 
 Read `STATUS.md` first. Read `docs/TOOLCHAIN.md` before you compile anything.
+Before any matching work, and before you write a tool, use the skill
+`.claude/skills/reddington/SKILL.md`: it says which command of Reddington does the job.
 
 ## Start of a session
 

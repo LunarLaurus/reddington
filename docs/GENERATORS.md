@@ -13,15 +13,36 @@ Two rules hold for every generator:
    one shard and a rerun reproduces the same assignment.
 2. **Meaning-preserving rewrites.** A rewrite may not change observable
    behaviour. This is what stops a byte-identical *fakematch*: if the candidate
-   means something different, a match would credit the wrong source.
+   means something different, a match would credit the wrong source. The one
+   exception is `permute` in an x86 project ([below](#permute-in-an-x86-project)),
+   whose gate compares every byte of the function with every address resolved.
 
 A kind is only added to `config.AllowedGenerators` after it has a profile in
-`internal/adapters/bh/solve.go` and an end-to-end proof in
-`internal/e2e/solve_generators_e2e_test.go`.
+`internal/permute/kinds.go` and an end-to-end proof in `internal/e2e`.
+
+## One engine
+
+All rewrites are in one table, `internal/permute/table.go`, one row each. A row has a name and up to two forms:
+
+- the **text form** lists every place in a file where the rewrite applies. It reads lines, so any C file will do, and it is
+  guarded so that the meaning stays;
+- the **tree form** changes the syntax tree of a source that holds one function. It reaches into expressions and
+  statements, and need not keep the meaning.
+
+Three things drive them:
+
+| What | Forms | How it goes |
+|---|---|---|
+| `permute` and `solve:*` of a ROM project | text | every place of every file, in a fixed order, cut into shards |
+| `permute` of an x86 project | tree | every choice each rewrite has in the function's own source, in a fixed order, cut into shards |
+| `reddington-x86gate search` | tree | by chance, going on from what the compiler brought nearer to the target ([X86-GATE.md](X86-GATE.md#search-find-the-spelling-that-matches)) |
+
+The last two are the same code: a tree form asks for each of its choices, and either chance or the next number answers. A
+new rewrite therefore goes into the table once and works in both. A test runs each one both ways.
 
 ## `permute`
 
-The general-purpose baseline, implemented in `internal/adapters/bh/permute.go`.
+The general-purpose baseline, implemented in `internal/permute`.
 Its rewrite order is frozen because it defines existing shard positions:
 
 | # | Rewrite | Transformation |
@@ -35,7 +56,62 @@ Its rewrite order is frozen because it defines existing shard positions:
 | 7 | `hoist-temp` | `T x = expr;` -> `T x; x = expr;` |
 
 `permute` is the union of these axes. It is the default generator and stays
-byte-for-byte stable.
+byte-for-byte stable (`TestTheListsOfARomProjectNeverChange`).
+
+### `permute` in an x86 project
+
+A project with `match_gate = "func-bytes"` gets one step from the function's own source file: every change that one tree
+form makes of it, each source once, header kept. No other file is touched, because the gate judges only that function and a
+change elsewhere would pass unseen. The source has to read as one function of plain C (`internal/csrc`); otherwise the
+generator says why it has no candidates, and no lease is claimed.
+
+These rewrites need not keep the meaning. That is safe only when all bytes are judged, so the worker refuses `permute` when
+the project's `verify_command` allows masked bytes (`--max-masked` above 0).
+
+| Rewrite | Change |
+|---|---|
+| `reorder-decls`, `swap-commutative`, `inc-form`, `mirror-cmp`, `swap-stmts`, `compound`, `hoist-temp`, `explicit-cast`, `index-to-pointer` | as in the tables of this page, on any expression or statement and without the guards |
+| `merge-copy` | `x = y;` of two locals makes them one variable |
+| `merge-copies` | the same, as often as it applies |
+| `inline-value` | the value of `v = e;` stands where `v` was used |
+| `reread-value` | a variable always given the same expression goes: `while (p->next != x) p = p->next;` |
+| `read-after-step` | `v = p->f8; p = p + 8;` -> `p = p + 8; v = p->f0;` |
+| `own-pointer` | `*(d + p)` with `d = s - p` in a loop -> a pointer of its own that starts at `s` |
+| `in-field` | a 16-bit local becomes the field of a small structure |
+| `split-mask` | `x & 0x30` as a test -> `(x & 0x10) \|\| (x & 0x20)` |
+| `take-memory` | `v = g; g = v + 8; if (g > end)` -> `v = g; g = g + 8; if (v + 8 > end)` |
+| `split-variable` | one definition of a local gets a variable of its own |
+| `name-value` | a value gets a variable |
+| `copy-tail` | the code a `goto` leads to stands in its place |
+| `goto-to-if` | `if (a) goto L; x; L:` -> `if (!a) { x; }` |
+| `join-conditions` | two `if` with one outcome -> `\|\|` or `&&` |
+| `split-condition` | the other way round |
+| `flip-if` | an `if` with its arms exchanged |
+| `unwrap-else` | an `else` behind an arm that leaves, taken away or added |
+| `share-tail` | the last statement of both arms moves behind the `if`, or back |
+| `change-type` | another type for a local, parameter, member or result |
+| `return-directly` | `v = 1; goto out;` -> `return 1;` |
+| `return-shared` | the other way round |
+| `return-truth` | `return x;` -> `return x != 0;` |
+| `change-loop` | one form of loop becomes another |
+| `loop-step` | statements move into and out of the head of a `for` |
+| `regroup` | `a + (b - c)` -> `a + b - c`, `a - b == 0` -> `a == b` |
+| `shift-form` | `x << 2` <-> `x * 4` |
+| `test-stored` | the test of a copy becomes the test of what was stored |
+| `join-store` | `if (p) { s; x = p; return; } x = 0;` -> `if (p) { s; } else { p = 0; } x = p;`, as an inline `new` compiles |
+| `value-condition` | `while (a && b)` <-> `while (a && b ? 1 : 0)`, which is what an inline function in the condition compiles to |
+| `conditional-value` | `if`/`else` with one value each <-> `c ? a : b` |
+| `copy-structure` | member by member copies -> one assignment |
+| `use-constant` | a value that a condition has settled is written as a number |
+| `drop-statement` | a statement goes |
+| `bit-fields` | masks and shifts of a flag word -> bit-fields |
+| `flag-word` | the other way round |
+| `empty-branch` | an `if` that does nothing goes |
+| `step-inside` | `v = x; x += 1; f(v);` -> `f(x++);` |
+| `assign-inside` | `v = e; if (v == 0)` <-> `if ((v = e) == 0)` |
+| `fold-tail` | a tail that an arm repeats goes |
+
+`merge-copies` is left out of the list: it makes many changes at once, so its choices have no end. `search` has it.
 
 ## `solve:*` profiles
 
@@ -162,8 +238,8 @@ source.
 ## Adding a kind
 
 1. Write the axis and the exact rewrite list in this file.
-2. Add the profile to `internal/adapters/bh/solve.go` and a transformation
-   test that asserts the specific rewrite in `solve_test.go`.
+2. Add the rewrite to `internal/permute/table.go`, the profile to `internal/permute/kinds.go`, and a transformation
+   test that asserts the specific rewrite.
 3. Prove determinism, exact shard partitioning and forbidden-token refusal.
 4. Add the kind to `config.AllowedGenerators` and to the docs allowlist.
 5. Add it to the end-to-end proof; the test iterates

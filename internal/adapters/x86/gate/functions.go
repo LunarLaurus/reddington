@@ -127,6 +127,10 @@ func (f *Function) validate() error {
 	if f.Name == "" {
 		return fmt.Errorf("name is empty")
 	}
+	// A name is also a file name under accepted/ and the working directory, so it may not hold a separator or a "..".
+	if !ValidFunctionName(f.Name) {
+		return fmt.Errorf("name %q is not made of letters, digits, '_', '-' and '.', and does not start with a '.'", f.Name)
+	}
 	if err := checkSourcePath(f.Source); err != nil {
 		return err
 	}
@@ -249,6 +253,12 @@ func LoadImportLibs(files []string) (map[string]omf.Import, error) {
 }
 
 // symbolAddressRe is the only spelling of an address a symbol map accepts: no decimal, octal, binary, sign or separator.
+// ValidFunctionName says whether name can be a function's name: it is also a file name under accepted/ and the working
+// directory, so it holds no separator and does not start with a '.'.
+func ValidFunctionName(name string) bool { return functionNameRe.MatchString(name) }
+
+var functionNameRe = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9_.-]*$`)
+
 var symbolAddressRe = regexp.MustCompile(`^0x[0-9a-fA-F]{1,8}$`)
 
 // symbolEntry is one `[[symbol]]` table of a symbol map.
