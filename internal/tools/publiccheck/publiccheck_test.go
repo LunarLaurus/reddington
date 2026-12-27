@@ -149,6 +149,35 @@ func TestAFolderWithNothingInItIsNotChecked(t *testing.T) {
 	}
 }
 
+func TestACarriageReturnInATextFileIsAFindingThatNamesTheFileAndTheLine(t *testing.T) {
+	root, dir := t.TempDir(), t.TempDir()
+	write(t, dir, "crlf.txt", []byte("one\r\ntwo\r\nthree\n"))
+	write(t, dir, "sub/lone.cpp", []byte("a\nb\rc\n"))
+	write(t, dir, "lf.txt", []byte("one\ntwo\n"))
+	write(t, dir, "image.dat", []byte("\x00binary\r\nwith a CR\r\n")) // a binary file is not text: only the binary rule speaks
+	code, out, _ := checkDir(t, root, dir)
+	out = strings.ReplaceAll(out, `\`, "/")
+	if code != ExitFindings {
+		t.Fatalf("exit %d\n%s", code, out)
+	}
+	for _, want := range []string{
+		"crlf.txt: carriage return in the text, line 1 (2 lines have one): line ends must be LF alone",
+		"sub/lone.cpp: carriage return in the text, line 2 (1 lines have one): line ends must be LF alone",
+		"image.dat: binary file", "checked 4 files, 3 findings",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in:\n%s", want, out)
+		}
+	}
+	if strings.Contains("\n"+out, "\nlf.txt") || strings.Contains(out, "image.dat: carriage") {
+		t.Errorf("a clean or binary file was named for a CR:\n%s", out)
+	}
+	// The line is the one the first CR is on, and no byte of the file is printed.
+	if strings.Contains(out, "three") || strings.Contains(out, "two") || strings.Contains(out, "with a CR") {
+		t.Errorf("the output holds the content:\n%s", out)
+	}
+}
+
 func TestACleanFolderExitsZero(t *testing.T) {
 	root, dir := t.TempDir(), t.TempDir()
 	write(t, dir, "ok.txt", []byte("hello\n"))
@@ -172,6 +201,86 @@ func gitOut(t *testing.T, dir string, args ...string) string {
 		t.Fatalf("git %v: %v", args, err)
 	}
 	return strings.TrimSpace(string(out))
+}
+
+// The files of the tree must have LF line ends, but a blob committed long ago with CRLF cannot be changed: the history check
+// leaves line ends alone.
+func TestLineEndsAreCheckedInTheIndexAndTheStagedFilesButNotInTheHistory(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	repo := t.TempDir()
+	gitIn(t, repo, "init", "-q")
+	gitIn(t, repo, "config", "core.autocrlf", "false") // Git for Windows would stage the CRLF file with LF alone
+	write(t, repo, "old.txt", []byte("one\r\ntwo\r\n"))
+	write(t, repo, "fine.txt", []byte("fine\n"))
+	gitIn(t, repo, "add", "-A")
+	tree := gitOut(t, repo, "write-tree")
+	gitIn(t, repo, "update-ref", "refs/tags/snapshot", tree)
+
+	run := func(opt Options) (int, string) {
+		opt.Root, opt.Repo = repo, repo
+		var stdout, stderr bytes.Buffer
+		return Run(opt, &stdout, &stderr), stdout.String()
+	}
+	for name, opt := range map[string]Options{"index": {}, "staged": {Staged: true}} {
+		code, out := run(opt)
+		if code != ExitFindings || !strings.Contains(out, "old.txt: carriage return in the text, line 1 (2 lines have one)") ||
+			strings.Contains(out, "fine.txt") {
+			t.Errorf("%s: exit %d\n%s", name, code, out)
+		}
+	}
+	if code, out := run(Options{History: true}); code != ExitClean || strings.Contains(out, "carriage return") {
+		t.Errorf("history without a commit: exit %d\n%s", code, out)
+	}
+}
+
+// --history is the check a project's CI runs. It leaves the old blobs alone but applies the line-end rule to the files of the
+// commit that is checked out, so a change that adds or keeps a CRLF file fails, and one that removes it passes.
+func TestHistoryChecksTheLineEndsOfTheCheckedOutTreeAndNotOfOldBlobs(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	repo := t.TempDir()
+	gitIn(t, repo, "init", "-q")
+	// The test's own identity, so it runs on a machine with none configured (a CI runner), and no line-end conversion,
+	// which Git for Windows turns on by default and which would commit the CRLF files below with LF alone.
+	gitIn(t, repo, "config", "user.name", "publiccheck test")
+	gitIn(t, repo, "config", "user.email", "publiccheck-test@example.invalid")
+	gitIn(t, repo, "config", "core.autocrlf", "false")
+	run := func() (int, string) {
+		var stdout, stderr bytes.Buffer
+		return Run(Options{History: true, Root: repo, Repo: repo}, &stdout, &stderr), stdout.String()
+	}
+	commit := func(message string) { gitIn(t, repo, "commit", "-q", "-m", message) }
+
+	write(t, repo, "old.txt", []byte("one\r\ntwo\r\n"))
+	write(t, repo, "fine.txt", []byte("fine\n"))
+	gitIn(t, repo, "add", "-A")
+	commit("add files")
+	if code, out := run(); code != ExitFindings || !strings.Contains(out, "old.txt: carriage return in the text, line 1 (2 lines have one)") ||
+		strings.Contains(out, "fine.txt") {
+		t.Fatalf("HEAD holds a CRLF file: exit %d\n%s", code, out)
+	}
+
+	gitIn(t, repo, "rm", "-q", "old.txt")
+	commit("remove the CRLF file")
+	if code, out := run(); code != ExitClean || strings.Contains(out, "carriage return") {
+		t.Fatalf("the old commit has the CRLF blob and HEAD does not: exit %d\n%s", code, out)
+	}
+
+	write(t, repo, "new.cpp", []byte("int a;\r\nint b;\r\n"))
+	write(t, repo, "image.bin", []byte("\x00\r\n\r\n"))
+	gitIn(t, repo, "add", "-A")
+	commit("add another")
+	code, out := run()
+	if code != ExitFindings || !strings.Contains(out, "new.cpp: carriage return in the text, line 1 (2 lines have one)") ||
+		strings.Contains(out, "image.bin: carriage") || strings.Count(out, "carriage return") != 1 {
+		t.Fatalf("HEAD holds a CRLF file again: exit %d\n%s", code, out)
+	}
+	if !strings.Contains(out, "checked ") {
+		t.Fatalf("no count line:\n%s", out)
+	}
 }
 
 func TestTheGitModesReadTheIndexTheStagedFilesAndTheHistory(t *testing.T) {

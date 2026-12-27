@@ -184,8 +184,24 @@ func targetHashes(root string) (map[string]bool, error) {
 	return out, nil
 }
 
-// fileFindings are the reasons one file must not be published: its hash, type, magic bytes, binary content or text.
-func fileFindings(path string, data []byte, rules []rule, targets map[string]bool) []string {
+// carriageReturn names the first carriage return of a text file and how many lines end with one, or says nothing when the
+// file has none. A CR byte is a line end of the wrong kind (CRLF or the old Mac CR): the text in a repository ends its lines
+// with LF alone. It never returns the content.
+func carriageReturn(data []byte) []string {
+	first := bytes.IndexByte(data, '\r')
+	if first < 0 {
+		return nil
+	}
+	return []string{fmt.Sprintf(carriageReturnFinding+", line %d (%d lines have one): line ends must be LF alone",
+		bytes.Count(data[:first], []byte{'\n'})+1, bytes.Count(data, []byte{'\r'}))}
+}
+
+// carriageReturnFinding starts the text of a carriage return finding.
+const carriageReturnFinding = "carriage return in the text"
+
+// fileFindings are the reasons one file must not be published: its hash, type, magic bytes, binary content or text. With
+// lineEnds it also refuses a carriage return in a text file.
+func fileFindings(path string, data []byte, rules []rule, targets map[string]bool, lineEnds bool) []string {
 	sum := sha256.Sum256(data)
 	if targets[hex.EncodeToString(sum[:])] {
 		return []string{"this is the original exe"}
@@ -212,7 +228,11 @@ func fileFindings(path string, data []byte, rules []rule, targets map[string]boo
 	if bytes.IndexByte(data[:min(len(data), 8192)], 0) >= 0 {
 		return append(out, "binary file")
 	}
-	return append(out, textFindings(strings.ToValidUTF8(string(data), replacementChar), rules)...)
+	out = append(out, textFindings(strings.ToValidUTF8(string(data), replacementChar), rules)...)
+	if lineEnds {
+		out = append(out, carriageReturn(data)...)
+	}
+	return out
 }
 
 // item is one thing to check: the label to print, the path the extension rules see, and its bytes.
@@ -262,7 +282,9 @@ func Run(opt Options, stdout, stderr io.Writer) int {
 	count, bad := 0, 0
 	visit := func(it item) {
 		count++
-		for _, f := range fileFindings(it.path, it.data, rules, targets) {
+		// The history is not checked for line ends: a blob that was committed with CRLF cannot be changed, and the files of the
+		// tree now are what the rule is for.
+		for _, f := range fileFindings(it.path, it.data, rules, targets, !opt.History) {
 			bad++
 			_, _ = fmt.Fprintf(stdout, "%s: %s\n", it.label, f)
 		}
@@ -270,6 +292,18 @@ func Run(opt Options, stdout, stderr io.Writer) int {
 	switch {
 	case opt.History:
 		err = fromHistory(repo, visit)
+		if err == nil {
+			// The old blobs are not checked for line ends, but the files of the tree now are, so a change that adds or keeps a
+			// file with CRLF fails the check that runs on it. These files are already counted above; only the CR finding is new.
+			err = fromHead(repo, func(it item) {
+				for _, f := range fileFindings(it.path, it.data, rules, targets, true) {
+					if strings.HasPrefix(f, carriageReturnFinding) {
+						bad++
+						_, _ = fmt.Fprintf(stdout, "%s: %s\n", it.label, f)
+					}
+				}
+			})
+		}
 	case opt.Dir != "":
 		err = fromDir(opt.Dir, visit)
 	default:
@@ -428,6 +462,40 @@ func fromIndex(repo string, staged bool, visit func(item)) error {
 			continue
 		}
 		data, err := reader.blob(fields[1])
+		if err != nil {
+			return err
+		}
+		label := strings.ToValidUTF8(string(path), replacementChar)
+		visit(item{label, label, data})
+	}
+	return nil
+}
+
+// fromHead visits the files of the commit HEAD names, which is the tree that is checked out. A repository with no commit has
+// none.
+func fromHead(repo string, visit func(item)) error {
+	if _, err := git(repo, nil, "rev-parse", "--verify", "--quiet", "HEAD"); err != nil {
+		return nil
+	}
+	tree, err := git(repo, nil, "ls-tree", "-r", "-z", "HEAD")
+	if err != nil {
+		return err
+	}
+	reader, err := newBlobReader(repo)
+	if err != nil {
+		return err
+	}
+	defer reader.close()
+	for _, rec := range bytes.Split(tree, []byte{0}) {
+		if len(rec) == 0 {
+			continue
+		}
+		meta, path, _ := bytes.Cut(rec, []byte{'\t'})
+		fields := strings.Fields(string(meta)) // mode, type, id
+		if len(fields) != 3 || fields[1] != "blob" {
+			continue
+		}
+		data, err := reader.blob(fields[2])
 		if err != nil {
 			return err
 		}

@@ -24,9 +24,18 @@ It looks for game and compiler files (by type, by magic bytes, by the SHA-256 th
 addresses and home folder paths. Add private patterns, one regular expression per line, to `.public-check-local`: git
 ignores it, so the names in it stay private. A finding names the file, the rule and the line, never the matched text.
 
+**Line ends.** A carriage return (a CR byte) in a text file is a finding: `FILE: carriage return in the text, line N (M lines
+have one): line ends must be LF alone`. N is the line of the first CR and M how many CR bytes the file holds; no content is
+printed. A file that the check takes for binary (a NUL in its first 8,192 bytes) is not text and is left to the binary rule.
+The rule is for the files of the tree: the index, `--staged`, `--dir` and, with `--history`, the files of the commit that is
+checked out (HEAD). `--history` does not apply it to old blobs, because a blob that was committed with CRLF cannot be
+changed; a change that adds or keeps a CRLF file fails, and one that removes it passes. The scaffold's Python script has no
+such rule.
+
 Exit 0: clean. Exit 1: findings. Exit 2: could not check, or checked nothing (`--staged` with nothing staged is clean).
 
-Differences from the script, none of which changes a result on text that is valid UTF-8 and ASCII-only in its patterns:
+Differences from the script, none of which changes a result on text that is valid UTF-8 and ASCII-only in its patterns, apart
+from the line-end rule above:
 patterns are Go regular expressions (no look-around, `\w` and `\s` are ASCII), so a `.public-check-local` line that Python
 accepts and Go does not is reported and exits 2; `--dir` lists a folder's files before its sub-folders in name order; the
 output uses `\n` on every system.
