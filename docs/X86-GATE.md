@@ -379,6 +379,10 @@ list; `.reddington/flags` applies to the single-function mode only. It prints on
 ww_0044081d 0x0044081d 6 SAME 6 bytes at 0x0044081d (resolved 1, masked 0)
 ```
 
+A `DIFFERENT` line ends with the function's `; DISTANCE order=N size=N slots=N regs_local=N regs_eval=N bytes=N`,
+the same counts single-function mode prints, so a whole list is scored in one run. `--json` gives it as `distance`
+(empty for any other verdict) and keeps it out of `detail`. The gate table (`--csv`) carries no distance.
+
 and a summary:
 
 ```

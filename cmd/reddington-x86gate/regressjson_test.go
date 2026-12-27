@@ -31,6 +31,7 @@ func TestRegressJSON(t *testing.T) {
 			Masked    int    `json:"masked"`
 			FirstDiff *int   `json:"first_diff"`
 			Detail    string `json:"detail"`
+			Distance  string `json:"distance"`
 		} `json:"functions"`
 		Summary struct {
 			Functions     int `json:"functions"`
@@ -56,10 +57,11 @@ func TestRegressJSON(t *testing.T) {
 	if f0.Name != "f0" || f0.Address != "0x00401000" || f0.Size != 3 || f0.Verdict != "SAME" || f0.FirstDiff != nil {
 		t.Errorf("f0 = %+v", f0)
 	}
-	if f1.Verdict != "DIFFERENT" || f1.FirstDiff == nil || *f1.FirstDiff != 1 || f1.Detail == "" {
+	if f1.Verdict != "DIFFERENT" || f1.FirstDiff == nil || *f1.FirstDiff != 1 || f1.Detail == "" ||
+		!strings.HasPrefix(f1.Distance, "order=") || strings.Contains(f1.Detail, "DISTANCE") {
 		t.Errorf("f1 = %+v", f1)
 	}
-	if f2.Verdict != "COMPILE-FAILED" || f2.FirstDiff != nil || f2.Detail == "" {
+	if f2.Verdict != "COMPILE-FAILED" || f2.FirstDiff != nil || f2.Detail == "" || f2.Distance != "" {
 		t.Errorf("f2 = %+v", f2)
 	}
 	if rep.Summary.Functions != 3 || rep.Summary.Same != 1 || rep.Summary.Different != 1 || rep.Summary.CompileFailed != 1 {

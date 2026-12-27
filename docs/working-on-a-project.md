@@ -45,8 +45,8 @@ The maintainer gathers such branches into one pull request, and `regress` checks
 
 A function is matched only when the gate prints `SAME` with `--max-masked 0`.
 
-A function that is still `DIFFERENT` but has come nearer is progress too, and worth a commit. In single-function mode
-the gate ends a `DIFFERENT` line with the distance:
+A function that is still `DIFFERENT` but has come nearer is progress too, and worth a commit. The gate ends a
+`DIFFERENT` line with the distance, in single-function mode and on each row of `regress`:
 
 ```text
 DIFFERENT ...; DISTANCE order=3 size=0 slots=0 regs_local=1 regs_eval=0 bytes=4

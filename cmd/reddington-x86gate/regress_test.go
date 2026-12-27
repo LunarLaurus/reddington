@@ -118,7 +118,8 @@ func TestRegressExitCodePrecedence(t *testing.T) {
 		lines []string
 	}{
 		{"one different", func(s *listStub) { s.objects["f1.cpp"] = differs }, 1,
-			[]string{"f1 0x00401003 3 DIFFERENT byte 1 ", "3 functions: 2 SAME, 1 DIFFERENT, 0 refused, 0 compile failed,"}},
+			[]string{"f1 0x00401003 3 DIFFERENT byte 1 ", "; DISTANCE order=",
+				"3 functions: 2 SAME, 1 DIFFERENT, 0 refused, 0 compile failed,"}},
 		{"compile failure", func(s *listStub) { s.fail["f1.cpp"] = true }, 2,
 			[]string{"f1 0x00401003 3 COMPILE-FAILED ", "3 functions: 2 SAME, 0 DIFFERENT, 0 refused, 1 compile failed,"}},
 		{"different and compile failure", func(s *listStub) { s.objects["f0.cpp"] = differs; s.fail["f1.cpp"] = true }, 2, nil},
