@@ -13,3 +13,5 @@ __pycache__/
 *.rep/
 *.gzf
 *.jsonl
+# The analyser's log that scripts/ghidra/export-functions.sh keeps beside its output.
+*.log

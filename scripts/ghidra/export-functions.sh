@@ -5,12 +5,16 @@
 #   <out>.txt     the entry addresses alone, one per line, the "ghidra_functions.txt" a decomp's progress tool counts against
 #
 # Usage: sh scripts/ghidra/export-functions.sh [-m HEAP] [-c CPUS] EXE OUT
-#   -m HEAP   Java heap for the analyser (default 1500M); the analysis of a 1 MB exe fits in that
+#   -m HEAP   Java heap for the analyser (default 2G, Ghidra 12's own default); a 7 MB exe failed at 2G and
+#             finished at 20G. Ghidra 12 reads it from GHIDRA_HEADLESS_MAXMEM (older releases
+#             from MAXMEM); both are set.
 #   -c CPUS   analyser threads (default 2)
 # Needs GHIDRA_HOME (the folder holding support/analyzeHeadless). The Ghidra project is made in a temporary folder and deleted.
+# The analyser's log is kept as <out>.log. Ghidra's analysers catch an OutOfMemoryError and go on, which leaves a list
+# with functions missing, so a log that holds one fails the run: raise -m and run it again.
 set -eu
 
-heap=1500M
+heap=2G
 cpus=2
 while getopts m:c: opt; do
     case $opt in
@@ -32,12 +36,18 @@ headless="$GHIDRA_HOME/support/analyzeHeadless"
 project=$(mktemp -d)
 trap 'rm -rf "$project"' EXIT
 
-MAXMEM=$heap "$headless" "$project" export -import "$exe" -scriptPath "$here" \
-    -postScript ExportFunctions.java "$out.jsonl" -deleteProject -max-cpu "$cpus" > "$project/log" 2>&1 || {
-    echo "export-functions: the analyser failed; its last lines:" >&2
-    tail -5 "$project/log" >&2
+log="$out.log"
+GHIDRA_HEADLESS_MAXMEM=$heap MAXMEM=$heap "$headless" "$project" export -import "$exe" -scriptPath "$here" \
+    -postScript ExportFunctions.java "$out.jsonl" -deleteProject -max-cpu "$cpus" > "$log" 2>&1 || {
+    echo "export-functions: the analyser failed; its last lines (all of them in $log):" >&2
+    tail -5 "$log" >&2
     exit 1
 }
+if grep -q 'OutOfMemoryError' "$log"; then
+    echo "export-functions: the analyser ran out of memory at -m $heap, so functions are missing;" \
+        "raise -m (see $log)" >&2
+    exit 1
+fi
 [ -s "$out.jsonl" ] || { echo "export-functions: the analyser wrote no functions" >&2; exit 1; }
 
 # The entry list: the "entry" field of each record, sorted, one per line under a header. A 32-bit program has flat addresses
