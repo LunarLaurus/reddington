@@ -70,6 +70,85 @@ func tailCall(edit func(*object.Function)) object.Function {
 	return f
 }
 
+// loopBack is xor eax,eax; inc eax; jmp back to the inc (eb fd), and three bytes of padding: a function whose last
+// instruction jumps back into itself, so control never runs into what follows.
+func loopBack(edit func(*object.Function)) object.Function {
+	f := object.Function{
+		Bytes: []byte{0x33, 0xc0, 0x40, 0xeb, 0xfd, 0x90, 0x90, 0xcc},
+		Mask:  make([]bool, 8),
+	}
+	if edit != nil {
+		edit(&f)
+	}
+	return f
+}
+
+func TestPaddingAfterAJumpBackIntoTheFunctionIsNotPartOfIt(t *testing.T) {
+	if f, ok := withoutPadding(loopBack(nil), 5); !ok || len(f.Bytes) != 5 || len(f.Mask) != 5 {
+		t.Errorf("trimmed %v to %d bytes, want 5", ok, len(f.Bytes))
+	}
+	nearBack := func(f *object.Function) { // the same loop with jmp rel32: e9 fa ff ff ff, back to the inc
+		f.Bytes = []byte{0x33, 0xc0, 0x40, 0xe9, 0xfa, 0xff, 0xff, 0xff, 0x90, 0x90}
+		f.Mask = make([]bool, len(f.Bytes))
+	}
+	if f, ok := withoutPadding(loopBack(nearBack), 8); !ok || len(f.Bytes) != 8 {
+		t.Errorf("near jump back: trimmed %v to %d bytes, want 8", ok, len(f.Bytes))
+	}
+	for name, edit := range map[string]func(*object.Function){
+		"the jump leaves the function":    func(f *object.Function) { f.Bytes[4] = 0x05 },
+		"the jump is conditional":         func(f *object.Function) { f.Bytes[3] = 0x7c },
+		"a relocation covers the jump":    func(f *object.Function) { f.Mask[4] = true },
+		"code follows the jump":           func(f *object.Function) { f.Bytes[6] = 0x40 },
+		"a relocation covers the padding": func(f *object.Function) { f.Mask[7] = true },
+		"eb fd is the end of a mov operand": func(f *object.Function) { // mov eax,0xfdeb0000
+			f.Bytes = []byte{0xb8, 0x00, 0x00, 0xeb, 0xfd, 0x90, 0x90, 0x90}
+		},
+	} {
+		if _, ok := withoutPadding(loopBack(edit), 5); ok {
+			t.Errorf("trimmed although %s", name)
+		}
+	}
+}
+
+// switchTable is jmp [eax*4+table] and a two-entry jump table after it, each entry an absolute address into the
+// function's own segment, then two bytes of padding.
+func switchTable(edit func(*object.Function)) object.Function {
+	f := object.Function{
+		Bytes: []byte{0xff, 0x24, 0x85, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x90, 0x90},
+		Mask:  make([]bool, 17),
+		Fixups: []object.Fixup{
+			{Offset: 3, Width: 4, TargetSegment: 1},
+			{Offset: 7, Width: 4, TargetSegment: 1},
+			{Offset: 11, Width: 4, TargetSegment: 1},
+		},
+	}
+	for _, fx := range f.Fixups {
+		for i := 0; i < fx.Width; i++ {
+			f.Mask[int(fx.Offset)+i] = true
+		}
+	}
+	if edit != nil {
+		edit(&f)
+	}
+	return f
+}
+
+func TestPaddingAfterAJumpTableIsNotPartOfTheFunction(t *testing.T) {
+	if f, ok := withoutPadding(switchTable(nil), 15); !ok || len(f.Bytes) != 15 {
+		t.Errorf("trimmed %v to %d bytes, want 15", ok, len(f.Bytes))
+	}
+	for name, edit := range map[string]func(*object.Function){
+		"the last entry is relative":          func(f *object.Function) { f.Fixups[2].Relative = true },
+		"the last entry names another module": func(f *object.Function) { f.Fixups[2].TargetSegment = 0 },
+		"the last entry ends before the size": func(f *object.Function) { f.Fixups = f.Fixups[:2] },
+		"code follows the table":              func(f *object.Function) { f.Bytes[15] = 0x40 },
+	} {
+		if _, ok := withoutPadding(switchTable(edit), 15); ok {
+			t.Errorf("trimmed although %s", name)
+		}
+	}
+}
+
 func TestPaddingAfterATailJumpIsNotPartOfTheFunction(t *testing.T) {
 	if f, ok := withoutPadding(tailCall(nil), 6); !ok || len(f.Bytes) != 6 || len(f.Mask) != 6 {
 		t.Errorf("trimmed %v to %d bytes, want 6", ok, len(f.Bytes))

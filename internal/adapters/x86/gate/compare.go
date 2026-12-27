@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 
+	"golang.org/x/arch/x86/x86asm"
+
 	"reddington/internal/adapters/x86/object"
 )
 
@@ -292,11 +294,13 @@ func fixupValue(fx object.Fixup, code []byte, address, addr uint32) uint32 {
 }
 
 // withoutPadding cuts the object's function to size when everything after size is alignment padding: the declared bytes
-// end in ret or in a tail jump and each byte after them is nop (0x90) or int3 (0xcc), with no relocation over it. Visual
-// C++ 6.0 pads each function's COMDAT section to 16 bytes with nop inside the object, so without this a 4-byte getter is
-// 16 bytes long.
+// end in ret, in a tail jump, in a jump back into the function or in a jump table's last entry, and each byte after
+// them is nop (0x90) or int3 (0xcc), with no relocation over it. Visual C++ 6.0 pads each function's COMDAT section to
+// 16 bytes with nop inside the object, so without this a 4-byte getter is 16 bytes long.
 func withoutPadding(f object.Function, size int) (object.Function, bool) {
-	if size < 1 || len(f.Bytes) <= size || (!endsInRet(f.Bytes[:size]) && !endsInTailJump(f, size)) {
+	if size < 1 || len(f.Bytes) <= size ||
+		(!endsInRet(f.Bytes[:size]) && !endsInTailJump(f, size) && !endsInJumpBack(f, size) &&
+			!endsInTableEntry(f, size)) {
 		return f, false
 	}
 	for i := size; i < len(f.Bytes); i++ {
@@ -317,6 +321,50 @@ func endsInTailJump(f object.Function, size int) bool {
 	}
 	for _, fx := range f.Fixups {
 		if int(fx.Offset) == size-4 && fx.Width == 4 && fx.Relative && fx.TargetSegment == 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// endsInJumpBack reports whether the first size bytes end in an unconditional jump to a place inside them: a loop whose
+// last instruction jumps back to its test, so control never runs into what follows. The bytes are decoded from the
+// start, so an eb or e9 byte inside another instruction's operand does not count, and the jump must carry no
+// relocation (a relocated e9 is a tail jump, which endsInTailJump decides).
+func endsInJumpBack(f object.Function, size int) bool {
+	code := f.Bytes[:size]
+	pos, last := 0, -1
+	var inst x86asm.Inst
+	for pos < size {
+		decoded, err := x86asm.Decode(code[pos:], 32)
+		if err != nil || decoded.Len == 0 {
+			return false
+		}
+		inst, last = decoded, pos
+		pos += decoded.Len
+	}
+	if pos != size || inst.Op != x86asm.JMP {
+		return false
+	}
+	rel, ok := inst.Args[0].(x86asm.Rel)
+	if !ok {
+		return false
+	}
+	for i := last; i < size; i++ {
+		if f.Mask[i] {
+			return false
+		}
+	}
+	target := size + int(rel)
+	return target >= 0 && target < size
+}
+
+// endsInTableEntry reports whether the first size bytes end in an absolute address into the module's own segments, as
+// the last entry of a jump table placed after the function's code does: the code before it left through the table, so
+// nothing runs into what follows.
+func endsInTableEntry(f object.Function, size int) bool {
+	for _, fx := range f.Fixups {
+		if int(fx.Offset) == size-4 && fx.Width == 4 && !fx.Relative && fx.TargetSegment != 0 {
 			return true
 		}
 	}
