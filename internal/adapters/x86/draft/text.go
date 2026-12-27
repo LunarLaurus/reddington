@@ -492,7 +492,7 @@ func (w *writer) call(v *value) *csrc.Expr {
 	switch {
 	case c.method:
 		b := w.expr(args[0])
-		if !w.pointer(args[0]) || args[0].kind == constant || w.untyped(args[0]) {
+		if !w.pointer(args[0]) || args[0].kind == constant || w.untyped(args[0]) || b.Op == csrc.Cast && b.Text == "int" {
 			b = cast(w.tag(c.args[0])+" *", b)
 		}
 		callee = &csrc.Expr{Op: csrc.Arrow, Text: c.methodName(), Kids: []*csrc.Expr{b}}

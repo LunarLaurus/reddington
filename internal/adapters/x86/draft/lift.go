@@ -66,6 +66,7 @@ type lifter struct {
 	globals  map[uint32]*field
 	arrays   map[uint32]bool
 	frame    int
+	reserved uint32 // the push ecx that last made room for a local
 	retType  *node
 	retSize  int
 	newLoc   bool
@@ -170,6 +171,7 @@ func (l *lifter) start() {
 	l.names, l.order, l.callees = map[string]*value{}, nil, map[string]*callee{}
 	l.globals, l.arrays = map[uint32]*field{}, map[uint32]bool{}
 	l.frame, l.retType, l.retSize, l.newLoc, l.strings, l.half, l.skip, l.gives, l.words = 0, &node{}, 0, false, false, nil, 0, false, false
+	l.reserved = 0
 	l.fp = nil
 	l.st, l.out = &state{stack: map[int]cell{}}, nil
 	l.signs = map[int64]bool{}

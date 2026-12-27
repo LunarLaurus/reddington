@@ -495,6 +495,12 @@ func sortedBlocks(f *flow) []uint32 {
 	return out
 }
 
+// callAt reports whether a call is at the address.
+func (p *Program) callAt(at uint32) bool {
+	x := p.inst(at)
+	return x != nil && x.Op == x86asm.CALL
+}
+
 // takes reports whether the function reads register r before it writes it.
 func (p *Program) takes(entry uint32, f *flow, r int) bool {
 	seen, work := map[uint32]bool{}, []uint32{entry}
@@ -508,7 +514,7 @@ func (p *Program) takes(entry uint32, f *flow, r int) bool {
 		written := false
 		for _, x := range f.blocks[b] {
 			reads, writes := touches(x)
-			if x.Op == x86asm.PUSH && !p.fastcall && x.at-entry < 8 && x.Args[0] == x86asm.Arg(x86asm.ECX) {
+			if x.Op == x86asm.PUSH && !p.fastcall && x.at-entry < 8 && x.Args[0] == x86asm.Arg(x86asm.ECX) && !p.callAt(x.next) {
 				reads = 0 // room for a local
 			}
 			if (x.Op == x86asm.CALL || p.leaves(x, entry)) && x.rel {

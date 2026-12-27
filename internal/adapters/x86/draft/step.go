@@ -288,12 +288,18 @@ func (l *lifter) push(x *inst) {
 	st.esp -= 4
 	st.stack[st.esp] = c
 	if c.v != nil && c.v.kind == saved && c.v.num == ecx && st.esp >= -8 && l.frame == 0 {
-		l.frame = -st.esp // push ecx makes room for one local
+		l.frame, l.reserved = -st.esp, x.at // push ecx makes room for one local
+	} else if c.v != nil && c.v.kind == saved && c.v.num == ecx && l.reserved != 0 && x.at == l.reserved+1 &&
+		l.frame == -st.esp-4 {
+		l.frame, l.reserved = -st.esp, x.at // each push ecx straight after it makes room for one more
 	}
-	if l.room && l.frame == 0 && x.at == l.entry && isRegister(x.Args[0], ecx) {
-		l.frame = 4
-		if _, ok := l.loc(-4); !ok && c.v != nil && c.v.kind != saved {
-			w := l.slot(-4, 4)
+	// Straight after "push ebp; mov ebp,esp" a push of ecx makes room for a local, whatever ecx holds.
+	base := st.regs[ebp].v
+	framed := x.at == l.entry+3 && base != nil && base.kind == frame && base.num == -4
+	if l.frame == 0 && isRegister(x.Args[0], ecx) && (framed || l.room && x.at == l.entry) {
+		l.frame, l.reserved = -st.esp, x.at
+		if _, ok := l.loc(st.esp); !ok && c.v != nil && c.v.kind != saved {
+			w := l.slot(st.esp, 4)
 			join(w.typ, c.v.typ)
 			l.emit(&stmt{kind: assignTo, to: w, v: l.use(c.v)})
 		}
@@ -811,7 +817,11 @@ func (l *lifter) cleanup(x *inst) int {
 			}
 		}
 		if y.Op == x86asm.POP && isRegister(y.Args[0], ecx) {
-			return 1
+			n := 0 // /O1 takes one argument off with each pop ecx
+			for ; y != nil && y.Op == x86asm.POP && isRegister(y.Args[0], ecx); y = l.p.inst(y.next) {
+				n++
+			}
+			return n
 		}
 		at = y.next
 	}
