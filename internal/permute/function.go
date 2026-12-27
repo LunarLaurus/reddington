@@ -45,8 +45,8 @@ func (e *every) next() bool {
 }
 
 // changes lists what one rewrite makes of f, each text once.
-func changes(f *csrc.File, w rewrite, seen map[string]bool) []string {
-	var out []string
+func changes(f *csrc.File, w rewrite, seen map[string]bool) []entry {
+	var out []entry
 	e := &every{}
 	for n := 0; n < mostChoices; n++ {
 		c := &change{f: f.Clone(), r: e}
@@ -54,7 +54,7 @@ func changes(f *csrc.File, w rewrite, seen map[string]bool) []string {
 			tidy(c.f)
 			if t := c.f.String(); !seen[t] {
 				seen[t] = true
-				out = append(out, t)
+				out = append(out, entry{text: t, file: c.f, by: []string{w.name}})
 			}
 		}
 		if !e.next() {
@@ -101,8 +101,8 @@ func NewFunction(base map[string][]byte, source string) (*Function, error) {
 		if w.tree == nil || w.long {
 			continue
 		}
-		for i, t := range changes(f, w, seen) {
-			g.made = append(g.made, made{w.name, i, t})
+		for i, e := range changes(f, w, seen) {
+			g.made = append(g.made, made{w.name, i, e.text})
 		}
 	}
 	return g, nil

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/binary"
 	"flag"
 	"fmt"
 	"io"
@@ -10,6 +11,7 @@ import (
 
 	"reddington/internal/adapters/x86/census"
 	"reddington/internal/adapters/x86/gate"
+	"reddington/internal/adapters/x86/libmatch"
 	"reddington/internal/adapters/x86/pe"
 	"reddington/internal/adapters/x86/similar"
 	"reddington/internal/settings"
@@ -27,11 +29,12 @@ func runSimilar(args []string, stdout, stderr io.Writer) int {
 	list := set.String(settings.X86FunctionList)
 	out := set.String(settings.X86Out)
 	keep := set.Int(settings.X86Keep)
+	libs := set.List(settings.X86Lib)
 	if err := set.Parse(args); err != nil {
 		return usageError(stderr, "similar: "+err.Error())
 	}
-	if *target == "" || *table == "" || *list == "" || *out == "" || *keep < 1 {
-		return usageError(stderr, "similar needs --target, --table, --functions and --out, and --keep of 1 or more")
+	if *target == "" || *table == "" || (*list == "" && len(*libs) == 0) || *out == "" || *keep < 1 {
+		return usageError(stderr, "similar needs --target, --table, --functions (or --lib) and --out, and --keep of 1 or more")
 	}
 	data, err := os.ReadFile(*target)
 	if err != nil {
@@ -49,26 +52,42 @@ func runSimilar(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return usageError(stderr, "similar: "+*table+": "+err.Error())
 	}
-	fns, err := gate.LoadFunctions(*list, "")
-	if err != nil {
-		return usageError(stderr, "similar: "+err.Error())
-	}
+	// The examples are the matched functions of --functions, or with --lib the functions of compiled objects.
 	source := map[uint32]string{}
-	known := make([]similar.Func, 0, len(fns))
-	for _, f := range fns {
-		if _, dup := source[f.Address]; dup {
-			continue
+	var known []similar.Func
+	read, done := similar.Reader(img.ReadAt), map[uint32]bool{}
+	if *list != "" {
+		fns, err := gate.LoadFunctions(*list, "")
+		if err != nil {
+			return usageError(stderr, "similar: "+err.Error())
 		}
-		source[f.Address] = f.Source
-		known = append(known, similar.Func{Address: f.Address, Size: f.Size})
+		for _, f := range fns {
+			done[f.Address] = true
+			if _, dup := source[f.Address]; dup || len(*libs) > 0 {
+				continue
+			}
+			source[f.Address] = f.Source
+			known = append(known, similar.Func{Address: f.Address, Size: f.Size})
+		}
+	}
+	if len(*libs) > 0 && len(rows) > 0 {
+		var cands []libmatch.Candidate
+		for _, path := range *libs {
+			got, err := libraryCandidates(path, map[string]int{})
+			if err != nil {
+				return usageError(stderr, "similar: "+err.Error())
+			}
+			cands = append(cands, got...)
+		}
+		known, read, source = libraryExamples(cands, rows[0].Address, img.ReadAt)
 	}
 	var targets []similar.Func
 	for _, r := range rows {
-		if _, done := source[r.Address]; !done {
+		if !done[r.Address] {
 			targets = append(targets, similar.Func{Address: r.Address, Size: r.Size})
 		}
 	}
-	res, err := similar.Rank(targets, known, img.ReadAt, img.Contains, *keep)
+	res, err := similar.Rank(targets, known, read, img.Contains, *keep)
 	if err != nil {
 		return usageError(stderr, "similar: "+err.Error())
 	}
@@ -85,4 +104,34 @@ func runSimilar(args []string, stdout, stderr io.Writer) int {
 	}
 	_, _ = fmt.Fprintf(stdout, "%d functions ranked against %d matched\n", len(res), len(known))
 	return 0
+}
+
+// libraryBase is where library functions are put so that similar can read them: above any 32-bit program.
+const libraryBase = 0xf0000000
+
+// libraryExamples gives each function of a library an address of its own. The fields a relocation fills hold inside,
+// an address of the program, so that they are masked as the program's own addresses are.
+func libraryExamples(cands []libmatch.Candidate, inside uint32, program similar.Reader) ([]similar.Func, similar.Reader, map[uint32]string) {
+	code, names := map[uint32][]byte{}, map[uint32]string{}
+	known := make([]similar.Func, 0, len(cands))
+	at := uint32(libraryBase)
+	for _, c := range cands {
+		b := append([]byte(nil), c.Code...)
+		for i := 0; i+4 <= len(b) && i+4 <= len(c.Mask); i++ {
+			if c.Mask[i] {
+				binary.LittleEndian.PutUint32(b[i:], inside)
+				i += 3
+			}
+		}
+		code[at], names[at] = b, c.Member+":"+c.Name
+		known = append(known, similar.Func{Address: at, Size: len(b)})
+		at += uint32(len(b)) + 1 //nolint:gosec // G115: libraries are far smaller than the space above libraryBase
+	}
+	read := func(va uint32, n int) ([]byte, error) {
+		if b, ok := code[va]; ok {
+			return b, nil
+		}
+		return program(va, n)
+	}
+	return known, read, names
 }

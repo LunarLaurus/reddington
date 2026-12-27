@@ -237,7 +237,14 @@ func (p *parser) item(f *File) {
 		p.types[p.toks[end-1].text] = true
 		f.Items = append(f.Items, &Item{Kind: Raw, Text: p.src[p.toks[start].start:p.toks[end].end]})
 	case first == "typedef":
-		p.types[p.toks[end-1].text] = true
+		name := end - 1
+		for i := start; i+2 < end; i++ { // a pointer to a function has its name in the middle
+			if p.toks[i].text == "*" && p.toks[i+2].text == ")" && (p.toks[i-1].text == "(" || conventions[p.toks[i-1].text]) {
+				name = i + 1
+				break
+			}
+		}
+		p.types[p.toks[name].text] = true
 		f.Items = append(f.Items, &Item{Kind: Raw, Text: p.src[p.toks[start].start:p.toks[end].end]})
 	default:
 		f.Items = append(f.Items, p.plain(start, end))

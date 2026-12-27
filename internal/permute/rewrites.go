@@ -653,6 +653,49 @@ func flipIf(c *change) bool {
 	return true
 }
 
+// armReturn: an arm of an if says "return;" where control would end the function anyway, or stops saying it. Some
+// compilers write a jump for it.
+func armReturn(c *change) bool {
+	type arm struct{ at *[]*csrc.Stmt }
+	var arms []arm
+	for _, p := range c.places() {
+		if s := p.stmt(); s.Kind == csrc.If && p.list == &c.f.Func.Body && p.at == len(*p.list)-1 {
+			for _, a := range []*[]*csrc.Stmt{&s.Body, &s.Else} {
+				if l := last(*a); l != nil && (l.Kind != csrc.Return || l.E == nil) {
+					arms = append(arms, arm{a})
+				}
+			}
+		}
+	}
+	if len(arms) == 0 {
+		return false
+	}
+	a := arms[c.r.Intn(len(arms))].at
+	if last(*a).Kind == csrc.Return {
+		*a = (*a)[:len(*a)-1]
+	} else {
+		*a = append(*a, &csrc.Stmt{Kind: csrc.Return})
+	}
+	return true
+}
+
+// tailOut: with an arm that leaves, the other arm's last statement moves behind the if. The jump over that arm then
+// lands on it.
+func tailOut(c *change) bool {
+	p, ok := c.pick(c.places(), func(p place) bool {
+		s := p.stmt()
+		return s.Kind == csrc.If && len(s.Else) > 0 && leaves(last(s.Body)) && leaves(last(s.Else))
+	})
+	if !ok {
+		return false
+	}
+	s := p.stmt()
+	tail := last(s.Else)
+	s.Else = s.Else[:len(s.Else)-1]
+	p.insert(1, tail)
+	return true
+}
+
 // unwrapElse: an else behind an arm that leaves needs no else; or the code behind such an arm gets one.
 func unwrapElse(c *change) bool {
 	p, ok := c.pick(c.places(), func(p place) bool { return p.stmt().Kind == csrc.If && leaves(last(p.stmt().Body)) })

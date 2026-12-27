@@ -64,3 +64,15 @@ func TestTypeOfFollowsTheDeclarations(t *testing.T) {
 		t.Errorf("types %s\nwant  %s", strings.Join(got, "|"), want)
 	}
 }
+
+func TestAnElementOfAnArrayOfPointersIsAPointer(t *testing.T) {
+	src := "struct S1 { int f0; S1 *f4[4]; };\nextern S1 *g_00410000[];\n\nint fn_00401000(S1 *p, int a)\n{\n    p->f4[a] = p;\n    g_00410000[a] = p->f4[1];\n    return g_00410000[a]->f0;\n}\n"
+	f, err := Parse(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Convert()
+	if got := f.String(); strings.Contains(got, "(int)") || strings.Contains(got, "(S1 *)") {
+		t.Errorf("needless casts:\n%s", got)
+	}
+}

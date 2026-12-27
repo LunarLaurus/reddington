@@ -95,7 +95,7 @@ func TestSearchAcceptsWhatTheGateAccepts(t *testing.T) {
 		t.Errorf("accepted source (%v):\n%s", err, got)
 	}
 	if report, err := os.ReadFile("out/search.csv"); err != nil || !strings.Contains(string(report), "0x00401010,4,SAME,") ||
-		!strings.Contains(string(report), ",/O2,accepted/c_00401010.cpp\n") {
+		!strings.Contains(string(report), ",/O2,accepted/c_00401010.cpp,\n") {
 		t.Errorf("report (%v):\n%s", err, report)
 	}
 	if table, err := os.ReadFile("out/rewrites.csv"); err != nil || !strings.HasPrefix(string(table), "rewrite,tried,nearer,kept\n") {

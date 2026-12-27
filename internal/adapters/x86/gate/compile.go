@@ -8,8 +8,19 @@ import (
 	"path/filepath"
 	"strings"
 
+	"reddington/internal/adapters/x86/family"
+	"reddington/internal/adapters/x86/lift"
 	"reddington/internal/adapters/x86/object"
 )
+
+// withLineInfo adds the switch for line numbers that the profile's dialect names, when a search asks for them. A
+// compiler whose dialect names none is not asked: it is not known to take one.
+func withLineInfo(flags []string, prof family.Profile, lines bool) []string {
+	if line := lift.DialectFor(prof.ID).LineInfo; lines && line != "" {
+		return append(flags, line)
+	}
+	return flags
+}
 
 // Compile validates the configuration, refuses unsafe sources and switches, compiles cfg.Function.Source with the pinned
 // compiler and returns the parsed object. The errors are those of Check: *RefusedError, *CompileError, or a plain error
@@ -83,9 +94,7 @@ func Compile(ctx context.Context, cfg Config, run Runner) (*object.Object, error
 		return nil, err
 	}
 
-	if cfg.lines && prof.Family == "msvc" {
-		flags = append(flags, "/Zd")
-	}
+	flags = withLineInfo(flags, prof, cfg.lines)
 
 	if err := checkIncludeDirs(cfg.IncludeDirs); err != nil {
 		return nil, err

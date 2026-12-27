@@ -88,7 +88,7 @@ func TestVariantsAreCompiledTogetherAndJudgedOneByOne(t *testing.T) {
 	if run.runs != 2 {
 		t.Errorf("%d runs of the compiler, want one for the batch and one without the broken spelling", run.runs)
 	}
-	raw, err := os.ReadFile(variantsFile)
+	raw, err := os.ReadFile("variants.cpp")
 	if err != nil || strings.Count(string(raw), "#include") != 1 || !strings.HasPrefix(string(raw), "#include") {
 		t.Errorf("the include is not in front, once (%v):\n%s", err, raw)
 	}

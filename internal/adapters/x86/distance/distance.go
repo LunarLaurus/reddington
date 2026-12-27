@@ -3,8 +3,13 @@
 package distance
 
 import (
+	"crypto/sha256"
 	"encoding/binary"
 	"fmt"
+	"io"
+	"maps"
+	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -23,6 +28,7 @@ type Code struct {
 	exact, blind, pairs, blindPairs map[string]int
 	before, blindBefore             string         // the instruction in front, inside one block
 	names                           map[string]int // what uses which address
+	cases                           map[string]int // where each value of a switch goes, by the instruction it finds there
 	ways                            map[string]int // where each conditional jump goes, by the instruction it finds there
 	order                           []placed
 }
@@ -46,7 +52,7 @@ const marker = 0x7fff0000
 
 func newCode() *Code {
 	return &Code{exact: map[string]int{}, blind: map[string]int{}, pairs: map[string]int{}, blindPairs: map[string]int{},
-		names: map[string]int{}, ways: map[string]int{}}
+		names: map[string]int{}, ways: map[string]int{}, cases: map[string]int{}}
 }
 
 func (c *Code) add(exact, blind string, ends bool) {
@@ -139,9 +145,25 @@ func spelled(in x86asm.Inst, address func(uint32) bool) (string, string) {
 	return e.String(), b.String()
 }
 
+// fills reports whether an instruction does nothing. Visual C++ fills the gap in front of a loop or a jump table with
+// such.
+func fills(in x86asm.Inst) bool {
+	to, ok := in.Args[0].(x86asm.Reg)
+	if !ok {
+		return false
+	}
+	switch from := in.Args[1].(type) {
+	case x86asm.Reg:
+		return in.Op == x86asm.MOV && from == to
+	case x86asm.Mem:
+		return in.Op == x86asm.LEA && from.Base == to && from.Index == 0 && from.Disp == 0
+	}
+	return false
+}
+
 func (c *Code) instruction(in x86asm.Inst, address func(uint32) bool, leaves bool) {
 	switch {
-	case in.Op == x86asm.NOP:
+	case in.Op == x86asm.NOP, fills(in):
 	case conditional(in.Op):
 		op := in.Op
 		if o, ok := sameJump[op]; ok {
@@ -215,7 +237,74 @@ func ObjectCode(f object.Function) *Code {
 		at += in.Len
 	}
 	c.direct(steps)
+	for at := 0; at < len(code); at++ {
+		if s, ok := steps[uint32(at)]; ok && s.op == x86asm.JMP && !s.jump { //nolint:gosec // G115: inside a function
+			c.arms(objectTable(f, at, int(s.next)-at, steps), steps)
+		}
+	}
 	return c
+}
+
+// arm is an entry of a jump table: where it leads, and the values that take it.
+type arm struct {
+	to     uint32
+	values []int
+}
+
+// arms notes the entries of a jump table, in their order, and where each value goes. The compiler numbers the entries
+// as the source has the cases.
+func (c *Code) arms(entries []arm, steps map[uint32]step) {
+	for i, e := range entries {
+		text := firstText(steps, e.to)
+		c.ways[fmt.Sprintf("entry %d\n%s", i, text)]++
+		for _, v := range e.values {
+			c.cases[fmt.Sprintf("%d\n%s", v, text)]++
+		}
+	}
+}
+
+// objectTable reads the table that the jump at an offset goes through: the fixups into the function that follow each
+// other, and the table of bytes that the instructions in front look the value up in.
+func objectTable(f object.Function, at, size int, steps map[uint32]step) []arm {
+	own := func(from, n int) (int, bool) { // where the one fixup in these bytes points, when that is inside the function
+		for _, fx := range f.Fixups {
+			if o := int(fx.Offset); o >= from && o < from+n && fx.Width == 4 && !fx.Relative && fx.Symbol == "" && fx.TargetSegment-1 == f.Segment && o+4 <= len(f.Bytes) {
+				to := int(binary.LittleEndian.Uint32(f.Bytes[o:])+fx.Displacement) - int(f.Offset)
+				return to, to >= 0 && to < len(f.Bytes)
+			}
+		}
+		return 0, false
+	}
+	table, ok := own(at, size)
+	if !ok {
+		return nil
+	}
+	var out []arm
+	for {
+		to, ok := own(table, 1)
+		if !ok {
+			break
+		}
+		out = append(out, arm{to: uint32(to)}) //nolint:gosec // G115: inside a function
+		table += 4
+	}
+	for back := at - 1; back >= max(0, at-16); back-- {
+		s, ok := steps[uint32(back)] //nolint:gosec // G115: as above
+		if !ok || s.op != x86asm.MOV && s.op != x86asm.MOVZX {
+			continue
+		}
+		if index, ok := own(back, int(s.next)-back); ok {
+			for i := 0; index+i < len(f.Bytes) && int(f.Bytes[index+i]) < len(out); i++ {
+				k := f.Bytes[index+i]
+				out[k].values = append(out[k].values, i)
+			}
+			return out
+		}
+	}
+	for i := range out {
+		out[i].values = []int{i}
+	}
+	return out
 }
 
 // uses counts an instruction that holds an address.
@@ -229,23 +318,26 @@ type step struct {
 	jump     bool
 }
 
+// firstText is the instruction that runs first from an address on, jumps left out.
+func firstText(steps map[uint32]step, at uint32) string {
+	for range 16 {
+		s, ok := steps[at]
+		if !ok {
+			return ""
+		}
+		if s.jump && !conditional(s.op) && s.to != 0 {
+			at = s.to
+			continue
+		}
+		return s.text
+	}
+	return ""
+}
+
 // direct notes for each conditional jump what runs when its condition holds and what runs when not. A jump and its opposite
 // with the ways exchanged are the same.
 func (c *Code) direct(steps map[uint32]step) {
-	first := func(at uint32) string {
-		for range 16 {
-			s, ok := steps[at]
-			if !ok {
-				return ""
-			}
-			if s.jump && !conditional(s.op) && s.to != 0 {
-				at = s.to
-				continue
-			}
-			return s.text
-		}
-		return ""
-	}
+	first := func(at uint32) string { return firstText(steps, at) }
 	for _, s := range steps {
 		if !conditional(s.op) {
 			continue
@@ -264,10 +356,13 @@ func TargetCode(img Image, address uint32, start func(uint32) bool) *Code {
 	c := newCode()
 	work, seen := []uint32{address}, map[uint32]bool{}
 	steps := map[uint32]step{}
+	var tables [][]arm
+	last := map[uint32]selection{} // what was compared and looked up on the way to an address
 	for len(work) > 0 {
 		at := work[len(work)-1]
 		work = work[:len(work)-1]
 		c.before = ""
+		sel := last[at]
 		for !seen[at] && len(seen) < 20000 {
 			seen[at] = true
 			var in x86asm.Inst
@@ -288,6 +383,14 @@ func TargetCode(img Image, address uint32, start func(uint32) bool) *Code {
 			}
 			leaves := in.Op == x86asm.JMP && (!direct || to != address && start(to))
 			c.instruction(in, img.Contains, leaves)
+			sel.see(in, img)
+			if leaves && !direct {
+				entries := sel.table(in, img)
+				tables = append(tables, entries)
+				for _, e := range entries {
+					work = append(work, e.to)
+				}
+			}
 			for _, a := range in.Args {
 				switch x := a.(type) {
 				case x86asm.Imm:
@@ -317,6 +420,9 @@ func TargetCode(img Image, address uint32, start func(uint32) bool) *Code {
 				continue
 			case conditional(in.Op):
 				work = append(work, to)
+				if _, ok := last[to]; !ok {
+					last[to] = sel
+				}
 			}
 			if at == 0 {
 				break
@@ -325,7 +431,66 @@ func TargetCode(img Image, address uint32, start func(uint32) bool) *Code {
 		}
 	}
 	c.direct(steps)
+	for _, t := range tables {
+		c.arms(t, steps)
+	}
 	return c
+}
+
+// mostCases is the longest table of a switch that is followed.
+const mostCases = 1024
+
+// selection is what a switch is made of: the limit of the value that was compared last, and the table of bytes that a
+// value was looked up in.
+type selection struct {
+	limit   int64
+	limited bool
+	index   uint32
+}
+
+func (s *selection) see(in x86asm.Inst, img Image) {
+	switch in.Op {
+	case x86asm.CMP:
+		if k, ok := in.Args[1].(x86asm.Imm); ok {
+			s.limit, s.limited, s.index = int64(k), true, 0
+		}
+	case x86asm.MOV, x86asm.MOVZX:
+		if m, ok := in.Args[1].(x86asm.Mem); ok && in.MemBytes == 1 && m.Base != 0 && img.Contains(uint32(m.Disp)) { //nolint:gosec // G115: an address
+			s.index = uint32(m.Disp) //nolint:gosec // G115: as above
+		}
+	}
+}
+
+// table reads the table that a switch jumps through. The blocks of its cases are reached in no other way.
+func (s *selection) table(in x86asm.Inst, img Image) []arm {
+	m, ok := in.Args[0].(x86asm.Mem)
+	if !ok || m.Index == 0 || m.Base != 0 || m.Scale != 4 || !s.limited || s.limit < 0 || s.limit >= mostCases {
+		return nil
+	}
+	var out []arm
+	for i := int64(0); i <= s.limit; i++ {
+		k := i
+		if s.index != 0 {
+			b, err := img.ReadAt(s.index+uint32(i), 1) //nolint:gosec // G115: below mostCases
+			if err != nil {
+				return nil
+			}
+			k = int64(b[0])
+		}
+		for int64(len(out)) <= k {
+			b, err := img.ReadAt(uint32(m.Disp+4*int64(len(out))), 4) //nolint:gosec // G115: a 32-bit program's address
+			if err != nil {
+				return nil
+			}
+			to := binary.LittleEndian.Uint32(b)
+			if !img.Contains(to) {
+				return nil
+			}
+			out = append(out, arm{to: to})
+		}
+		out[k].values = append(out[k].values, int(i))
+	}
+	return out
 }
 
 func difference(a, b map[string]int) int {
@@ -360,7 +525,7 @@ func more(a, b map[string]int) int {
 func (c *Code) Distance(o *Code) float64 {
 	return 3*float64(difference(c.blind, o.blind)) + float64(difference(c.blindPairs, o.blindPairs)) +
 		0.25*float64(difference(c.exact, o.exact)) + 0.125*float64(difference(c.pairs, o.pairs)) +
-		0.25*float64(more(c.names, o.names)) + 0.5*float64(difference(c.ways, o.ways))
+		0.25*float64(more(c.names, o.names)) + 0.5*float64(difference(c.ways, o.ways)) + 0.1*float64(difference(c.cases, o.cases))
 }
 
 // Wrong says where the function has what the target has not: how much is wrong with the instruction at each offset. An
@@ -400,15 +565,155 @@ func (c *Code) Shape() string {
 }
 
 // Against is a function's code measured against the target's.
-type Against struct{ Code, Target *Code }
+type Against struct {
+	Code, Target *Code
+	// Gap is how many bytes longer the compiled function is than the target's. Jumps count as nothing in the instructions,
+	// so arms the wrong way round can differ in length alone.
+	Gap int
+}
 
 // Same implements permute.Measure.
 func (a Against) Same() bool { return a.Code.SameInstructions(a.Target) }
 
 // Distance implements permute.Measure.
-func (a Against) Distance() float64 { return a.Code.Distance(a.Target) }
+func (a Against) Distance() float64 {
+	return a.Code.Distance(a.Target) + 0.25*math.Abs(float64(a.Gap))
+}
 
 // Wrong implements permute.Measure.
 func (a Against) Wrong() map[int]float64 { return a.Code.Wrong(a.Target) }
 
-var _ permute.Measure = Against{}
+// Key implements permute.Keyed: the instructions in their order, and where the jumps go.
+func (a Against) Key() string {
+	h := sha256.New()
+	for _, p := range a.Code.order {
+		_, _ = io.WriteString(h, p.exact+"\n")
+	}
+	for _, m := range []map[string]int{a.Code.ways, a.Code.names, a.Code.cases} {
+		for _, k := range sortedKeys(m) {
+			_, _ = fmt.Fprintf(h, "%s x%d\n", k, m[k])
+		}
+	}
+	return string(h.Sum(nil))
+}
+
+func sortedKeys(m map[string]int) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+// mostLeft is how many instructions Left names.
+const mostLeft = 6
+
+// Left implements permute.Explained. It says in a few words what kind of difference is left: "order" when the
+// instructions are the target's and only lie elsewhere, "registers" when they are but for their registers, and
+// otherwise which instructions are too many (+) and which are missing (-). Functions with the same words want the same
+// rewrite.
+func (a Against) Left() string {
+	left := a.instructionsLeft()
+	if a.Gap != 0 {
+		left += fmt.Sprintf("; size%+d", a.Gap)
+	}
+	return left
+}
+
+// instructionsLeft is Left without the difference in length.
+func (a Against) instructionsLeft() string {
+	if difference(a.Code.exact, a.Target.exact) == 0 {
+		return "order"
+	}
+	if difference(a.Code.blind, a.Target.blind) == 0 {
+		return "registers"
+	}
+	var out []string
+	for _, side := range []struct {
+		sign    string
+		in, not map[string]int
+	}{{"-", a.Target.blind, a.Code.blind}, {"+", a.Code.blind, a.Target.blind}} {
+		for _, k := range sortedKeys(side.in) {
+			if d := side.in[k] - side.not[k]; d > 1 {
+				out = append(out, side.sign+strconv.Itoa(d)+"x "+k)
+			} else if d == 1 {
+				out = append(out, side.sign+k)
+			}
+		}
+	}
+	if n := len(out); n > mostLeft {
+		out = append(out[:mostLeft], fmt.Sprintf("and %d more", n-mostLeft))
+	}
+	return strings.Join(out, "; ")
+}
+
+var (
+	_ permute.Measure   = Against{}
+	_ permute.Keyed     = Against{}
+	_ permute.Explained = Against{}
+)
+
+// mostNames is how many ways of naming unknown addresses Named gives.
+const mostNames = 6
+
+// Named says which addresses of the target the unknown ones stand for: those that known does not know, such as the
+// made-up address of a function that another project's source calls. An unknown address is one that the target uses
+// with the same instructions as often, and the compiled code not at all. Where several fit, each way of giving them out
+// is an answer.
+func (a Against) Named(known func(uint32) bool) []map[uint32]uint32 {
+	of := func(c *Code) map[uint32]string {
+		by := map[uint32][]string{}
+		for _, k := range sortedKeys(c.names) {
+			op, hex, _ := strings.Cut(k, " ")
+			if at, err := strconv.ParseUint(hex, 16, 32); err == nil {
+				by[uint32(at)] = append(by[uint32(at)], fmt.Sprintf("%s x%d", op, c.names[k]))
+			}
+		}
+		out := map[uint32]string{}
+		for at, ops := range by {
+			out[at] = strings.Join(ops, " ")
+		}
+		return out
+	}
+	ours, theirs := of(a.Code), of(a.Target)
+	var unknown, free []uint32
+	for at := range ours {
+		if !known(at) {
+			unknown = append(unknown, at)
+		}
+	}
+	for at := range theirs {
+		if ours[at] == "" {
+			free = append(free, at)
+		}
+	}
+	slices.Sort(unknown)
+	slices.Sort(free)
+	if len(unknown) == 0 {
+		return nil
+	}
+	var out []map[uint32]uint32
+	taken := map[uint32]bool{}
+	now := map[uint32]uint32{}
+	var give func(i int)
+	give = func(i int) {
+		if len(out) == mostNames {
+			return
+		}
+		if i == len(unknown) {
+			out = append(out, maps.Clone(now))
+			return
+		}
+		for _, f := range free {
+			if !taken[f] && theirs[f] == ours[unknown[i]] {
+				taken[f], now[unknown[i]] = true, f
+				give(i + 1)
+				delete(taken, f)
+				delete(now, unknown[i])
+			}
+		}
+	}
+	give(0)
+	return out
+}

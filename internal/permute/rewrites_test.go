@@ -18,7 +18,7 @@ func parsed(t *testing.T, src string) *csrc.File {
 	return f
 }
 
-const head = "struct S1 { S1 *f0; int f4; unsigned char f8; };\nextern int g_00410000;\nint fn_00402000(int);\n\n"
+const head = "struct S1 { S1 *f0; int f4; unsigned char f8; };\nextern int g_00410000;\nextern int g_00410004;\nint fn_00402000(int);\nint fn_00403000(int, int, int);\n\n"
 
 // TestEachRewriteDoesWhatItsNameSays gives every rewrite a body and a body it has to be able to make of it.
 func TestEachRewriteDoesWhatItsNameSays(t *testing.T) {
@@ -41,6 +41,8 @@ func TestEachRewriteDoesWhatItsNameSays(t *testing.T) {
 		"join-conditions":   {"if (a) { return 1; } if (p) { return 1; } return 0;", "if (a || p) { return 1; } return 0;"},
 		"split-condition":   {"if (a && p) { return 1; } return 0;", "if (a) { if (p) { return 1; } } return 0;"},
 		"flip-if":           {"if (a) { return 1; } return 0;", "if (!a) { return 0; } return 1;"},
+		"arm-return":        {"if (a) { g(); } else { h(); return; }", "if (a) { g(); return; } else { h(); return; }"},
+		"tail-out":          {"if (a) { return 1; } else { g(); return 2; }", "if (a) { return 1; } else { g(); } return 2;"},
 		"unwrap-else":       {"if (a) { return 1; } else { g_00410000 = 2; } return 0;", "if (a) { return 1; } g_00410000 = 2; return 0;"},
 		"share-tail":        {"if (a) { p->f4 = 1; g_00410000 = 2; } else { g_00410000 = 2; } return 0;", "if (a) { p->f4 = 1; } else { } g_00410000 = 2; return 0;"},
 		"mirror-cmp":        {"return a < 5;", "return a <= 4;"},
@@ -70,6 +72,20 @@ func TestEachRewriteDoesWhatItsNameSays(t *testing.T) {
 		"step-inside":       {"int v0; v0 = g_00410000; g_00410000 += 1; if (v0 > 0) { return 1; } return 0;", "if (g_00410000++ > 0) { return 1; } return 0;"},
 		"assign-inside":     {"int v0; v0 = fn_00402000(a); if (v0 == 0) { return 1; } return v0;", "int v0; if ((v0 = fn_00402000(a)) == 0) { return 1; } return v0;"},
 		"fold-tail":         {"if (a) { p->f4 = 1; g_00410000 = 2; return 0; } g_00410000 = 2; return 0;", "if (a) { p->f4 = 1; } g_00410000 = 2; return 0;"},
+		"argument-type":     {"return fn_00402000(p->f8);", "return fn_00402000(p->f8); // char"},
+		"wide-argument":     {"return fn_00403000(a, 5, 0);", "return fn_00403000(a, 5); // wide"},
+		"own-parameter":     {"int v0; return fn_00402000((int)&v0);", "return fn_00402000((int)&a);"},
+		"return-value":      {"if (a) { return; } p->f4 = 1; // void", "if (a) { return 0; } p->f4 = 1; return 0;"},
+		"choose-value":      {"return ((a != 3) - 1 & -4) + 6;", "return a != 3 ? 6 : 2;"},
+		"test-copy":         {"S1 *v0; while (p) { v0 = p; p = p->f0; fn_00402000((int)v0); } return 0;", "S1 *v0; while ((v0 = p) != 0) { p = p->f0; fn_00402000((int)v0); } return 0;"},
+		"read-stored":       {"S1 *v0; v0 = p->f0; p->f0 = v0; v0->f4 = 1; return 0;", "S1 *v0; v0 = p->f0; p->f0 = v0; p->f0->f4 = 1; return 0;"},
+		"step-parameter":    {"int v0; v0 = a + g_00410000; return v0;", "a += g_00410000; return a;"},
+		"before-condition":  {"if (a) { p->f4 = g_00410000; } return 0;", "int v0; v0 = g_00410000; if (a) { p->f4 = v0; } return 0;"},
+		"one-structure":     {"g_00410000 = 0; g_00410004 = a; return 0;", "G410000 *v0; v0 = (G410000 *)&g_00410000; v0->f0 = 0; v0->f4 = a; return 0; // struct"},
+		"walk-list":         {"S1 *v0; S1 *v1; v0 = p->f0; if (v0 != 0) { do { v1 = v0; v0 = v0->f0; } while (v0 != 0); v1->f4 = a; return; } p->f4 = a; // void", "S1 *v1; v1 = p; while (v1->f0) { v1 = v1->f0; } v1->f4 = a; // void"},
+		"step-walk":         {"if (!p->f4) { return 1; } for (;;) { if (!p->f8) { return 1; } p = (S1 *)((int)p + 4); } // words", "while (p->f4) { p = (S1 *)((int)p + 4); } return 1; // words"},
+		"move-case":         {"switch (a) { case 1: return 5; case 2: case 4: p->f4 = 1; break; default: return 7; } return 0;", "switch (a) { case 2: case 4: p->f4 = 1; break; default: return 7; case 1: return 5; } return 0;"},
+		"fill-loop":         {"if (a) { memset((void *)p, 0, a * 4); } return 0;", "int v1; int *v0; v0 = (int *)p; for (v1 = 0; v1 < a; v1++) { v0[v1] = 0; } return 0;"},
 		"empty-branch":      {"if (a) { } else { p->f4 = 1; } return 0;", "if (!a) { p->f4 = 1; } return 0;"},
 	}
 	for _, w := range table {
@@ -89,7 +105,17 @@ func TestEachRewriteDoesWhatItsNameSays(t *testing.T) {
 			if strings.Contains(b, "f8_") {
 				h = strings.Replace(h, "unsigned char f8;", "unsigned char f8_0 : 3; unsigned char f8_3 : 1; unsigned char f8_4 : 2; unsigned char f8_6 : 2;", 1)
 			}
-			return h + "int fn_00401000(int a, S1 *p) { " + b + " }"
+			ret := "int"
+			for mark, with := range map[string][2]string{" // char": {"2000(int)", "2000(unsigned char)"}, " // wide": {"3000(int, int, int)", "3000(int, __int64)"}, " // void": {}, " // words": {"unsigned char f8", "int f8"},
+				" // struct": {"g_00410004;\n", "g_00410004;\nstruct G410000 { int f0; int f4; };\n"}} {
+				if strings.HasSuffix(b, mark) {
+					b = strings.TrimSuffix(b, mark)
+					if h = strings.Replace(h, with[0], with[1], 1); mark == " // void" {
+						ret = "void"
+					}
+				}
+			}
+			return h + ret + " fn_00401000(int a, S1 *p) { " + b + " }"
 		}
 		from, want := parsed(t, wrap(c[0])), parsed(t, wrap(c[1])).String()
 		r, got := rand.New(rand.NewSource(1)), map[string]bool{}
@@ -111,7 +137,7 @@ func TestEachRewriteDoesWhatItsNameSays(t *testing.T) {
 		}
 		listed := map[string]bool{}
 		for _, t := range changes(from, w, map[string]bool{}) {
-			listed[t] = true
+			listed[t.text] = true
 		}
 		if !listed[want] {
 			t.Errorf("%s: what chance finds is not among the %d changes in order", w.name, len(listed))

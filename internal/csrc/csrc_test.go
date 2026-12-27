@@ -219,3 +219,14 @@ func TestConvertTakesTheDeclarationWithAsManyParameters(t *testing.T) {
 		}
 	}
 }
+
+func TestATypedefOfAFunctionPointerIsAType(t *testing.T) {
+	src := "typedef int (__cdecl *call)(...);\n\nint fn_00401000(int a)\n{\n    return (*(call *)(a + 8))(a);\n}\n"
+	f, err := Parse(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := f.String(); !strings.Contains(got, "(*(call *)(a + 8))(a)") {
+		t.Errorf("%s", got)
+	}
+}

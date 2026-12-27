@@ -121,12 +121,12 @@ func twinPasses(cfg gate.Config, src twinSources, img *pe.Image, rows []census.R
 					return total, err
 				}
 				name := fmt.Sprintf("%s%08x", prefix, p.To)
-				file := passDir + "/" + name + ".cpp"
+				file := passDir + "/" + name + gate.SourceExt(m.Known.Source)
 				if err := os.WriteFile(file, []byte(text), 0o644); err != nil { //nolint:gosec // G306: a candidate source
 					return total, err
 				}
-				fmt.Fprintf(&list, "[[function]]\nname = %q\nsource = %q\naddress = \"0x%08x\"\nsize = %d\nflags = %q\n\n",
-					name, file, p.To, p.Size, flags)
+				list.WriteString(gate.FunctionRow(gate.Function{Name: name, Source: file, Address: p.To, Size: p.Size,
+					Flags: flags}, gate.RowFlags))
 				from[name] = p
 				break
 			}
@@ -150,7 +150,7 @@ func twinPasses(cfg gate.Config, src twinSources, img *pe.Image, rows []census.R
 			if err != nil {
 				return total, err
 			}
-			file := res.Function.Name + ".cpp"
+			file := res.Function.Name + gate.SourceExt(res.Function.Source)
 			accepted := filepath.Join("accepted", file)
 			if err := os.WriteFile(accepted, raw, 0o644); err != nil { //nolint:gosec // G306: an accepted source
 				return total, err

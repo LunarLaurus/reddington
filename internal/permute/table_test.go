@@ -47,7 +47,7 @@ func TestTheTreeFormDoesWhatTheTextFormDoes(t *testing.T) {
 		both++
 		made := map[string]bool{}
 		for _, s := range changes(f, w, map[string]bool{}) {
-			made[s] = true
+			made[s.text] = true
 		}
 		lines := strings.Split(one, "\n")
 		read := 0

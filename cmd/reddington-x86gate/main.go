@@ -50,6 +50,8 @@ func run(args []string, stdout, stderr io.Writer, runner gate.Runner) int {
 			return runCensus(args[1:], stdout, stderr)
 		case "twins":
 			return runTwins(args[1:], stdout, stderr)
+		case "basedon":
+			return runBasedon(args[1:], stdout, stderr)
 		case "similar":
 			return runSimilar(args[1:], stdout, stderr)
 		case "seeds":
@@ -60,6 +62,10 @@ func run(args []string, stdout, stderr io.Writer, runner gate.Runner) int {
 			return runAsm(args[1:], stdout, stderr)
 		case "draft":
 			return runDraft(args[1:], stdout, stderr)
+		case "nearmiss":
+			return runNearmiss(args[1:], stdout, stderr)
+		case "adopt":
+			return runAdopt(args[1:], stdout, stderr)
 		case "port":
 			return runPort(args[1:], stdout, stderr, runner)
 		case "search":

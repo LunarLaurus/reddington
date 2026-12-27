@@ -69,6 +69,9 @@ func (f *File) TypeOf(e *Expr) string {
 			return t + " *"
 		}
 	case Index:
+		if v := f.array(e.Kids[0]); v != nil && Pointer(v.Type) {
+			return v.Type // an element of an array of pointers is one of them
+		}
 		if t := f.TypeOf(e.Kids[0]); strings.HasSuffix(t, "*") {
 			return strings.TrimRight(t[:len(t)-1], " ")
 		} else if t != "int" {
@@ -89,6 +92,28 @@ func (f *File) TypeOf(e *Expr) string {
 		return f.TypeOf(e.Kids[0])
 	}
 	return "int"
+}
+
+// array is the declaration of a global or a member that e names, when that is an array of one dimension.
+func (f *File) array(e *Expr) *Var {
+	var v *Var
+	switch e.Op {
+	case Name:
+		if f.local(f.Func.Body, e.Text) != nil {
+			return nil
+		}
+		for _, it := range f.Items {
+			if it.Kind == Global && it.V.Name == e.Text {
+				v = &it.V
+			}
+		}
+	case Arrow, Dot:
+		v = f.Member(f.TypeOf(e.Kids[0]), e.Text)
+	}
+	if v == nil || strings.Count(v.Suffix, "[") != 1 {
+		return nil
+	}
+	return v
 }
 
 // Member finds a member of the structure that a type names, through a pointer or not.

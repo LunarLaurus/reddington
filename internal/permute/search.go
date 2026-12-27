@@ -30,6 +30,9 @@ type Compiled struct {
 	Line func(offset int) int
 	// Equal asks the gate whether the function is the target's. The search calls it only when the instructions are the same.
 	Equal func() bool
+	// Fixed gives the spelling again with the names set right that only the target knows. The search asks for it when the
+	// instructions are the same and the function is not equal. It may be nil.
+	Fixed func() []string
 }
 
 // Compile compiles spellings and returns the ones that compiled. An error ends the search.
@@ -48,6 +51,15 @@ type Options struct {
 	Batch int
 	// Furthest is the largest distance worth searching from.
 	Furthest float64
+	// Shake is how many spellings in a row may bring no progress when every change is made in order, which is what the
+	// search does when chance has given up. 0 leaves it out.
+	Shake int
+	// Close is the largest distance worth that.
+	Close float64
+	// Loose is how much further off than the nearest a spelling may be whose changes are made too.
+	Loose float64
+	// Also spells a compiler's own variants of a source, which the exhaustive searches try on what they reach.
+	Also func(string) []string
 }
 
 // Result is what a search found.
@@ -62,6 +74,10 @@ type Result struct {
 	First, Best float64
 	// Tried counts the spellings compiled.
 	Tried int
+	// Shaken says that chance had given up when Source was found.
+	Shaken bool
+	// Left says what is still wrong with Source when it is not equal, if the measure can tell.
+	Left string
 	// Rewrites says of each rewrite how it did, by its name.
 	Rewrites map[string]Record
 }
@@ -74,11 +90,20 @@ type Record struct {
 	Kept int
 }
 
+// Add is the record of both: what two searches tried, found nearer and kept, counted together.
+func (r Record) Add(other Record) Record {
+	return Record{Tried: r.Tried + other.Tried, Nearer: r.Nearer + other.Nearer, Kept: r.Kept + other.Kept}
+}
+
 // keep is how many of the nearest spellings the search goes on from.
 const keep = 24
 
 // mostNear is how many of the nearest spellings a Result names.
 const mostNear = 12
+
+// dropped is what a statement that is left out costs. Without that, the search takes a statement away whose code
+// differs from the target's, such as a loop's step: the rest looks nearer, but it is no way to the target.
+const dropped = 2.5
 
 // longest is the longest source the search keeps, in bytes.
 const longest = 24000
@@ -92,6 +117,10 @@ type entry struct {
 	by   []string  // the rewrites that made it of that one
 	path []string  // those that made it of a draft
 	was  float64
+	key  string // which code it is
+	made string // which code it was made of
+	lost int    // how many statements were dropped on the way that the code had something for
+	code Measure
 }
 
 // heat finds the statements whose code has what the target has not.
@@ -146,7 +175,7 @@ func heat(f *csrc.File, c Compiled) []float64 {
 func Search(o Options, drafts []*csrc.File, compile Compile) (Result, error) {
 	r := rand.New(rand.NewSource(o.Seed)) //nolint:gosec // G404: choices that have to be repeatable, not secret
 	var res Result
-	var pool, better []entry
+	var pool, better, latest []entry
 	var near []string
 	seen := map[string]bool{}
 	res.Rewrites = map[string]Record{}
@@ -168,7 +197,8 @@ func Search(o Options, drafts []*csrc.File, compile Compile) (Result, error) {
 		})
 	}
 	kept := func(e entry) { note(e.path, func(n *Record) { n.Kept++ }) }
-	run := func(batch []entry) (string, error) {
+	var run func(batch []entry) (string, error)
+	run = func(batch []entry) (string, error) {
 		texts := make([]string, len(batch))
 		for i, e := range batch {
 			texts[i] = e.text
@@ -178,7 +208,8 @@ func Search(o Options, drafts []*csrc.File, compile Compile) (Result, error) {
 		if err != nil {
 			return "", err
 		}
-		better = nil
+		better, latest = nil, nil
+		var fixed []entry
 		for _, c := range done {
 			e := batch[c.Index]
 			if c.Code.Same() && c.Equal() {
@@ -186,12 +217,20 @@ func Search(o Options, drafts []*csrc.File, compile Compile) (Result, error) {
 				kept(e)
 				return e.text, nil
 			}
+			if c.Code.Same() && c.Fixed != nil {
+				for _, t := range c.Fixed() {
+					if f, err := csrc.Parse(t); err == nil && !seen[t] {
+						seen[t] = true
+						fixed = append(fixed, entry{text: t, file: f, from: e.from, was: e.was, by: e.by, path: e.path, made: e.key, lost: e.lost})
+					}
+				}
+			}
 			if c.Code.Same() && len(near) < mostNear {
 				near = append(near, e.text)
 			}
 			e.heat = heat(e.file, c)
-			e.far = c.Code.Distance() + float64(len(e.text))/50000 // of two equals, the shorter
-			pool = append(pool, e)
+			score(&e, c)
+			pool, latest = append(pool, e), append(latest, e)
 			count(e, e.far < e.was-0.1)
 			if e.from != "" && e.far < e.was-0.1 {
 				better = append(better, e)
@@ -201,6 +240,12 @@ func Search(o Options, drafts []*csrc.File, compile Compile) (Result, error) {
 		sort.SliceStable(pool, func(i, j int) bool { return pool[i].far < pool[j].far })
 		if len(pool) > keep {
 			pool = pool[:keep]
+		}
+		if len(fixed) > 0 {
+			gained, all := better, latest
+			text, err := run(fixed)
+			better, latest = append(gained, better...), append(all, latest...)
+			return text, err
 		}
 		return "", nil
 	}
@@ -254,7 +299,7 @@ func Search(o Options, drafts []*csrc.File, compile Compile) (Result, error) {
 		for _, e := range together(pool[0], better) {
 			if len(batch) < o.Batch/2 && !seen[e.text] && len(e.text) <= longest {
 				seen[e.text] = true
-				e.from, e.was = pool[0].text, pool[0].far
+				e.from, e.was, e.made, e.lost = pool[0].text, pool[0].far, pool[0].key, pool[0].lost
 				batch = append(batch, e)
 			}
 		}
@@ -273,7 +318,7 @@ func Search(o Options, drafts []*csrc.File, compile Compile) (Result, error) {
 			}
 			k := len(batch)
 			if batch = add(batch, f); len(batch) > k {
-				batch[k].from, batch[k].was = from.text, from.far
+				batch[k].from, batch[k].was, batch[k].made, batch[k].lost = from.text, from.far, from.key, from.lost
 				batch[k].by, batch[k].path = by, append(slices.Clone(from.path), by...)
 			}
 		}
@@ -298,7 +343,24 @@ func Search(o Options, drafts []*csrc.File, compile Compile) (Result, error) {
 			best, idle, again = pool[0].far, 0, false
 		}
 	}
+	if o.Shake > 0 && nearest.far <= o.Close {
+		text, last, err := shake(o, append([]entry{nearest}, pool...), origin, seen, func(batch []entry) (string, []entry, error) {
+			text, err := run(batch)
+			return text, latest, err
+		})
+		if err != nil && !errors.Is(err, ErrStop) {
+			return res, err
+		}
+		if text != "" {
+			res.Shaken = true
+			return found(text)
+		}
+		res.Shaken, nearest = last.far < nearest.far, last
+	}
 	res.Source, res.Best = nearest.text, nearest.far
+	if x, ok := nearest.code.(Explained); ok {
+		res.Left = x.Left()
+	}
 	kept(nearest)
 	for _, e := range append([]entry{nearest}, pool...) {
 		if len(near) < mostNear && !slices.Contains(near, e.text) {

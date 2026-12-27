@@ -58,6 +58,8 @@ type flow struct {
 	next   map[uint32][]uint32
 	tables map[uint32][]uint32 // the jump of a switch -> where each value goes
 	chains map[uint32]*chain   // by the address of the jump that ends their block
+	number map[uint32][]int    // the jump of a switch -> which entry of its table each value takes, when a table of bytes says so
+	others map[uint32]uint32   // the jump of a switch -> where all other values go
 }
 
 // shape is how a function is called.
@@ -173,7 +175,8 @@ func (p *Program) leaves(x *inst, entry uint32) bool {
 
 // flow follows the function's jumps. It returns nil when the code cannot be followed to its ends.
 func (p *Program) flow(entry uint32) *flow {
-	f := &flow{entry: entry, blocks: map[uint32][]*inst{}, next: map[uint32][]uint32{}, tables: map[uint32][]uint32{}, chains: map[uint32]*chain{}}
+	f := &flow{entry: entry, blocks: map[uint32][]*inst{}, next: map[uint32][]uint32{}, tables: map[uint32][]uint32{}, chains: map[uint32]*chain{},
+		number: map[uint32][]int{}, others: map[uint32]uint32{}}
 	type start struct {
 		at         uint32
 		bound      int64 // the limit of the value compared last, for a jump table
@@ -203,8 +206,8 @@ func (p *Program) flow(entry uint32) *flow {
 				}
 			}
 			if x.Op == x86asm.JMP && !x.rel {
-				if to := p.table(x, s.bound, s.haveBounds, s.index); to != nil {
-					f.tables[at] = to
+				if to, number := p.table(x, s.bound, s.haveBounds, s.index); to != nil {
+					f.tables[at], f.number[at] = to, number
 					for _, t := range to {
 						leaders[t] = true
 						work = append(work, start{at: t})
@@ -260,39 +263,98 @@ func (p *Program) flow(entry uint32) *flow {
 			f.next[l] = []uint32{x.next}
 		}
 	}
+	f.joinRanges()
 	splitTails(f)
 	f.readChains(entry)
 	return f
 }
 
-// table reads the table of a switch: where each value goes. nil when the jump is something else.
-func (p *Program) table(x *inst, bound int64, known bool, index uint32) []uint32 {
+// joinRanges makes the test that keeps a value inside the table of a switch part of the switch: where it goes is the
+// default.
+func (f *flow) joinRanges() {
+	from := map[uint32][]uint32{}
+	for b, to := range f.next {
+		for _, t := range to {
+			from[t] = append(from[t], b)
+		}
+	}
+	for _, b := range sortedBlocks(f) {
+		code := f.blocks[b]
+		if len(code) == 0 {
+			continue
+		}
+		jump := code[len(code)-1]
+		to := f.tables[jump.at]
+		if to == nil || b == f.entry {
+			continue
+		}
+		if len(from[b]) != 1 {
+			continue
+		}
+		a := from[b][0]
+		head := f.blocks[a]
+		n := len(head)
+		if a == b || n < 2 {
+			continue
+		}
+		test, compared := head[n-1], head[n-2]
+		limit, ok := compared.Args[1].(x86asm.Imm)
+		if !ok || compared.Op != x86asm.CMP || int64(limit) != int64(len(to))-1 {
+			continue
+		}
+		var other uint32
+		switch {
+		case test.Op == x86asm.JA && test.next == b:
+			other = test.to
+		case test.Op == x86asm.JBE && test.to == b:
+			other = test.next
+		default:
+			continue
+		}
+		f.others[jump.at] = other
+		f.blocks[a] = append(append([]*inst(nil), head[:n-2]...), code...)
+		next := []uint32{other}
+		for _, t := range f.next[b] {
+			if t != other {
+				next = append(next, t)
+			}
+		}
+		f.next[a] = next
+		delete(f.blocks, b)
+		delete(f.next, b)
+	}
+}
+
+// table reads the table of a switch: where each value goes, and through which entry when a table of bytes selects it.
+// nil when the jump is something else.
+func (p *Program) table(x *inst, bound int64, known bool, index uint32) (to []uint32, number []int) {
 	m, ok := x.Args[0].(x86asm.Mem)
 	if !ok || m.Index == 0 || m.Scale != 4 || m.Base != 0 || !known || bound < 0 || bound > 600 || !p.code(uint32(m.Disp)) { //nolint:gosec // G115: an address
-		return nil
+		return nil, nil
 	}
 	at := uint32(m.Disp) //nolint:gosec // G115: an address
-	to := make([]uint32, 0, bound+1)
+	to = make([]uint32, 0, bound+1)
 	for i := uint32(0); i <= uint32(bound); i++ { //nolint:gosec // G115: at most 600
 		k := i
 		if index != 0 {
 			b, err := p.img.ReadAt(index+i, 1)
 			if err != nil {
-				return nil
+				return nil, nil
 			}
 			k = uint32(b[0])
+			number = append(number, int(b[0]))
 		}
 		b, err := p.img.ReadAt(at+4*k, 4)
 		if err != nil {
-			return nil
+			return nil, nil
 		}
 		t := binary.LittleEndian.Uint32(b)
 		if !p.code(t) {
-			return nil
+			return nil, nil
 		}
 		to = append(to, t)
 	}
-	return to
+	return to, number
 }
 
 // set is a set of registers.

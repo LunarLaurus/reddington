@@ -85,7 +85,7 @@ func newGenerator(kind string, base map[string][]byte, cfg *config.Config, opts 
 	// A 16-bit Microsoft C header carries its own set, which the generator varies: the project's sets only start a header that
 	// declares none, so a project with no matched set is not an error for it.
 	profile, _, known := family.ForCompilerID(start)
-	varied := known && profile.Family == "msc16"
+	varied := known && profile.VariedSets
 	sets, err := projectSwitchSets(kind, cfg, opts, flagsSetCount, start, defaults)
 	if err != nil && (!varied || !errors.Is(err, errNoStartSets)) {
 		return nil, err

@@ -8,8 +8,8 @@ import (
 
 // otherSpellings are what else a near miss is tried as: the endings the compiler's habits give it, and the line rewrites
 // of the permute generator, which the search's own rewrites do not all cover.
-func otherSpellings(compiler, text string) []string {
-	out := lift.DialectFor(compiler).Endings(text)
+func otherSpellings(dialect lift.Dialect, text string) []string {
+	out := dialect.Endings(text)
 	all, err := permute.NewPermute(map[string][]byte{"draft.c": []byte(text)}).Generate("", 0, 1)
 	if err != nil {
 		return out
@@ -25,9 +25,9 @@ func otherSpellings(compiler, text string) []string {
 // sweep looks for a way to make the nearest source equal that the search does not take: another spelling under the
 // function's own switches, then the same source and its spellings under each of the other switch sets. It returns the
 // function with the switches that did it.
-func sweep(compiler, text string, fn gate.Function, sets []string, batch int,
+func sweep(dialect lift.Dialect, text string, fn gate.Function, sets []string, batch int,
 	compile func(gate.Function, []string) ([]permute.Compiled, error)) (string, gate.Function, bool, error) {
-	spellings := otherSpellings(compiler, text)
+	spellings := otherSpellings(dialect, text)
 	for i, set := range append([]string{fn.Flags}, sets...) {
 		if i > 0 && set == fn.Flags {
 			continue
@@ -36,7 +36,7 @@ func sweep(compiler, text string, fn gate.Function, sets []string, batch int,
 		at.Flags = set
 		texts := spellings
 		if i > 0 {
-			texts = append([]string{text}, lift.DialectFor(compiler).Endings(text)...)
+			texts = append([]string{text}, dialect.Endings(text)...)
 		}
 		for from := 0; from < len(texts); from += batch {
 			part := texts[from:min(from+batch, len(texts))]

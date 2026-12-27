@@ -156,11 +156,11 @@ func runRounds(args []string, stdout, stderr io.Writer, runner gate.Runner) int 
 			if err := os.WriteFile(src, []byte(cand.Render(e.row.Address, e.row.Size)), 0o644); err != nil { //nolint:gosec // G306: a candidate source
 				return usageError(stderr, "rounds: "+err.Error())
 			}
-			fmt.Fprintf(&list, "[[function]]\nname = %q\nsource = %q\naddress = \"0x%08x\"\nsize = %d\nflags = %q\n\n",
-				name, src, e.row.Address, e.row.Size, cand.Flags)
+			list.WriteString(gate.FunctionRow(gate.Function{Name: name, Source: src, Address: e.row.Address,
+				Size: e.row.Size, Flags: cand.Flags}, gate.RowFlags))
 			for _, h := range cand.Extra {
-				fmt.Fprintf(&list, "[[function]]\nname = \"%s%08x\"\nsource = %q\naddress = \"0x%08x\"\nsize = %d\nflags = %q\n\n",
-					prefix, h.Address, src, h.Address, h.Size, cand.Flags)
+				list.WriteString(gate.FunctionRow(gate.Function{Name: fmt.Sprintf("%s%08x", prefix, h.Address),
+					Source: src, Address: h.Address, Size: h.Size, Flags: cand.Flags}, gate.RowFlags))
 			}
 			files[name] = e
 		}
@@ -194,7 +194,7 @@ func runRounds(args []string, stdout, stderr io.Writer, runner gate.Runner) int 
 			if err != nil {
 				return usageError(stderr, "rounds: "+err.Error())
 			}
-			file := res.Function.Name + ".cpp"
+			file := res.Function.Name + gate.SourceExt(res.Function.Source)
 			if err := os.WriteFile(filepath.Join("accepted", file), raw, 0o644); err != nil { //nolint:gosec // G306: an accepted source
 				return usageError(stderr, "rounds: "+err.Error())
 			}

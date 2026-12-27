@@ -505,6 +505,24 @@ reddington-x86gate search --target <exe> --functions drafts.toml --compiler-dir 
 - **It repeats.** The same drafts, `--seed` and compiler give the same result, unless a compile ran into the time limit.
 - **It aims.** Visual C++ says which line each instruction comes from (`/Zd`, which does not change the code). Three changes in four go to
   the statements whose instructions the target does not have, and to their neighbours.
+- **It shakes.** Chance passes by many a function that is one certain change away. When it has given up on a function that is
+  no further than `--close` from the target, `search` makes every change that the table of rewrites has, one after the other: of
+  the nearest spelling first, then of the next ones and of the drafts, so that two and three changes come together too. It ends
+  after `--shake` spellings without progress, or when there is no change left to make. A function that ends after a hundred or two
+  has nothing left to try: it wants a rewrite that the table does not have.
+- **It can try everything in order instead.** `--depth N` makes every change, and every combination of up to N of them, on each
+  draft in place of the random search, and gives the same result each run. It leaves the random search out, and `--shake` belongs
+  to that search, so `--depth` with a `--shake` above 0 is refused, whether the shake is given as the flag or as
+  `REDDINGTON_X86GATE_SHAKE` (it has no settings file key). The default shake is not refused, and a shake of 0, from either
+  source, is taken.
+- **It groups what is left.** `faults.csv` beside `search.csv` lists each difference once, with the addresses that have it, the
+  most shared first. The size of a function does not split a group: a difference in length is not part of the fault, and code
+  that has the target's instructions and only another length is in the `order` group. The file is written when nothing is left
+  too, as its header alone.
+- **It says what is left.** The last column of `search.csv` is `order` when all instructions are the target's, `registers` when they
+  are but for their registers, and otherwise names the instructions that are missing (`-`) and too many (`+`).
+- **It sets names.** A source from another project calls functions by made-up addresses. When its instructions are the target's, the
+  addresses that the target has in their places are put in.
 - **Bounds.** A function is given up after `--tries` spellings without progress, and not searched at all when its nearest
   draft is further than `--furthest` away. A compile that takes far longer than the ones before it is stopped and its spellings
   left out: some send an old compiler into an endless loop. It never gets more than 20 seconds, and
@@ -534,6 +552,87 @@ Some habits of a compiler are not spellings of a value. Borland writes a jump to
 dead code behind it, so when the nearest spelling still differs, `search` tries it with that ending on each return and on
 all of them, for Borland only. It then tries the `permute` generator's line rewrites of that spelling, and the same
 source under the other switch sets common for the compiler: a function need not be built as its neighbours were.
+## `nearmiss`: gather the near misses
+
+Every search leaves its nearest spellings behind. `nearmiss` reads the folders of any number of searches and makes one list of what is
+worth another try:
+
+```sh
+reddington-x86gate nearmiss --run found1 --run found2 --functions .reddington/functions.toml --drafts drafts.toml --out near
+reddington-x86gate search ... --functions near/functions.toml --shake 6000 --out found3
+```
+
+- It keeps the three nearest spellings of each function that no run solved, that `--functions` does not hold and that came within
+  `--close` of the target. With `--drafts` the first drafts of those functions go in as well: a near spelling can have lost what
+  the target needs.
+- It prints how many functions have the same difference left, the largest group first, and `near/nearmiss.csv` has a row for each. A
+  group is a rewrite that is missing. Write one of its functions by hand, see what you did, and put that into the table of rewrites
+  with a test; the next search then solves the others. It compiles nothing and takes seconds.
+- `near/faults.csv`, which `search` writes too, lists each difference with the addresses that have it, the most shared first: the top
+  row is the next rewrite to add.
+- `search --depth 2` tries every rewrite, and pairs of them, on each draft in place of random ones, and gives the same result each
+  run. It does not go with `--shake`, which belongs to the random search.
+
+## `adopt`: use another project's decompiled C
+
+Somebody may have published a decompilation of the same program that does not build: a decompiler's output with names and types
+put in. `adopt` makes sources of it that `port` and `search` take:
+
+```sh
+reddington-x86gate adopt --target <exe> --functions .reddington/functions.toml --table tables/functions.csv \
+  --from ../other/src --types ../other/types.h --flags "/O2" --out adopted
+```
+
+Each `.c` file under `--from` holds one function. It becomes one source with the declarations it needs from `--types`: structures
+whole only where a member is used, decompiler types as plain ones, `__thiscall` functions as methods. A function with something in it that
+has no C (`CONCAT`, `unaff_EBX`) is left out; `refused.csv` says why.
+
+It also finds out which function of the target each one is. A label that kept its address settles that. What a settled function
+calls, and who calls it, narrows down the others, and the constants decide between what is left. `names.csv` has the result. It
+is a proposal: nothing is compiled.
+
+A source found in the target also gets the forms with ifs and loops that `draft` gives its own. With `--compiler` they are
+spelled for that compiler's dialect as `draft`'s are (below): `!!x` for a compiler older than `bool`, the string-instruction
+switch added to `--flags` for a source that calls a string function, the frameless switch and dead-code endings for Borland,
+and a second source as `.c` for a compiler that builds C and C++ differently. The sources of the program as it came stay `.cpp`.
+Without `--compiler`, nothing is added.
+
+- `all.toml` lists every source, as it came and in its best form. Give it to `port --solved`: that looks for equal code anywhere in the program, so it needs no pair.
+- `functions.toml` lists those found in the target and still open, with their sizes. Give it to `search`.
+
+Keep the other project's files and the folder that `adopt` writes out of the repository. Look at their licence before you use them.
+
+## Which stage asks which dialect field
+
+What a compiler wants spelled differently lives in one place, its dialect (`internal/adapters/x86/lift/dialect.go`). A catalog
+profile names its dialect in its own row (`Dialect` in `internal/adapters/x86/family/profile.go`); the start of an id decides
+only for an id the catalog does not hold. A stage never tests a compiler's name, its family or a file extension: it asks the
+dialect, or for the language of a source, `gate.SourceExt`.
+
+| Stage | Asks | For |
+|---|---|---|
+| `draft`, `adopt` | `NoBool`, `Intrinsics`, `Frameless`, `DeadJump`, `AlsoC` | `!!x` for a cast to `bool`; the string-instruction switch for a draft that calls a string function; the frameless switch for code that makes no frame; the same draft with dead code behind its returns; each draft a second time as `.c` |
+| `draft` only | `StackThis` | the object of a method passed on the stack (`adopt` reads the code for pairing and does not ask) |
+| `seeds`, `rounds` with `--lift` | `Arguments`, `Blocks`, `DeadJump` | how the lifter writes an argument, a forward branch and a jump to the next instruction |
+| `search` (`nearmiss` only reads what it wrote) | `SwitchSets`, `DeadJump` | the switch sets a near miss is tried under; the dead-code endings tried on the nearest spelling |
+| the gate under `search` | `LineInfo`, `Batches` | `/Zd` (which instruction comes from which line); forty spellings in one run. Both are Visual C++ only. Microsoft C 7.0 and the 386 compiler have neither, because nothing says that they take them |
+| the worker's flags generator | `VariedSets` of the profile | varies the switch set in a source's own header, one switch at a time (Microsoft C 7.0 only) |
+| `port`, `similar`, `twins`, `twinround` | nothing | they keep a candidate in its source's language (`SourceExt`) and spell nothing |
+
+Two things are not dialect fields and are the same for every compiler: `draft` adds `/Zp1` to a set when the source packed a
+structure, and `draft` and `adopt` read `/Gr` or `-Gr` in `--flags` as arguments in registers. Both are Microsoft spellings.
+Borland's pack switch (`-a1`) and its register convention (`-pr`) are not known to be the same thing, so they are left out
+until a measured compile confirms them.
+
+Known gap: one command uses two resolvers of the dialect. `draft`, `adopt` and `search` resolve it from `--compiler` as
+given, so a run that names none is spelled for as generic C (and `search` picks its switch sets as generic), while the gate
+under `search` resolves the profile that no name defaults to, which for the default Visual C++ profile asks for `/Zd` and
+batches. The two are not made one here, since that would change what a run without `--compiler` writes. Name the profile.
+`TestADefaultRunIsSpelledAsGenericAndCompiledAsItsDefaultProfile` pins today's behaviour, so a later fix shows as a change.
+
+`msvc-1.5` and `msvc-1.52` are older than `bool` and are spelled for it. So are `msvc-2.0` and `msvc-4.x`: Visual C++ 4.2 takes `bool`
+as a name for `int` that its headers define and has it as a type from 5.0. `msc-5.1`, `msc-6.0` and `quickc` are filed under the
+`msvc` family but are Microsoft C compilers, and name the `msc` dialect.
 
 ## `port`: use what another program already matched
 

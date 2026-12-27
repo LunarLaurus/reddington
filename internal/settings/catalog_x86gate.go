@@ -88,9 +88,24 @@ var (
 	// X86Tries is how long the search goes on without progress.
 	X86Tries = define(Spec{Key: "x86gate.tries", Command: "reddington-x86gate", Flag: "tries", Env: "REDDINGTON_X86GATE_TRIES", Kind: KindInt,
 		Default: "600", Help: "search: how many spellings in a row may bring no progress before a function is given up"})
+	// X86Depth replaces the random search with every change there is, this many rewrites deep.
+	X86Depth = define(Spec{Key: "x86gate.depth", Command: "reddington-x86gate", Flag: "depth", Kind: KindInt, Default: "0", FlagOnly: "a per-run argument",
+		Help: "search: try every rewrite, and combinations this deep, on each draft instead of random ones; leaves out the random search, so it is refused together with a --shake above 0, given as the flag or as REDDINGTON_X86GATE_SHAKE"})
 	// X86Furthest is the largest distance the search starts from.
 	X86Furthest = define(Spec{Key: "x86gate.furthest", Command: "reddington-x86gate", Flag: "furthest", Env: "REDDINGTON_X86GATE_FURTHEST",
 		Kind: KindInt, Default: "45", Help: "search: the largest distance from the target a draft is worth searching from"})
+	// X86Shake is how long the search goes on making every change in order.
+	X86Shake = define(Spec{Key: "x86gate.shake", Command: "reddington-x86gate", Flag: "shake", Env: "REDDINGTON_X86GATE_SHAKE", Kind: KindInt,
+		Default: "3000", Help: "search: when random changes have given up on a near miss, how many spellings in a row may bring no progress while every change is made in order; 0 leaves that out. Part of the random search, so a value above 0 from the flag or from this variable is refused together with --depth; the default is not"})
+	// X86Close is the largest distance that is a near miss.
+	X86Close = define(Spec{Key: "x86gate.close", Command: "reddington-x86gate", Flag: "close", Env: "REDDINGTON_X86GATE_CLOSE", Kind: KindInt,
+		Default: "10", Help: "search and nearmiss: the largest distance from the target that is a near miss"})
+	// X86Run is a folder that a search wrote.
+	X86Run = define(Spec{Key: "x86gate.run", Command: "reddington-x86gate", Flag: "run", Kind: KindList, FlagOnly: "a per-run argument",
+		Help: "nearmiss: the folder a search wrote; repeat for several"})
+	// X86Drafts is the list that the first search started from.
+	X86Drafts = define(Spec{Key: "x86gate.drafts", Command: "reddington-x86gate", Flag: "drafts", Kind: KindString, FlagOnly: "a per-run argument",
+		Help: "nearmiss: a function list of first drafts; those of the near misses go into the new list too"})
 	// X86Also names further switch sets that the search measures a function's drafts under.
 	X86Also = define(Spec{Key: "x86gate.also", Command: "reddington-x86gate", Flag: "also", Kind: KindList, FlagOnly: "it depends on the program",
 		Help: "search: another switch set some of the program's files were built with; a function is searched under the one its drafts come nearest with; repeat for several"})
@@ -100,6 +115,12 @@ var (
 	// X86Solved is a list of matched functions of another program.
 	X86Solved = define(Spec{Key: "x86gate.solved", Command: "reddington-x86gate", Flag: "solved", Kind: KindList, FlagOnly: "a per-run argument",
 		Help: "port: a function list of another program or release whose sources are tried on this one; repeat for several"})
+	// X86From is the folder of another project's sources.
+	X86From = define(Spec{Key: "x86gate.from", Command: "reddington-x86gate", Flag: "from", FlagOnly: "a per-run argument",
+		Help: "adopt: the folder of another project's decompiled C, one function in each .c file"})
+	// X86Types is the header of another project.
+	X86Types = define(Spec{Key: "x86gate.types", Command: "reddington-x86gate", Flag: "types", FlagOnly: "a per-run argument",
+		Help: "adopt: the header with that project's types, prototypes and globals"})
 	// X86Shard is the part of the work this process does.
 	X86Shard = define(Spec{Key: "x86gate.shard", Command: "reddington-x86gate", Flag: "shard", Default: "0/1", FlagOnly: "a per-run argument",
 		Help: "the part of the functions this process takes, i/n with i from 0; one process compiles one file at a time"})
@@ -118,6 +139,9 @@ var (
 	// X86Keep is how many neighbours similar lists.
 	X86Keep = define(Spec{Key: "x86gate.keep", Command: "reddington-x86gate", Flag: "keep", Env: "REDDINGTON_X86GATE_KEEP", Kind: KindInt, Default: "3",
 		Help: "how many matched functions to list per function"})
+	// X86MinScore is how close, in percent, a matched function must be for basedon to write a draft from it.
+	X86MinScore = define(Spec{Key: "x86gate.min_score", Command: "reddington-x86gate", Flag: "min-score", Env: "REDDINGTON_X86GATE_MIN_SCORE", Kind: KindInt, Default: "60",
+		Help: "basedon: the least score, in percent, of the matched function a draft is written from"})
 	// X86Out is the output path or folder of a subcommand.
 	X86Out = define(Spec{Key: "x86gate.out", Command: "reddington-x86gate", Flag: "out", FlagOnly: "a per-run output path",
 		Help: "where the subcommand writes its output (a file or a new folder, see docs/X86-GATE.md)"})

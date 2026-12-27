@@ -227,3 +227,60 @@ func TestATailJumpHasToGoToTheSameFunction(t *testing.T) {
 		t.Errorf("a jump to another function: verdict %+v", v)
 	}
 }
+
+// tabled is switchy with a gap of n bytes in front of its jump table, filled as given.
+func tabled(gap ...byte) movedCase {
+	c := switchy(switched())
+	c.labels[1].Code = append([]byte{0x48, 0xc3}, gap...)
+	return c
+}
+
+func TestTheGapInFrontOfAJumpTableIsNoCode(t *testing.T) {
+	// the code before the table is 0x11 bytes long, so 3 or 7 bytes lead to a multiple of four
+	for name, gap := range map[string][]byte{
+		"lea ecx,[ecx+0]": {0x8d, 0x49, 0x00}, "lea esp,[esp+0]": {0x8d, 0xa4, 0x24, 0, 0, 0, 0}, "mov edi,edi behind a nop": {0x90, 0x8b, 0xff},
+	} {
+		if v := movedCheck(t, tabled(gap...), true); !v.Moved {
+			t.Errorf("%s: verdict %+v", name, v)
+		}
+	}
+	for name, gap := range map[string][]byte{
+		"an instruction that does something": {0x8d, 0x49, 0x01}, "a gap that does not reach the table": {0x8b, 0xff, 0x40},
+		"another register": {0x8d, 0x40, 0x00}, "code behind the filling": {0x8b, 0xff, 0x40, 0xc3, 0x90, 0x90, 0x90},
+	} {
+		if v := movedCheck(t, tabled(gap...), true); v.Moved {
+			t.Errorf("%s was taken for padding: %+v", name, v)
+		}
+	}
+	unreached := branchy() // the same filling where no table follows
+	put(unreached.Code, 10, 0x8b, 0xff)
+	if v := movedCheck(t, movedCase{fn: unreached, target: movedAway()}, true); v.Moved {
+		t.Errorf("filling without a table: %+v", v)
+	}
+}
+
+func TestZerosInFrontOfAMovedJumpTableAreItsAlignment(t *testing.T) {
+	listed := func(edit func([]byte)) movedCase {
+		c := switched()                                                                         // the code ends at 0x0f; the table moves up to 0x10
+		addr := func(at, to int) { binary.LittleEndian.PutUint32(c[at:], 0x401000+uint32(to)) } //nolint:gosec // G115: a small offset
+		addr(9, 0x10)
+		addr(0x10, 0x0d)
+		addr(0x14, far)
+		c[0x0f] = 0
+		edit(c)
+		m := switchy(c)
+		m.size = 0x18
+		return m
+	}
+	if v := movedCheck(t, listed(func([]byte) {}), true); !v.Moved {
+		t.Errorf("one zero in front of the table: verdict %+v", v)
+	}
+	if v := movedCheck(t, listed(func(c []byte) { c[0x0f] = 1 }), true); v.Moved {
+		t.Errorf("a byte that is not zero: verdict %+v", v)
+	}
+	zeros := movedAway() // zeros with no table behind them are code that nothing compared
+	put(zeros, 14, 0, 0)
+	if v := movedCheck(t, movedCase{fn: branchy(), target: zeros, size: 16}, true); v.Moved {
+		t.Errorf("zeros without a table: verdict %+v", v)
+	}
+}

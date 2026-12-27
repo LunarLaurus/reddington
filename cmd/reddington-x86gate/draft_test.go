@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,6 +26,21 @@ func TestDraftWritesAListThatSearchTakes(t *testing.T) {
 	if err != nil || !strings.HasPrefix(string(got), "// 0x00401010 OPEN flags=/O2 size=4\ntypedef struct S1 S1;\n") || !strings.Contains(string(got), "return this->fc;") {
 		t.Errorf("draft (%v):\n%s", err, got)
 	}
+	list, _ := os.ReadFile("drafts/functions.toml")
+	wantList := ""
+	for _, f := range []struct {
+		address uint32
+		size    int
+	}{{0x401010, 4}, {0x401020, 5}, {0x401030, 6}, {0x401040, 18}} {
+		for i := 0; i < 4; i++ {
+			name := fmt.Sprintf("tl_%08x", f.address)
+			if i > 0 {
+				name += fmt.Sprintf("_%d", i)
+			}
+			wantList += symbolRow(name, fmt.Sprintf("fn_%08x", f.address), "src/"+name+".cpp", f.address, f.size, "/O2")
+		}
+	}
+	golden(t, "draft", string(list), wantList)
 	fns, err := gate.LoadFunctions("drafts/functions.toml", "")
 	if err != nil || len(fns) < 3 {
 		t.Errorf("%d entries (%v)", len(fns), err)

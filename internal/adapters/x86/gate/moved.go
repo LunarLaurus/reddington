@@ -37,15 +37,16 @@ type moved struct {
 	syms   symbolResolver
 	tables *dataTables
 
-	target  map[int]uint32 // object position of an instruction -> its address in the target
-	object  map[uint32]int // the reverse: the pairing is one to one
-	covered []bool         // object bytes the walk accounted for
-	pieces  map[uint32]int // target address -> length of each compared instruction or table entry
-	index   *indexTable    // the byte table loaded last, until the jump that uses it
-	sites   int            // fixups compared
-	entry   uint32         // the target address of the function under test
-	jumps   map[uint32]int // target address -> length of each unconditional jump the walk followed
-	learn   *learner       // set when the walk finds out what the names stand for instead of checking them
+	target  map[int]uint32  // object position of an instruction -> its address in the target
+	object  map[uint32]int  // the reverse: the pairing is one to one
+	covered []bool          // object bytes the walk accounted for
+	pieces  map[uint32]int  // target address -> length of each compared instruction or table entry
+	index   *indexTable     // the byte table loaded last, until the jump that uses it
+	sites   int             // fixups compared
+	entry   uint32          // the target address of the function under test
+	tableAt map[uint32]bool // target addresses of jump tables
+	jumps   map[uint32]int  // target address -> length of each unconditional jump the walk followed
+	learn   *learner        // set when the walk finds out what the names stand for instead of checking them
 }
 
 // indexTable is a table of bytes that selects the entry of a jump table: where it lies on both sides, and the address of the
@@ -75,7 +76,7 @@ func walkMoved(obj *object.Object, f object.Function, address uint32, size int, 
 	learn *learner) (string, int, bool) {
 	m := &moved{obj: obj, f: f, img: img, syms: syms, learn: learn, tables: newDataTables(), target: map[int]uint32{},
 		object: map[uint32]int{}, covered: make([]bool, len(f.Bytes)), pieces: map[uint32]int{}, entry: address,
-		jumps: map[uint32]int{}}
+		jumps: map[uint32]int{}, tableAt: map[uint32]bool{}}
 	// A pointer into the function anywhere but its entry has no fixed place in the target once its blocks moved.
 	m.tables.inline.moved = &movedFunction{segment: f.Segment, offset: f.Offset, size: uint32(len(f.Bytes)), name: f.Name} //nolint:gosec // G115: a function is at most MaxFunctionSize bytes
 	work := []pair{{0, address}}
@@ -294,6 +295,13 @@ func (m *moved) listedRange(address uint32, size int) string {
 	if err != nil {
 		return fmt.Sprintf("the target holds no %d bytes at 0x%08x, the size the function list gives", size, address)
 	}
+	// The tool puts zeros between the code it moved together and a jump table behind it, up to a multiple of four.
+	for at, n := range m.pieces {
+		off := int64(at) - int64(address)
+		for i := off - 1; n == 4 && m.tableAt[at] && at%4 == 0 && i >= max(0, off-3) && i < int64(size) && !held[i] && raw[i] == 0; i-- {
+			held[i] = true
+		}
+	}
 	end := size
 	for end > 0 && !held[end-1] && (raw[end-1] == 0x90 || raw[end-1] == 0xcc) {
 		end--
@@ -437,6 +445,7 @@ func (m *moved) fixup(fx object.Fixup, at int, to, found uint32) string {
 func (m *moved) jumpTable(at int, target, site uint32) ([]pair, string) {
 	bad := fmt.Sprintf("the jump table used at 0x%08x cannot be compared", site)
 	var entries []pair
+	m.tableAt[target] = true
 	for {
 		in := m.fixupsIn(at, 4)
 		if at < 0 || at+4 > len(m.f.Bytes) || len(in) != 1 || int(in[0].Offset) != at || in[0].Symbol != "" ||
@@ -472,12 +481,33 @@ func (m *moved) jumpTable(at int, target, site uint32) ([]pair, string) {
 	return entries, ""
 }
 
+// pads are the instructions without effect that Visual C++ fills a gap of two to seven bytes with (npad in its
+// listing.inc).
+var pads = [][]byte{
+	{0x8b, 0xff}, {0x8d, 0x49, 0x00}, {0x8d, 0x64, 0x24, 0x00}, {0x05, 0, 0, 0, 0},
+	{0x8d, 0x9b, 0, 0, 0, 0}, {0x8d, 0xa4, 0x24, 0, 0, 0, 0},
+}
+
+// filling is the length of the filling that code starts with, or 0.
+func filling(code []byte) int {
+	for _, p := range pads {
+		if bytes.HasPrefix(code, p) {
+			return len(p)
+		}
+	}
+	return 0
+}
+
 // leftOver returns the first byte of the object's function that the walk did not reach and that is neither padding nor a
 // jump the walk had no use for, or -1.
 func (m *moved) leftOver() int {
 	for i := 0; i < len(m.covered); {
 		if m.covered[i] || m.f.Bytes[i] == 0x90 || m.f.Bytes[i] == 0xcc {
 			i++
+			continue
+		}
+		if n := filling(m.f.Bytes[i:]); n > 0 && i+n < len(m.covered) && (i+n)%4 == 0 && len(m.fixupsIn(i+n, 4)) == 1 && m.covered[i+n] && len(m.fixupsIn(i, n)) == 0 {
+			i += n // in front of a jump table, and nothing runs into it: the walk would have come this way
 			continue
 		}
 		x, err := x86asm.Decode(m.f.Bytes[i:], 32)

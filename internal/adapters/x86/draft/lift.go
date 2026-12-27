@@ -1194,16 +1194,39 @@ func (l *lifter) choose(x *inst, going func(uint32) []*stmt) {
 		v = v.a
 	}
 	s := &stmt{kind: choose, v: l.use(v)}
+	other, rest := l.f.others[x.at]
+	number := l.f.number[x.at]
 	at := map[uint32]int{}
+	first := []int{} // the entry of the table that each arm has
 	for i, t := range to {
 		k, ok := at[t]
 		if !ok {
 			k = len(s.when)
 			at[t] = k
-			s.when = append(s.when, arm{body: going(t)})
+			s.when = append(s.when, arm{other: rest && t == other, body: going(t)})
+			first = append(first, k)
+			if number != nil {
+				first[k] = number[i]
+			}
 		}
-		s.when[k].values = append(s.when[k].values, int64(i)+bias)
+		if !s.when[k].other { // a value that goes where all the others go needs no case
+			s.when[k].values = append(s.when[k].values, int64(i)+bias)
+		}
 	}
+	// The compiler gives the entries of the table to the cases in the order in which the source has them.
+	order := make([]int, len(first))
+	for i := range order {
+		order[i] = i
+	}
+	sort.SliceStable(order, func(i, j int) bool { return first[order[i]] < first[order[j]] })
+	arms := make([]arm, 0, len(s.when)+1)
+	for _, i := range order {
+		arms = append(arms, s.when[i])
+	}
+	if _, ok := at[other]; rest && !ok {
+		arms = append(arms, arm{other: true, body: going(other)})
+	}
+	s.when = arms
 	l.emit(s)
 }
 

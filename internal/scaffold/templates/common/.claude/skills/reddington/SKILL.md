@@ -29,10 +29,13 @@ section the first time you use a command in a session.
 | match getters, setters, wrappers, constructors and destructors | `rounds` (`seeds` writes one round of it) |
 | match code that equals a matched function except for addresses | `twins` |
 | find the matched source to learn from | `similar` |
+| write drafts from the closest matched source, then `search` them | `basedon` |
 | get a first source for any other function | `draft` |
 | find handwritten functions and write their assembler sources | `asm` |
 | turn a draft that is close into a match (the permuter) | `search` |
+| gather the near misses of all searches, find the missing rewrite | `nearmiss`, then `search --shake` or `--depth` |
 | reuse the matches of another release or program | `port` |
+| use another project's decompiled C, even if it does not build | `adopt`, then `port` and `search` |
 | prove a whole list | `regress` |
 | prove the image, with the compiled bytes in it | `stitch` |
 
@@ -46,10 +49,20 @@ generator tries every single rewrite in order. A missing rewrite is a new row in
 2. `rounds`, then `twins`. They cost minutes. Run `twins` and `port` again whenever many new matches are in.
 3. `draft` for all the rest, then `search`, smallest functions first.
 4. `port` to the other release. `regress` on every list before a commit.
-5. Read `search.csv`. Sort what stayed open by its distance and look at the same fault in several functions. A fault
-   that many share belongs in `draft` or in the table of rewrites, with a regression test. Fix that before you write
-   one function by hand.
-6. Only then work on single functions by hand, first difference first.
+5. `nearmiss` the runs and `search` the near misses again with a larger `--shake`, or with `--depth 2` to try every
+   rewrite and every pair of them in place of chance (the two exclude each other). Look at the largest groups of what is
+   left in `faults.csv`, which groups by the instructions that are missing and not by the size. A fault that many share
+   belongs in `draft` or in the table of rewrites, with a regression test.
+6. Only then work on single functions by hand, first difference first. Each change you make by hand is a rewrite that
+   the table lacks: put it there, with a test, and search the others again.
+
+## The compiler decides the spelling
+
+Name the compiler with `--compiler` on `draft`, `adopt` and `search`. Its profile names a dialect, and each stage asks
+that dialect and nothing else: `draft` and `adopt` for `bool` or `!!`, the string-instruction switch, the frameless
+switch, dead-code endings and a second draft as C; `search` for the switch sets worth trying and the endings; the gate
+for line numbers and batches. Reddington's `docs/X86-GATE.md` has the table. A compiler habit that is missing is a
+field of the dialect, never a test of the compiler's name in a command.
 
 ## Traps
 

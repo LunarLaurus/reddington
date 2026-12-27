@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"time"
 )
 
 // sourceExts are the file extensions the tree scan reads.
@@ -136,6 +137,9 @@ func scanEntry(root, p string, d fs.DirEntry, err error) error {
 	if info.Size() > maxScanFile {
 		return &RefusedError{Token: "an oversize file (over 4 MiB)", Detail: p}
 	}
+	if cleanStamp(p, info) {
+		return nil
+	}
 	raw, err := os.ReadFile(p) //nolint:gosec // G304: p comes from walking the scratch tree the gate was told to scan
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -146,5 +150,45 @@ func scanEntry(root, p string, d fs.DirEntry, err error) error {
 	if why := ScanSource(raw); why != "" {
 		return &RefusedError{Token: why, Detail: filepath.ToSlash(p)}
 	}
+	rememberClean(p, info)
 	return nil
+}
+
+// Every compile scans the tree, and reading a folder of thousands of sources each time costs far more than the compile.
+// A file found clean is not read again while its stamp stays the same. The stamp holds the size and the time of
+// change, which anyone who writes the file can set back, so it also holds what a writer cannot set: the inode's own
+// change time and its identity (see fileStamp). Where the system gives no such fields, nothing is remembered and every
+// file is read on every scan. A file changed in the last settleTime is always read, so that a second write within the
+// clock's grain cannot pass unseen.
+const settleTime = 2 * time.Second
+
+var cleanFiles sync.Map // absolute path to stamp
+
+func cleanStamp(p string, info fs.FileInfo) bool {
+	now, ok := fileStamp(info)
+	if !ok {
+		return false
+	}
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return false
+	}
+	was, ok := cleanFiles.Load(abs)
+	return ok && was == now
+}
+
+func rememberClean(p string, info fs.FileInfo) {
+	now, ok := fileStamp(info)
+	if !ok || time.Since(info.ModTime()) <= settleTime || time.Since(time.Unix(0, now.inodeChanged)) <= settleTime {
+		return
+	}
+	if abs, err := filepath.Abs(p); err == nil {
+		cleanFiles.Store(abs, now)
+	}
+}
+
+// knownClean reports whether the file at p would pass on its earlier scan.
+func knownClean(p string) bool {
+	info, err := os.Lstat(p)
+	return err == nil && cleanStamp(p, info)
 }

@@ -5,11 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
+	"reddington/internal/adapters/x86/lift"
 	"reddington/internal/adapters/x86/object"
 	"reddington/internal/adapters/x86/pe"
 )
@@ -44,8 +46,22 @@ type Variants struct {
 	typical time.Duration
 }
 
-// variantsFile is the source each batch is written to, in the working directory.
-const variantsFile = "variants.cpp"
+// SourceExt is the extension a candidate of the source is written with: a compiler takes a .c file as C and any other
+// as C++.
+func SourceExt(source string) string {
+	if strings.EqualFold(filepath.Ext(source), ".c") {
+		return ".c"
+	}
+	return ".cpp"
+}
+
+// batchOf is how many spellings of fn one run takes. C has no namespaces to keep them apart.
+func (v *Variants) batchOf(fn Function) int {
+	if SourceExt(fn.Source) == ".c" {
+		return 1
+	}
+	return v.Batch
+}
 
 // maxBatch is how many spellings one run compiles at most.
 const maxBatch = 40
@@ -65,7 +81,7 @@ func NewVariants(cfg Config, run Runner) (*Variants, error) {
 		return nil, err
 	} else {
 		v.Contexts = prof.Contexts
-		if prof.Family == "msvc" {
+		if lift.DialectFor(prof.ID).Batches {
 			v.Batch = maxBatch
 		}
 	}
@@ -81,9 +97,10 @@ var errorLine = regexp.MustCompile(`(?m)\((\d+)\) : (?:fatal )?error`)
 // error means that the compiler could not be run or that the arguments were unusable.
 func (v *Variants) Compile(ctx context.Context, fn Function, texts []string) ([]Variant, error) {
 	var out []Variant
-	for from := 0; from < len(texts); from += v.Batch {
-		live := make([]int, 0, v.Batch)
-		for i := from; i < len(texts) && i < from+v.Batch; i++ {
+	size := v.batchOf(fn)
+	for from := 0; from < len(texts); from += size {
+		live := make([]int, 0, size)
+		for i := from; i < len(texts) && i < from+size; i++ {
 			if ScanForbidden([]byte(texts[i])) == "" {
 				live = append(live, i)
 			}
@@ -102,11 +119,12 @@ func (v *Variants) Compile(ctx context.Context, fn Function, texts []string) ([]
 func (v *Variants) batch(ctx context.Context, fn Function, texts []string, live []int) ([]Variant, error) {
 	cfg := v.cfg
 	cfg.Function = fn
-	cfg.Function.Source = variantsFile
+	file := "variants" + SourceExt(fn.Source)
+	cfg.Function.Source = file
 	cfg.lines = true
 	for try := 0; try < 8 && len(live) > 0; try++ {
-		src, starts := together(texts, live, v.Batch > 1)
-		if err := os.WriteFile(variantsFile, []byte(src), 0o600); err != nil {
+		src, starts := together(texts, live, v.batchOf(fn) > 1)
+		if err := os.WriteFile(file, []byte(src), 0o600); err != nil {
 			return nil, err
 		}
 		limited, cancel := context.WithTimeout(ctx, v.limit())
@@ -230,7 +248,7 @@ var variantName = regexp.MustCompile(`@v(\d+)@@`)
 
 // collect picks each spelling's function out of the object.
 func (v *Variants) collect(obj *object.Object, fn Function, texts []string, live, starts []int) ([]Variant, error) {
-	if v.Batch == 1 {
+	if v.batchOf(fn) == 1 {
 		f, err := Select(obj, fn)
 		if err != nil {
 			return nil, nil

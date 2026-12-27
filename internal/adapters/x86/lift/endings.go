@@ -1,6 +1,7 @@
 package lift
 
 import (
+	"bytes"
 	"fmt"
 	"regexp"
 	"strings"
@@ -11,6 +12,12 @@ var returnStatement = regexp.MustCompile(`\breturn\b[^;\n]*;`)
 
 // mostReturns bounds the sources Endings rewrites: a source with more returns gives too many variants to be worth a try.
 const mostReturns = 6
+
+// DeadJumpIn says whether code holds a jump to the next instruction that this compiler wrote for a return with dead
+// code behind it, so that Endings is worth trying.
+func (d Dialect) DeadJumpIn(code []byte) bool {
+	return d.DeadJump && bytes.Contains(code, []byte{0xeb, 0x00})
+}
 
 // Endings are the spellings of text that differ only in what follows its returns. Borland writes a jump to the next
 // instruction for a return with dead code behind it, which no reading of the values shows, so each return is tried with it,

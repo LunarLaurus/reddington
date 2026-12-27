@@ -200,8 +200,27 @@ func TestASwitchIsRead(t *testing.T) {
 		binary.LittleEndian.PutUint32(full[0x30+4*i:], to)
 	}
 	_, body := drafted(t, program(true, map[uint32][]byte{0: full}))
-	if !strings.Contains(body, "switch (p1) { case 0: case 2: goto L0040100c; case 1: goto L00401012; }") {
+	if !strings.Contains(body, "switch (p1) { case 0: case 2: goto L0040100c; case 1: goto L00401012; default: goto L0040101e; }") {
 		t.Errorf("%s", body)
+	}
+}
+
+func TestCasesStandInTheOrderOfTheTable(t *testing.T) {
+	// cmp ecx,3; ja other; xor eax,eax; mov al,[ecx+0x401040]; jmp [eax*4+0x401030]; 5; 6; other: 9
+	code := []byte{0x83, 0xf9, 0x03, 0x77, 0x1b, 0x33, 0xc0, 0x8a, 0x81, 0x40, 0x10, 0x40, 0x00, 0xff, 0x24, 0x85, 0x30, 0x10, 0x40, 0x00,
+		0xb8, 5, 0, 0, 0, 0xc3, 0xb8, 6, 0, 0, 0, 0xc3, 0xb8, 9, 0, 0, 0, 0xc3}
+	full := make([]byte, 0x44)
+	copy(full, code)
+	for i, to := range []uint32{0x40101a, 0x401020, 0x401014} { // the second entry is the default
+		binary.LittleEndian.PutUint32(full[0x30+4*i:], to)
+	}
+	copy(full[0x40:], []byte{2, 1, 0, 2})
+	_, body := drafted(t, program(true, map[uint32][]byte{0: full}))
+	if !strings.Contains(body, "switch (p1) { case 2: goto L0040101a; default: goto L00401020; case 0: case 3: goto L00401014; }") {
+		t.Errorf("%s", body)
+	}
+	if strings.Contains(body, "if (") {
+		t.Errorf("the test of the range is still there: %s", body)
 	}
 }
 

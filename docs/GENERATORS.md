@@ -87,6 +87,8 @@ the project's `verify_command` allows masked bytes (`--max-masked` above 0).
 | `join-conditions` | two `if` with one outcome -> `\|\|` or `&&` |
 | `split-condition` | the other way round |
 | `flip-if` | an `if` with its arms exchanged |
+| `arm-return` | a last `if`'s arm says a bare `return;`, or stops saying it |
+| `tail-out` | with an arm that leaves, the other arm's last statement moves behind the `if` |
 | `unwrap-else` | an `else` behind an arm that leaves, taken away or added |
 | `share-tail` | the last statement of both arms moves behind the `if`, or back |
 | `change-type` | another type for a local, parameter, member or result |
@@ -107,6 +109,20 @@ the project's `verify_command` allows masked bytes (`--max-masked` above 0).
 | `bit-fields` | masks and shifts of a flag word -> bit-fields |
 | `flag-word` | the other way round |
 | `empty-branch` | an `if` that does nothing goes |
+| `argument-type` | a parameter of a function that is called gets another plain type |
+| `wide-argument` | two arguments that are the halves of one 64-bit value become one `__int64` |
+| `own-parameter` | a local that nothing sets, and whose address is taken, is the parameter itself |
+| `return-value` | a function that returns nothing returns 0 or 1, or the other way round |
+| `choose-value` | `((a != 3) - 1 & -4) + 6` as `a != 3 ? 6 : 2` |
+| `test-copy` | `while (p) { q = p; ... }` as `while ((q = p) != 0) { ... }` |
+| `read-stored` | a value that was stored is read back from memory |
+| `step-parameter` | `v = p + e;` as `p += e;` |
+| `before-condition` | a value that an arm of an `if` reads is read in front of the `if` |
+| `one-structure` | two globals side by side become members of one structure |
+| `walk-list` | a walk to the end of a list whose first test the compiler made apart |
+| `step-walk` | a walk through memory whose first test the compiler made apart |
+| `move-case` | a case of a `switch` goes to another place in it |
+| `fill-loop` | `memset(p, 0, n * 4)` as a loop |
 | `step-inside` | `v = x; x += 1; f(v);` -> `f(x++);` |
 | `assign-inside` | `v = e; if (v == 0)` <-> `if ((v = e) == 0)` |
 | `fold-tail` | a tail that an arm repeats goes |

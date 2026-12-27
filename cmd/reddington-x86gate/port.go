@@ -182,7 +182,7 @@ func runPort(args []string, stdout, stderr io.Writer, runner gate.Runner) int {
 					continue
 				}
 				done[r.Address] = true
-				file := "accepted/" + fn.Name + ".cpp"
+				file := "accepted/" + fn.Name + gate.SourceExt(s.fn.Source)
 				if err := os.WriteFile(filepath.Join("..", filepath.FromSlash(file)), []byte(sourceHeader(fn, state)+note+text), 0o644); err != nil { //nolint:gosec // G306: a source
 					return fail(err)
 				}

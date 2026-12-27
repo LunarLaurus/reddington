@@ -286,6 +286,9 @@ func not(e *csrc.Expr) *csrc.Expr {
 	switch {
 	case e.Op == csrc.Unary && e.Text == "!":
 		return e.Kids[0]
+	case e.Op == csrc.Binary && (e.Text == "&&" || e.Text == "||"):
+		other := map[string]string{"&&": "||", "||": "&&"}[e.Text]
+		return csrc.Bin(other, not(e.Kids[0]), not(e.Kids[1]))
 	case e.Op == csrc.Binary && opposite[e.Text] != "":
 		return csrc.Bin(opposite[e.Text], e.Kids[0], e.Kids[1])
 	}

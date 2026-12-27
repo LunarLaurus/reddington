@@ -113,8 +113,10 @@ func runAsm(args []string, stdout, stderr io.Writer) int {
 				}
 				done[m.Address] = true
 				wrote++
-				fmt.Fprintf(&fl, "[[function]]\nname = \"asm_%08x\"\nsymbol = \"fn_%08x\"\nsource = %q\naddress = \"0x%08x\"\nsize = %d\n\n",
-					m.Address, m.Address, "src/"+name+".asm", m.Address, m.Size)
+				fl.WriteString(gate.FunctionRow(gate.Function{Name: fmt.Sprintf("asm_%08x", m.Address),
+					Symbol: fmt.Sprintf("fn_%08x", m.Address), Source: "src/" + name + ".asm", Address: m.Address,
+					Size: m.Size},
+					gate.RowSymbol))
 			}
 		}
 		fmt.Fprintf(&report, "0x%08x,%d,%s,%s\n", r.Address, r.Size, csvField(strings.Join(why, "; ")), csvField(note))

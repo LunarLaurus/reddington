@@ -41,23 +41,36 @@ func runSearch(args []string, stdout, stderr io.Writer, runner gate.Runner) int 
 	tries := c.set.Int(settings.X86Tries)
 	also := c.set.List(settings.X86Also)
 	furthest := c.set.Int(settings.X86Furthest)
+	depth := c.set.Int(settings.X86Depth)
 	seed := c.set.Int(settings.X86Seed)
+	shake := c.set.Int(settings.X86Shake)
+	near := c.set.Int(settings.X86Close)
 	shard := c.set.String(settings.X86Shard)
 	fail := func(err error) int { return usageError(stderr, "search: "+err.Error()) }
 	if err := parse(fs, args, c, namedFlag{"--out", out}); err != nil {
 		return fail(err)
 	}
 	part, parts, err := parseShard(*shard)
+	// A shake that is not the default came from the flag or from REDDINGTON_X86GATE_SHAKE: the setting has no settings
+	// file key, so those are its only two sources.
+	shakeGiven := c.set.Source(settings.X86Shake.Key) != "default"
 	switch {
 	case err != nil:
 		return fail(err)
+	case *depth > 0 && shakeGiven && *shake > 0:
+		return fail(fmt.Errorf("--depth and --shake exclude each other, whether --shake is given as a flag or as " +
+			"REDDINGTON_X86GATE_SHAKE: --depth tries every change in order, in place of the random search that " +
+			"--shake carries on after; give one of them, or --shake 0"))
 	case len(*c.includeDirs) > 0:
 		return fail(fmt.Errorf("a source that includes the project's headers is not supported"))
 	case *c.maxMasked != 0:
 		return fail(fmt.Errorf("only --max-masked 0 is searched for"))
 	case *tries < 1 || *furthest < 0:
 		return fail(fmt.Errorf("--tries must be 1 or more and --furthest 0 or more"))
+	case *shake < 0 || *near < 0:
+		return fail(fmt.Errorf("--shake and --close must be 0 or more"))
 	}
+	o := permute.Options{Seed: int64(*seed), Tries: *tries, Furthest: float64(*furthest), Shake: *shake, Close: float64(*near), Loose: loose}
 	*c.fromNames = true
 	cfg, fns, err := c.load(stderr)
 	if err != nil {
@@ -78,23 +91,26 @@ func runSearch(args []string, stdout, stderr io.Writer, runner gate.Runner) int 
 	if err != nil {
 		return fail(err)
 	}
+	dialect := lift.DialectFor(cfg.Compiler)
 	var report strings.Builder
-	report.WriteString("address,size,verdict,first,best,tried,flags,file\n")
+	report.WriteString("address,size,verdict,first,best,tried,flags,file,left\n")
 	same, moved, open := 0, 0, 0
 	total := map[string]permute.Record{}
+	faults := map[string][]string{}
 	for i, w := range work {
 		if i%parts != part {
 			continue
 		}
-		res, err := searchOne(cfg, v, w, starts, runner, *tries, float64(*furthest), int64(*seed), *also, lift.DialectFor(cfg.Compiler).Switches())
+		res, w, err := searchBoth(w, func(w *drafts) (searched, error) {
+			return searchOne(cfg, v, w, starts, runner, o, *also, dialect, *depth)
+		})
 		if err != nil {
 			return fail(err)
 		}
 		_, _ = fmt.Fprintf(stdout, "%s 0x%08x %d %s %s; distance %.1f to %.1f, %d spellings\n", w.fn.Name, w.fn.Address, w.fn.Size,
 			res.word, res.detail, res.first, res.best, res.tried)
 		for name, n := range res.rewrites {
-			t := total[name]
-			total[name] = permute.Record{Tried: t.Tried + n.Tried, Nearer: t.Nearer + n.Nearer, Kept: t.Kept + n.Kept}
+			total[name] = total[name].Add(n)
 		}
 		file := ""
 		if res.source != "" {
@@ -107,22 +123,35 @@ func runSearch(args []string, stdout, stderr io.Writer, runner gate.Runner) int 
 			default:
 				folder = "nearest"
 			}
-			file = folder + "/" + w.fn.Name + ".cpp"
+			file = folder + "/" + w.fn.Name + gate.SourceExt(w.fn.Source)
 			if err := os.WriteFile(filepath.Join("..", filepath.FromSlash(file)), []byte(res.source), 0o644); err != nil { //nolint:gosec // G306: a source
 				return fail(err)
 			}
 		}
 		if res.word != "SAME" && res.word != "SAME-MOVED" {
 			open++
+			if res.left != "" {
+				fault := faultOf(res.left)
+				faults[fault] = append(faults[fault], fmt.Sprintf("0x%08x", w.fn.Address))
+				if err := os.WriteFile(filepath.Join("..", "faults.csv"), []byte(faultTable(faults)), 0o644); err != nil { //nolint:gosec // G306: a report
+					return fail(err)
+				}
+			}
 		}
-		fmt.Fprintf(&report, "0x%08x,%d,%s,%.1f,%.1f,%d,%s,%s\n", w.fn.Address, w.fn.Size, res.word, res.first, res.best, res.tried,
-			csvField(res.flags), file)
+		fmt.Fprintf(&report, "0x%08x,%d,%s,%.1f,%.1f,%d,%s,%s,%s\n", w.fn.Address, w.fn.Size, res.word, res.first, res.best, res.tried,
+			csvField(res.flags), file, csvField(res.left))
 		// Written as it goes, so that a run which is stopped leaves what it found.
 		if err := os.WriteFile(filepath.Join("..", "search.csv"), []byte(report.String()), 0o644); err != nil { //nolint:gosec // G306: a report
 			return fail(err)
 		}
 	}
 	if err := os.WriteFile(filepath.Join("..", "rewrites.csv"), []byte(rewritesTable(total)), 0o644); err != nil { //nolint:gosec // G306: a report
+		return fail(err)
+	}
+	// With nothing open there are no faults, and the file says so with its header, as nearmiss's does.
+	faultsPath := filepath.Join("..", "faults.csv")
+	err = os.WriteFile(faultsPath, []byte(faultTable(faults)), 0o644) //nolint:gosec // G306: a report
+	if err != nil {
 		return fail(err)
 	}
 	line := fmt.Sprintf("%d functions searched: %d SAME", same+moved+open, same)
@@ -155,15 +184,19 @@ func rewritesTable(total map[string]permute.Record) string {
 	return b.String()
 }
 
+// depthBeam is how many of the nearest spellings --depth goes on from.
+const depthBeam = 12
+
 // maxEndless is how many compiles of one function may run into the time limit before it is given up: with some functions
 // nearly every spelling sends the compiler into an endless loop.
 const maxEndless = 12
 
-// drafts is a function and the sources to start from.
+// drafts is a function and the sources to start from, all in one language.
 type drafts struct {
 	fn     gate.Function
 	texts  []string
 	faults []string
+	other  *drafts // the drafts in the other language, which compile differently
 }
 
 // files reads the drafts of one function, when its turn comes: a list can hold tens of thousands of them.
@@ -182,7 +215,7 @@ func (w *drafts) files() []*csrc.File {
 }
 
 // draftsOf reads the sources of a list, the smallest function first. Entries with the same address are drafts of one
-// function; the first one's name and switches are used.
+// function; those of each language are kept apart, and the first one's name and switches are used.
 func draftsOf(fns []gate.Function) []*drafts {
 	at := map[uint32]*drafts{}
 	var out []*drafts
@@ -192,6 +225,11 @@ func draftsOf(fns []gate.Function) []*drafts {
 			w = &drafts{fn: fn}
 			at[fn.Address] = w
 			out = append(out, w)
+		} else if gate.SourceExt(fn.Source) != gate.SourceExt(w.fn.Source) {
+			if w.other == nil {
+				w.other = &drafts{fn: fn}
+			}
+			w = w.other
 		}
 		raw, err := os.ReadFile(fn.Source)
 		if err != nil {
@@ -248,16 +286,47 @@ func nearestSet(sets []string, files []*csrc.File, measure func(set, text string
 // nearly is the distance up to which a function is worth trying below headers.
 const nearly = 8
 
+// loose is how much further off than the nearest spelling another one may be for the search to make all its changes
+// too: a change that comes first of two often looks worse until the second is made.
+const loose = 6
+
 type searched struct {
 	word, detail, source string
+	left                 string
 	flags                string
 	rewrites             map[string]permute.Record
 	first, best          float64
 	tried                int
 }
 
-func searchOne(cfg gate.Config, v *gate.Variants, w *drafts, starts map[uint32]bool, runner gate.Runner, tries int, furthest float64,
-	seed int64, also, sets []string) (searched, error) {
+// searchBoth searches the drafts of each language until one is equal, and gives the nearer result with the drafts it
+// came from, whose name and extension it is written under.
+func searchBoth(w *drafts, search func(*drafts) (searched, error)) (searched, *drafts, error) {
+	res, err := search(w)
+	if err != nil || w.other == nil || res.equal() {
+		return res, w, err
+	}
+	next, err := search(w.other)
+	if err != nil {
+		return searched{}, w, err
+	}
+	tried, rewrites := res.tried+next.tried, map[string]permute.Record{}
+	for _, m := range []map[string]permute.Record{res.rewrites, next.rewrites} {
+		for name, n := range m {
+			rewrites[name] = rewrites[name].Add(n)
+		}
+	}
+	if next.equal() || next.source != "" && (res.source == "" || next.best < res.best) {
+		res, w = next, w.other
+	}
+	res.tried, res.rewrites = tried, rewrites
+	return res, w, nil
+}
+
+func (s searched) equal() bool { return s.word == "SAME" || s.word == "SAME-MOVED" }
+
+func searchOne(cfg gate.Config, v *gate.Variants, w *drafts, starts map[uint32]bool, runner gate.Runner, o permute.Options,
+	also []string, dialect lift.Dialect, depth int) (searched, error) {
 	files := w.files()
 	if len(files) == 0 {
 		return searched{word: "REFUSED", flags: w.fn.Flags, detail: strings.Join(w.faults, "; ")}, nil
@@ -276,9 +345,16 @@ func searchOne(cfg gate.Config, v *gate.Variants, w *drafts, starts map[uint32]b
 		}
 		out := make([]permute.Compiled, len(done))
 		for i, d := range done {
-			out[i] = permute.Compiled{Index: d.Index, Code: distance.Against{Code: distance.ObjectCode(d.Function), Target: target}, Line: lineOf(d.Function.Lines), Equal: func() bool {
+			code := distance.Against{Code: distance.ObjectCode(d.Function), Target: target, Gap: len(d.Function.Bytes) - fn.Size}
+			out[i] = permute.Compiled{Index: d.Index, Code: code, Line: lineOf(d.Function.Lines), Equal: func() bool {
 				res := v.Judge(fn, d)
 				return res.Same || res.Moved
+			}, Fixed: func() []string {
+				var out []string
+				for _, way := range code.Named(v.Image().Contains) {
+					out = append(out, renamed(texts[d.Index], way))
+				}
+				return out
 			}}
 		}
 		return out, nil
@@ -299,12 +375,21 @@ func searchOne(cfg gate.Config, v *gate.Variants, w *drafts, starts map[uint32]b
 		fn.Flags = set
 	}
 	compile := func(texts []string) ([]permute.Compiled, error) { return compileWith(fn, texts) }
-	o := permute.Options{Seed: seed ^ int64(fn.Address), Tries: tries, Batch: v.Batch, Furthest: furthest}
-	res, err := permute.Search(o, files, compile)
+	o.Seed, o.Batch = o.Seed^int64(fn.Address), v.Batch
+	if raw, err := v.Image().ReadAt(fn.Address, fn.Size); err == nil && dialect.DeadJumpIn(raw) {
+		o.Also = dialect.Endings
+	}
+	var res permute.Result
+	var err error
+	if depth > 0 {
+		res, err = permute.ByDepth(o, files, compile, depthBeam, depth)
+	} else {
+		res, err = permute.Search(o, files, compile)
+	}
 	if err != nil {
 		return searched{}, err
 	}
-	s := searched{word: "DIFFERENT", rewrites: res.Rewrites, flags: fn.Flags, first: res.First, best: res.Best, tried: res.Tried, detail: "no equal spelling found"}
+	s := searched{word: "DIFFERENT", rewrites: res.Rewrites, flags: fn.Flags, first: res.First, best: res.Best, tried: res.Tried, left: res.Left, detail: "no equal spelling found"}
 	if res.Source == "" {
 		s.detail = "no draft compiles"
 		return s, nil
@@ -315,7 +400,7 @@ func searchOne(cfg gate.Config, v *gate.Variants, w *drafts, starts map[uint32]b
 		if err != nil {
 			return searched{}, err
 		}
-		o.Tries = min(tries, 300)
+		o.Tries = min(o.Tries, 300)
 		if text, err = permute.Shorten(o, f, compile); err != nil {
 			return searched{}, err
 		}
@@ -353,7 +438,7 @@ func searchOne(cfg gate.Config, v *gate.Variants, w *drafts, starts map[uint32]b
 		return searched{}, err
 	}
 	if !verdict.Same && !verdict.Moved {
-		other, at, ok, err := sweep(cfg.Compiler, text, fn, sets, max(v.Batch, 1), compileWith)
+		other, at, ok, err := sweep(dialect, text, fn, dialect.Switches(), max(v.Batch, 1), compileWith)
 		if err != nil && !errors.Is(err, permute.ErrStop) {
 			return searched{}, err
 		}
@@ -370,8 +455,10 @@ func searchOne(cfg gate.Config, v *gate.Variants, w *drafts, starts map[uint32]b
 	state, note := "OPEN", ""
 	switch {
 	case verdict.Same && verdict.Masked == 0:
+		s.left = ""
 		s.word, s.detail, state = "SAME", verdict.Reason, "MATCH"
 	case verdict.Moved:
+		s.left = ""
 		s.word, s.detail, note = "SAME-MOVED", verdict.Reason, movedNote
 	case res.Found:
 		s.detail = "the search took it for equal, the gate did not: " + verdict.Reason
@@ -397,7 +484,7 @@ func sourceHeader(fn gate.Function, state string) string {
 
 // checkText runs the whole gate on a source, from a file in the working directory.
 func checkText(cfg gate.Config, fn gate.Function, text string, runner gate.Runner) (gate.Verdict, error) {
-	const file = "candidate.cpp"
+	file := "candidate" + gate.SourceExt(fn.Source)
 	if err := os.WriteFile(file, []byte(sourceHeader(fn, "OPEN")+text), 0o600); err != nil {
 		return gate.Verdict{}, err
 	}

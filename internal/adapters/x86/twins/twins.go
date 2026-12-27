@@ -133,17 +133,27 @@ var (
 // other than one header, or naming an address pairs does not hold, is refused, so a candidate never keeps a reference that
 // belongs to the matched function.
 func Rewrite(src string, from, to uint32, size int, pairs map[uint32]uint32) (string, error) {
+	out, missing, err := Rebase(src, from, to, size, pairs)
+	if err == nil && len(missing) > 0 {
+		return "", fmt.Errorf("the source names %s, which the twin's code does not refer to", strings.Join(missing, ", "))
+	}
+	return out, err
+}
+
+// Rebase is Rewrite for a function that is only close to the matched one: a name whose address pairs does not hold is
+// kept and returned in missing, for a search or a person to settle.
+func Rebase(src string, from, to uint32, size int, pairs map[uint32]uint32) (string, []string, error) {
 	headers := headerLine.FindAllStringSubmatchIndex(src, -1)
 	if len(headers) != 1 {
-		return "", fmt.Errorf("the source has %d header lines, want 1", len(headers))
+		return "", nil, fmt.Errorf("the source has %d header lines, want 1", len(headers))
 	}
 	h := headers[0]
 	if got, _ := strconv.ParseUint(src[h[2]:h[3]], 16, 32); uint32(got) != from {
-		return "", fmt.Errorf("the header names 0x%s, not 0x%08x", src[h[2]:h[3]], from)
+		return "", nil, fmt.Errorf("the header names 0x%s, not 0x%08x", src[h[2]:h[3]], from)
 	}
 	own := fmt.Sprintf("fn_%08x", from)
 	if strings.Contains(src, "::"+own) && strings.Count(src, own) < 2 {
-		return "", fmt.Errorf("%s is a member function declared outside this file; a twin would need that declaration too", own)
+		return "", nil, fmt.Errorf("%s is a member function declared outside this file; a twin would need that declaration too", own)
 	}
 	header := fmt.Sprintf("// 0x%08x %s%s", to, src[h[4]:h[5]], sizeField.ReplaceAllString(src[h[6]:h[7]], fmt.Sprintf("size=%d", size)))
 	body := src[:h[0]] + header + src[h[1]:]
@@ -163,8 +173,5 @@ func Rewrite(src string, from, to uint32, size int, pairs map[uint32]uint32) (st
 		missing = append(missing, name)
 		return name
 	})
-	if len(missing) > 0 {
-		return "", fmt.Errorf("the source names %s, which the twin's code does not refer to", strings.Join(missing, ", "))
-	}
-	return out, nil
+	return out, missing, nil
 }
