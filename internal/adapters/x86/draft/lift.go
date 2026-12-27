@@ -443,6 +443,11 @@ func (l *lifter) put(r int, v *value, high bool) {
 
 // ---- memory
 
+// exceptionChain reports whether m is fs:[0], the head of the thread's chain of exception frames.
+func exceptionChain(m x86asm.Mem) bool {
+	return m.Segment == x86asm.FS && m.Base == 0 && m.Index == 0 && m.Disp == 0
+}
+
 // place is where a memory operand lies.
 type place struct {
 	stack bool // off is an offset in the frame
@@ -671,6 +676,9 @@ func resized(v *value, size int) *value {
 }
 
 func (l *lifter) load(m x86asm.Mem, size int) *value {
+	if exceptionChain(m) {
+		return number(0, size) // the compiler writes the exception frame itself: the source has no line for it
+	}
 	q := l.place(m)
 	if q.stack {
 		off := int(q.off)
@@ -694,6 +702,9 @@ func (l *lifter) load(m x86asm.Mem, size int) *value {
 }
 
 func (l *lifter) store(m x86asm.Mem, v *value, size int) {
+	if exceptionChain(m) {
+		return // the compiler writes the exception frame itself: the source has no line for it
+	}
 	q := l.place(m)
 	if q.stack {
 		off := int(q.off)

@@ -205,6 +205,23 @@ func TestASwitchIsRead(t *testing.T) {
 	}
 }
 
+// TestTheExceptionChainIsNotAVariable drafts a function that reads and writes fs:[0], the head of the thread's chain of
+// exception frames. The compiler writes that frame itself, so the draft has no line for it; other segments are refused.
+func TestTheExceptionChainIsNotAVariable(t *testing.T) {
+	// mov eax,fs:[0]; mov fs:[0],ecx; mov eax,1; ret
+	code := []byte{0x64, 0xa1, 0, 0, 0, 0, 0x64, 0x89, 0x0d, 0, 0, 0, 0, 0xb8, 1, 0, 0, 0, 0xc3}
+	head, body := drafted(t, program(true, map[uint32][]byte{0: code}))
+	if !strings.Contains(body, "return 1;") || strings.Count(body, ";") != 1 ||
+		strings.Contains(head+body, "g_00000000") {
+		t.Errorf("%s\n%s", head, body)
+	}
+	// mov eax,fs:[4]; ret: another field of the thread's block stays refused.
+	if _, err := program(true, map[uint32][]byte{0: {0x64, 0xa1, 4, 0, 0, 0, 0xc3}}).Draft(0x401000); err == nil ||
+		!strings.Contains(err.Error(), "segment FS") {
+		t.Errorf("fs:[4]: error %v, want a refused segment", err)
+	}
+}
+
 func TestWhatCannotBeReadIsRefusedWithAReason(t *testing.T) {
 	for name, c := range map[string]struct {
 		code []byte
