@@ -234,6 +234,7 @@ the source headers. Nothing updates this table; each row is as of its date.
 | [Config schema](docs/config-schema.md) | What a decomp repo must put in `config.toml` |
 | [Quickstart](docs/quickstart.md) | Contributor walkthrough: download, first run, tidy-up |
 | [Client](docs/client.md) | Flags, trust prompt, tidy-up, offline bundle |
+| [Working on a project](docs/working-on-a-project.md) | Branches, what counts as progress, and Reddington's faults |
 | [Server](docs/server.md) | Endpoints, keys, ledger and metrics |
 | [Architecture](docs/ARCHITECTURE.md) | The components, how data flows through them, and the invariants |
 | [Protocol](docs/protocol.md) | Canonical JSON, signatures, sharding, rows |

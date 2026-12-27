@@ -35,6 +35,12 @@ reddington-x86gate regress --target orig/@@EXE@@ \
 
 Only `SAME` counts.
 
+## Contributing
+
+Work is handed in as Reddington's [working on a project][guide] describes.
+
+[guide]: https://github.com/LunarLaurus/reddington/blob/main/docs/working-on-a-project.md
+
 ## Progress
 
 ```sh

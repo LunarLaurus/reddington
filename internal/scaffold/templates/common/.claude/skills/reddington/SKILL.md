@@ -62,3 +62,16 @@ generator tries every single rewrite in order. A missing rewrite is a new row in
 - A draft that does not compile is a fault of `draft`. Count them; do not skip them.
 - One process per CPU core, each with its own `--shard i/n` and `--out`.
 - A command that stops early has still written what it found: read its output folder before you run it again.
+
+## Handing work in
+
+Reddington's `docs/working-on-a-project.md` (a file of Reddington's repository, not of this one) has the full rules.
+In short:
+
+- Results that Reddington proves (`rounds`, the client) reach `main` by landing, with no pull request by hand.
+- Work done by hand goes on a branch named `agent/<topic>`, committed and pushed regularly. Never push to `main`,
+  never merge, and open a pull request only when the maintainer asks.
+- `SAME` is a match. A lower `DISTANCE` for a function that is still `DIFFERENT` is progress too: commit it, and quote
+  the old and the new DISTANCE line in the message.
+- When Reddington itself is wrong, write the case in `reddington/GAPS.md`, and put any fix as a `git format-patch` file
+  in `reddington/patches/`.

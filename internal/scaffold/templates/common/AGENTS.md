@@ -10,7 +10,7 @@ Before any matching work, and before you write a tool, use the skill
 ## Start of a session
 
 Put your own `@@EXE@@` in `orig/`. If it is missing, say so. Do not do matching work against another file.
-Do not download the game or a compiler: the maintainer supplies both.
+Bring your own copy of the game and of the compiler. Do not download either.
 
 ## This repository is public
 
@@ -18,7 +18,7 @@ Do not download the game or a compiler: the maintainer supplies both.
 - Never commit internal host names, addresses, home paths or credentials.
 - Never write the maintainer's name, email address or other personal details anywhere in this repository, its
   history, issues or pull requests. Use the public handle `@@OWNER@@`, or "the maintainer".
-- Pushing, opening pull requests and posting on other people's repositories need the maintainer's yes.
+- Posting on other people's repositories needs the maintainer's yes.
 
 ## Matching one function
 
