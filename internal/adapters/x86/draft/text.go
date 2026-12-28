@@ -490,6 +490,23 @@ func (w *writer) call(v *value) *csrc.Expr {
 	args := v.args
 	var callee *csrc.Expr
 	switch {
+	case c.member != nil:
+		b := cast("class "+c.member.class+" *", w.expr(args[0]))
+		callee = &csrc.Expr{Op: csrc.Arrow, Text: c.member.method, Kids: []*csrc.Expr{b}}
+		e := &csrc.Expr{Op: csrc.Call, Kids: []*csrc.Expr{callee}}
+		for i, a := range args[1:] {
+			t, x := c.member.params[i], w.expr(a)
+			if ref, ok := strings.CutSuffix(t, " &"); ok {
+				x = &csrc.Expr{Op: csrc.Unary, Text: "*", Kids: []*csrc.Expr{cast(ref+" *", x)}}
+			} else if t != "int" {
+				x = cast(t, x)
+			}
+			e.Kids = append(e.Kids, x)
+		}
+		if t := c.member.ret; t != "int" && t != "void" {
+			return cast("int", e)
+		}
+		return e
 	case c.method:
 		b := w.expr(args[0])
 		if !w.pointer(args[0]) || args[0].kind == constant || w.untyped(args[0]) || b.Op == csrc.Cast && b.Text == "int" {
@@ -813,7 +830,7 @@ func (l *lifter) file(body []*stmt) *csrc.File {
 	}
 	for _, k := range keys {
 		c := l.callees[k]
-		if c.method || c.pointer != nil || c.address == l.entry {
+		if c.member != nil || c.method || c.pointer != nil || c.address == l.entry {
 			continue
 		}
 		it := &csrc.Item{Kind: csrc.Proto, Ret: w.typeName(c.ret, c.retSize, false), V: csrc.Var{Name: c.name}, Text: "(" + w.types(c, 0) + ");"}
@@ -896,9 +913,70 @@ func (l *lifter) file(body []*stmt) *csrc.File {
 	for _, name := range fields {
 		f.Items = append(f.Items, w.bits[name])
 	}
+	f.Items = append(f.Items, l.importedClasses()...)
 	f.Items = append(append(f.Items, structs...), after...)
 	f.Convert()
 	return f
+}
+
+// importedClasses declares every class whose imported members the function calls, after the names their types use.
+func (l *lifter) importedClasses() []*csrc.Item {
+	members := map[string][]*memberImport{}
+	named := map[string]string{} // name -> class or struct
+	for _, c := range l.callees {
+		m := c.member
+		if m == nil {
+			continue
+		}
+		members[m.class] = append(members[m.class], m)
+		named[m.class] = "class"
+	}
+	for _, list := range members {
+		for _, m := range list {
+			for _, t := range append([]string{m.ret}, m.params...) {
+				if f := strings.Fields(strings.TrimPrefix(t, "const ")); len(f) > 1 && (f[0] == "class" || f[0] == "struct") && named[f[1]] == "" {
+					named[f[1]] = f[0]
+				}
+			}
+		}
+	}
+	names := make([]string, 0, len(named))
+	for n := range named {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	var out []*csrc.Item
+	for _, n := range names {
+		out = append(out, &csrc.Item{Kind: csrc.Raw, Text: named[n] + " " + n + ";"})
+	}
+	for _, n := range names {
+		list := members[n]
+		if list == nil {
+			continue
+		}
+		sort.Slice(list, func(i, j int) bool {
+			return list[i].method+strings.Join(list[i].params, ",") < list[j].method+strings.Join(list[j].params, ",")
+		})
+		// A class and a struct differ only in the names of types that point to them, and those come from the forward
+		// declarations above; public members of a struct declare the same symbols as public members of a class.
+		it := &csrc.Item{Kind: csrc.Struct, Head: named[n] + " __declspec(dllimport) " + n}
+		seen := ""
+		for _, m := range list {
+			params := strings.Join(m.params, ", ")
+			if params == "" {
+				params = "void"
+			}
+			decl := m.ret + " " + m.method + "(" + params + ")"
+			if decl != seen {
+				it.Members, seen = append(it.Members, csrc.Var{Raw: decl}), decl
+			}
+		}
+		if named[n] == "class" {
+			it.Members[0].Raw = "public: " + it.Members[0].Raw
+		}
+		out = append(out, it)
+	}
+	return out
 }
 
 func (w *writer) structure(n *node, own *csrc.Func) *csrc.Item {

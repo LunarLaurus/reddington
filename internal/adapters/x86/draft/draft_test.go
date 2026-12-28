@@ -33,7 +33,7 @@ func program(fast bool, pieces map[uint32][]byte, options ...Option) *Program {
 		copy(m.code[off:], b)
 		starts = append(starts, 0x401000+off)
 	}
-	return NewProgram(m, starts, map[uint32]string{0x410100: "malloc", 0x410104: "CloseHandle", 0x410108: "strchr"}, fast, options...)
+	return NewProgram(m, starts, map[uint32]string{0x410100: "malloc", 0x410104: "CloseHandle", 0x410108: "strchr", 0x41010c: "?Add@CThing@@QAEHH@Z"}, fast, options...)
 }
 
 func call(at, to uint32) []byte {
@@ -352,6 +352,21 @@ func TestACallThroughTheObjectsTableIsAVirtualMethod(t *testing.T) {
 	head, body := drafted(t, program(false, map[uint32][]byte{0: code}))
 	if !strings.Contains(body, "return p1->f4->vf1(3);") || !strings.Contains(head, "{ virtual void vf0(void); virtual int vf1(int); };") {
 		t.Errorf("%s\n%s", head, body)
+	}
+}
+
+func TestAnImportedMemberIsCalledOnItsObject(t *testing.T) {
+	// mov ecx,[esp+4]; push 3; call [0x41010c]; ret
+	code := []byte{0x8b, 0x4c, 0x24, 0x04, 0x6a, 0x03, 0xff, 0x15, 0x0c, 0x01, 0x41, 0x00, 0xc3}
+	p := program(false, map[uint32][]byte{0: code})
+	_, body := drafted(t, p)
+	fs, err := p.Draft(0x401000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if all := fs[0].String(); !strings.Contains(body, "return ((class CThing *)p1)->Add(3);") ||
+		!strings.Contains(all, "class __declspec(dllimport) CThing { public: int Add(int); };") {
+		t.Errorf("%s", all)
 	}
 }
 

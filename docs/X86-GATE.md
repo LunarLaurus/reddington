@@ -469,6 +469,12 @@ how the program's functions are called: arguments on the stack, an object in `ec
   function's work: a conditional jump leads to it, or it reads a register no caller fills, or takes off the stack what it did
   not put there. `refused.csv` calls it `a block of another function`. `search` and `port` treat such an address as part
   of the function that jumps to it. A called address that the table lacks is taken for a function.
+- **Imported C++ members.** A call through the import table to a public, non-virtual member that is exported under its
+  Microsoft C++ name (`?Add@CThing@@QAEHH@Z`) is written as a call on its object: the class is declared
+  `class __declspec(dllimport) CThing { public: int Add(int); };` and the call is `((class CThing *)p1)->Add(3)`. Only
+  members with a plain class name and parameters and a result of the basic types, pointers and references are read; any
+  other imported name is called as a free function, as before. A member that the function calls on its own incoming
+  `ecx`, or with more arguments than it pushed, makes the function refused.
 - **A draft is a guess.** Names, and types that the code does not show, are invented. What cannot be told for certain is said
   approximately, because a wrong draft costs a few compiles: only the gate accepts a source.
 - **Output.** `src/` holds up to eight drafts of a function: with and without a returned value, with a value read twice or

@@ -231,6 +231,9 @@ func (p *parser) item(f *File) {
 		return
 	case (first == "struct" || first == "class" || first == "union") && body >= 0 && p.toks[end-1].text == "}":
 		p.at++
+		if p.cur().text == "__declspec" && p.peek(1).text == "(" && p.peek(2).text == "dllimport" && p.peek(3).text == ")" {
+			p.at += 4 // struct __declspec(dllimport) Name
+		}
 		p.types[p.cur().text] = true
 		f.Items = append(f.Items, p.structure(start, body, end))
 	case (first == "struct" || first == "class" || first == "union") && end == p.at+2:

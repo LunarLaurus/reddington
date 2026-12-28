@@ -141,7 +141,8 @@ type callee struct {
 	name    string // of an import; empty for a function of the program
 	pointer *value // the value called, when it is neither
 	method  bool
-	virtual bool // a method called through the object's table, at slot
+	member  *memberImport // of an imported class member, called with its object in ecx
+	virtual bool          // a method called through the object's table, at slot
 	slot    int
 	std     bool // it pops its arguments
 	args    []*node

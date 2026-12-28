@@ -1025,10 +1025,16 @@ func (l *lifter) owed(at uint32) int {
 func (l *lifter) indirect(x *inst) {
 	st := l.st
 	c, key := &callee{}, ""
-	if m, ok := x.Args[0].(x86asm.Mem); ok && m.Base == 0 && m.Index == 0 {
-		if name := l.p.imports[uint32(m.Disp)]; name != "" && name[0] != '?' { //nolint:gosec // G115: an address
+	named := func(slot uint32) {
+		name := l.p.imports[slot]
+		if name != "" && name[0] != '?' {
 			c.name, key = name, name
+		} else if m, ok := parseMember(name); ok {
+			c.name, c.member, key = name, m, name
 		}
+	}
+	if m, ok := x.Args[0].(x86asm.Mem); ok && m.Base == 0 && m.Index == 0 {
+		named(uint32(m.Disp)) //nolint:gosec // G115: an address
 	}
 	if r, ok := x.Args[0].(x86asm.Reg); ok { // the import's address, read once for several calls
 		if n, _, _, known := register(r); known {
@@ -1037,9 +1043,7 @@ func (l *lifter) indirect(x *inst) {
 				v = v.a
 			}
 			if v != nil && v.kind == load && v.a == nil && v.b == nil {
-				if name := l.p.imports[uint32(v.num)]; name != "" && name[0] != '?' { //nolint:gosec // G115: an address
-					c.name, key = name, name
-				}
+				named(uint32(v.num)) //nolint:gosec // G115: an address
 			}
 		}
 	}
@@ -1050,6 +1054,10 @@ func (l *lifter) indirect(x *inst) {
 			return
 		}
 		c.pointer = l.use(to)
+	}
+	if c.member != nil {
+		l.callMember(x, key, c)
+		return
 	}
 	n := l.cleanup(x)
 	if n < 0 {
@@ -1073,6 +1081,20 @@ func (l *lifter) indirect(x *inst) {
 		st.esp += 4 * n
 	}
 	l.take(n, c.std)
+	l.finish(x, key, c, args)
+}
+
+// callMember is a call of an imported class member: the object is in ecx, and the member pops the arguments its name lists.
+func (l *lifter) callMember(x *inst, key string, c *callee) {
+	object := l.st.regs[ecx].v
+	n := len(c.member.params)
+	if object == nil || n > l.waiting() {
+		refuse("a member of an imported class without its object or arguments")
+	}
+	args := append([]*value{l.use(object)}, l.pushed(n)...)
+	c.std = true
+	l.st.esp += 4 * n
+	l.take(n, true)
 	l.finish(x, key, c, args)
 }
 

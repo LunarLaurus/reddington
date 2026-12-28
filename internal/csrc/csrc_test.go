@@ -115,6 +115,17 @@ func TestParenthesesFollowThePrecedence(t *testing.T) {
 	}
 }
 
+func TestAnImportedClassIsReadAsAType(t *testing.T) {
+	src := "class __declspec(dllimport) CThing { public: int Add(int); };\nint f(CThing *c)\n{\n\treturn c->Add(1);\n}\n"
+	f, err := Parse(src)
+	if err != nil {
+		t.Fatalf("an imported class: %v", err)
+	}
+	if got := f.String(); !strings.Contains(got, "__declspec(dllimport) CThing") || !strings.Contains(got, "CThing *c") {
+		t.Errorf("written as:\n%s", got)
+	}
+}
+
 func TestWhatIsNotUnderstoodIsRefused(t *testing.T) {
 	for name, src := range map[string]string{
 		"two functions":    "int f(void) { return 1; }\nint g(void) { return 2; }\n",
