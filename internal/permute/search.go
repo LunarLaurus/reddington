@@ -268,6 +268,12 @@ func Search(o Options, drafts []*csrc.File, compile Compile) (Result, error) {
 			tidy(c.f)
 			first = add(first, c.f)
 		}
+		// A compiler that keeps separate tests apart needs every one split, which random choices reach only slowly.
+		c = &change{f: d.Clone(), r: rand.New(rand.NewSource(o.Seed))} //nolint:gosec // G404: as above
+		if splitEveryOr(c) {
+			tidy(c.f)
+			first = add(first, c.f)
+		}
 	}
 	for len(first) > 0 {
 		n := min(o.Batch, len(first))

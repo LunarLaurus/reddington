@@ -43,6 +43,17 @@ The permuter has one table of rewrites (Reddington's `docs/GENERATORS.md`, not a
 repository). `search` puts rewrites together by chance and keeps what comes nearer. The worker's `permute`
 generator tries every single rewrite in order. A missing rewrite is a new row in that table, never a second engine.
 
+## Assembly and based pointers
+
+- `__asm`, `_asm` and `asm` pass only in a source file (not a header) whose functions the gate itself finds hand
+  written, from their bytes in the program (instructions no compiler writes, such as `stc`). A source, a comment or
+  the function list cannot claim it. Never use inline assembly to force a match: it is refused with
+  `forced assembly is not allowed`. Do not `#include` a source file that holds assembly.
+- `__based` passes only as `extern TYPE __based(__segname("NAME")) name;` on its own line in a source file, under the
+  16-bit Microsoft compiler, and the gate checks the segment against the program. Everything else with `__based` is
+  refused.
+- `_emit`, `__emit__`, `naked`, `__naked`, `__pragma`, `_Pragma` and `.byte` are refused always.
+
 ## Order of work
 
 1. `map`, `libmatch`, `census`: know what there is and what is not yours to write.

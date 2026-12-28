@@ -29,6 +29,9 @@ type Module16 struct {
 	ConstRefs []Ref16
 	BSS       int
 	FarBSS    int
+	// Based, when not "", adds an empty FAR_DATA segment of this name, as __based(__segname("NAME")) externs do; a Ref16
+	// names it as "FAR". It does not go with FarBSS.
+	Based string
 }
 
 // OMF16 writes the module.
@@ -37,6 +40,8 @@ func OMF16(m Module16) []byte {
 	classes := []string{"CODE", "DATA", "CONST", "BSS"}
 	if m.FarBSS > 0 {
 		segNames, classes = append(segNames, m.Name+"5_DATA"), append(classes, "FAR_DATA")
+	} else if m.Based != "" {
+		segNames, classes = append(segNames, m.Based), append(classes, "FAR_DATA")
 	}
 	lnames := []string{""}
 	lname := func(s string) int { // an OMF name index counts from 1, and the first name written is the empty one

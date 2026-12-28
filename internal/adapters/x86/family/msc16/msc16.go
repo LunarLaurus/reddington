@@ -18,6 +18,10 @@ type Family struct{}
 // Name returns "msc16".
 func (Family) Name() string { return "msc16" }
 
+// AllowsBasedExterns reports true: the 16-bit gate checks that a __based(__segname(...)) extern lies in the segment the
+// program loads for its name, so a source may declare one.
+func (Family) AllowsBasedExterns() bool { return true }
+
 // ObjFormat returns "omf".
 func (Family) ObjFormat() string { return "omf" }
 

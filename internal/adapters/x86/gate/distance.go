@@ -94,14 +94,14 @@ type decoded struct {
 
 // decode reads 32-bit instructions until the bytes end or stop decoding. covered says whether a byte is covered by a
 // fixup. It never panics on bad bytes: it stops and reports how far it got.
-func decode(code []byte, covered []bool, inImage func(uint32) bool) (out []decoded) {
+func decode(code []byte, covered []bool, inImage func(uint32) bool, mode int) (out []decoded) {
 	pos := 0
 	for pos < len(code) {
-		inst, err := x86asm.Decode(code[pos:], 32)
+		inst, err := x86asm.Decode(code[pos:], mode)
 		if err != nil || inst.Len < 1 {
 			break
 		}
-		out = append(out, describe(inst, fixupField(code, covered, pos, inst.Len, hasImmediate(inst)), inImage))
+		out = append(out, describe(inst, fixupField(code, covered, pos, inst.Len, hasImmediate(inst)), inImage, mode))
 		pos += inst.Len
 	}
 	return out
@@ -153,7 +153,7 @@ func hasImmediate(inst x86asm.Inst) bool {
 
 // describe builds the masked token for one instruction. span says which operand a fixup covers: that operand, and any
 // operand that is an address of the module, is masked; no other is.
-func describe(inst x86asm.Inst, span fixupSpan, inImage func(uint32) bool) decoded {
+func describe(inst x86asm.Inst, span fixupSpan, inImage func(uint32) bool, mode int) decoded {
 	d := decoded{}
 	var b strings.Builder
 	b.WriteString(strings.ToLower(inst.Op.String()))
@@ -168,7 +168,7 @@ func describe(inst x86asm.Inst, span fixupSpan, inImage func(uint32) bool) decod
 			d.regs = append(d.regs, name)
 			b.WriteString("R" + regWidth(name))
 		case x86asm.Mem:
-			b.WriteString(memToken(v, int(inst.MemBytes), span, inImage, &d))
+			b.WriteString(memToken(v, int(inst.MemBytes), span, inImage, mode, &d))
 		case x86asm.Imm:
 			if span.immediate || isImageAddress(int64(v), inImage) {
 				b.WriteString("SYM")
@@ -193,14 +193,14 @@ func isImageAddress(v int64, inImage func(uint32) bool) bool {
 
 // memToken masks a memory operand. A frame local ([ebp-N]) is masked, and counted as a slot instead; a parameter
 // ([ebp+N]) keeps its offset; an address of the module, or one a fixup covers, becomes SYM.
-func memToken(m x86asm.Mem, width int, span fixupSpan, inImage func(uint32) bool, d *decoded) string {
+func memToken(m x86asm.Mem, width int, span fixupSpan, inImage func(uint32) bool, mode int, d *decoded) string {
 	for _, r := range []x86asm.Reg{m.Base, m.Index} {
 		if r != 0 {
 			d.regs = append(d.regs, strings.ToLower(r.String()))
 		}
 	}
 	w := strconv.Itoa(width)
-	if m.Base == x86asm.EBP && m.Index == 0 {
+	if (m.Base == x86asm.EBP || m.Base == x86asm.BP) && m.Index == 0 {
 		d.slot = &slotKey{op: "", disp: m.Disp}
 		if m.Disp < 0 {
 			return "[L]" + w
@@ -208,6 +208,9 @@ func memToken(m x86asm.Mem, width int, span fixupSpan, inImage func(uint32) bool
 		return "[P" + strconv.FormatInt(m.Disp, 10) + "]" + w
 	}
 	var b strings.Builder
+	if mode == 16 && m.Segment != 0 {
+		b.WriteString(strings.ToLower(m.Segment.String()) + ":")
+	}
 	b.WriteString("[")
 	if m.Base != 0 {
 		b.WriteString("B")
@@ -216,7 +219,7 @@ func memToken(m x86asm.Mem, width int, span fixupSpan, inImage func(uint32) bool
 		b.WriteString("I" + strconv.Itoa(int(m.Scale)))
 	}
 	switch {
-	case span.displacement || isImageAddress(m.Disp, inImage):
+	case span.displacement || isImageAddress(m.Disp, inImage) || mode == 16 && isAddress16(m):
 		b.WriteString("SYM")
 	case m.Disp != 0:
 		b.WriteString(strconv.FormatInt(m.Disp, 10))
@@ -257,8 +260,25 @@ const maxAlignCells = 16 << 20
 // sides as 32-bit code and stops at the first byte it cannot decode, so jump tables and constants after the code cost
 // only byte differences.
 func Measure(cand []byte, candCovered []bool, target []byte, inImage func(uint32) bool) Distance {
-	cs := decode(cand, candCovered, inImage)
-	ts := decode(target, nil, inImage)
+	return measure(cand, candCovered, target, nil, inImage, 32)
+}
+
+// Measure16 is Measure for 16-bit code. A 16-bit program has no table of addresses in the image, so an operand that is an
+// address by its form (a direct operand, or a displacement too large for one byte) is masked on both sides. targetCovered
+// marks the target bytes the program's loader relocates.
+func Measure16(cand []byte, candCovered []bool, target []byte, targetCovered []bool) Distance {
+	return measure(cand, candCovered, target, targetCovered, nil, 16)
+}
+
+// isAddress16 reports whether a 16-bit memory operand's displacement is an address rather than a small member offset.
+func isAddress16(m x86asm.Mem) bool {
+	return m.Base == 0 && m.Index == 0 || m.Disp < -128 || m.Disp > 127
+}
+
+func measure(cand []byte, candCovered []bool, target []byte, targetCovered []bool, inImage func(uint32) bool,
+	mode int) Distance {
+	cs := decode(cand, candCovered, inImage, mode)
+	ts := decode(target, targetCovered, inImage, mode)
 	d := Distance{Size: abs(len(cand) - len(target)), Slots: slotDifference(cs, ts)}
 	for i := 0; i < len(cand) && i < len(target); i++ {
 		if i < len(candCovered) && candCovered[i] {

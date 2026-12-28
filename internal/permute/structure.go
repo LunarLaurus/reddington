@@ -413,3 +413,43 @@ func copyShortTail(c *change) bool {
 	p.replace(1, t.next().Clone())
 	return true
 }
+
+// InOrderJoined is InOrder that also joins a tail two ways end with, for a draft that is kept as it stands.
+func InOrderJoined(f *csrc.File) *csrc.File {
+	return structure(f, dropNeedless, gotoToIf, gotoToElse, changeLoopFromLabel, sharedTail)
+}
+
+// sharedTail: "if (c) { a; L: t; return; } b; goto L;" is "if (!c) { b; } else { a; } L: t; return;". The compiler
+// joins the same end of two ways; a draft shows the join as a jump back into the arm of the if.
+func sharedTail(c *change) bool {
+	for _, p := range c.places() {
+		s := p.stmt()
+		if s.Kind != csrc.If || len(s.Else) != 0 {
+			continue
+		}
+		for k, label := range s.Body {
+			if label.Kind != csrc.Label {
+				continue
+			}
+			tail := s.Body[k:]
+			if end := last(tail); end.Kind != csrc.Return && end.Kind != csrc.Goto {
+				continue
+			}
+			list := *p.list
+			for j := p.at + 1; j < len(list); j++ {
+				if list[j].Kind == csrc.Label {
+					break // another way comes in here
+				}
+				if list[j].Kind != csrc.Goto || list[j].Label != label.Label {
+					continue
+				}
+				other := append([]*csrc.Stmt(nil), list[p.at+1:j]...)
+				arm := append([]*csrc.Stmt(nil), s.Body[:k]...)
+				made := &csrc.Stmt{Kind: csrc.If, E: not(s.E), Body: other, Else: arm}
+				p.replace(j+1-p.at, append([]*csrc.Stmt{made}, tail...)...)
+				return true
+			}
+		}
+	}
+	return false
+}

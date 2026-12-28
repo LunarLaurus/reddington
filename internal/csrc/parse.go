@@ -17,7 +17,7 @@ var tokenRE = regexp.MustCompile(`^(?:([A-Za-z_]\w*)|(0[xX][0-9a-fA-F]+[uUlL]*|\
 // types are the words a type can start with. A file adds the names it declares.
 var types = map[string]bool{"void": true, "char": true, "short": true, "int": true, "long": true, "float": true, "double": true,
 	"unsigned": true, "signed": true, "const": true, "volatile": true, "struct": true, "union": true, "enum": true,
-	"__int64": true, "wchar_t": true, "size_t": true, "bool": true, "class": true}
+	"__int64": true, "wchar_t": true, "__far": true, "__near": true, "__huge": true, "size_t": true, "bool": true, "class": true}
 
 var conventions = map[string]bool{"__cdecl": true, "__stdcall": true, "__fastcall": true, "__thiscall": true,
 	"_cdecl": true, "_stdcall": true, "_fastcall": true, "__pascal": true}
@@ -223,6 +223,8 @@ func (p *parser) item(f *File) {
 		p.fail("a declaration without an end")
 	}
 	switch first := p.cur().text; {
+	case body > 0 && p.toks[body-1].text == ")" && p.inlineHelper(start, body):
+		f.Items = append(f.Items, &Item{Kind: Raw, Text: p.src[p.toks[start].start:p.toks[end].end]})
 	case body > 0 && p.toks[body-1].text == ")":
 		if f.Func != nil {
 			p.fail("a second function")
@@ -253,6 +255,16 @@ func (p *parser) item(f *File) {
 		f.Items = append(f.Items, p.plain(start, end))
 	}
 	p.at = end + 1
+}
+
+// inlineHelper reports a "static __inline" function: a helper of the one function the file is about.
+func (p *parser) inlineHelper(start, body int) bool {
+	static, inline := false, false
+	for _, t := range p.toks[start:body] {
+		static = static || t.text == "static"
+		inline = inline || t.text == "__inline"
+	}
+	return static && inline
 }
 
 // plain is a global or a prototype; whatever does not have that shape is kept as written.
@@ -335,6 +347,15 @@ func (p *parser) structure(start, body, end int) *Item {
 	return it
 }
 
+// usesAValue reports the signs that follow a value and never a type's name: a variable may have the name of a struct tag.
+func usesAValue(next string) bool {
+	switch next {
+	case "->", ".", "[", "=", "==", "!=", "<", "<=", ">", ">=", "+", "/", "%", "?", "&&", "||", "|", "^":
+		return true
+	}
+	return false
+}
+
 func (p *parser) isType(t token) bool { return t.kind == 'n' && p.types[t.text] }
 
 // typeName reads a type with its stars, and in a cast or a parameter also a pointer to a function.
@@ -364,7 +385,7 @@ func (p *parser) typeName(pointerToFunction bool) string {
 		p.fail("%q where a type belongs", p.cur().text)
 	}
 	ty, stars := strings.Join(words, " "), ""
-	for p.is("*") || p.is("const") && stars != "" || p.is("&") {
+	for p.is("*") || p.is("const") && stars != "" || p.is("&") || isDistance(p.cur().text) {
 		stars += p.cur().text
 		p.at++
 	}
@@ -405,7 +426,16 @@ func (p *parser) typeName(pointerToFunction bool) string {
 }
 
 func isTag(w string) bool       { return w == "struct" || w == "union" || w == "enum" || w == "class" }
-func isQualifier(w string) bool { return w == "const" || w == "volatile" }
+func isQualifier(w string) bool { return w == "const" || w == "volatile" || isDistance(w) }
+
+// isDistance reports the words of a 16-bit compiler that say how far away something is.
+func isDistance(w string) bool {
+	switch w {
+	case "__far", "__near", "__huge":
+		return true
+	}
+	return false
+}
 func arithmetic(w string) bool {
 	switch w {
 	case "char", "short", "int", "long", "double", "unsigned", "signed", "__int64":
@@ -580,7 +610,7 @@ func (p *parser) statement() []*Stmt {
 		case "static", "extern", "register", "try", "throw", "class", "typedef", "__asm", "_asm", "asm":
 			p.fail("%q inside the function", t.text)
 		}
-		if p.isType(t) && p.peek(1).text != "::" && p.peek(1).text != "(" {
+		if p.isType(t) && p.peek(1).text != "::" && p.peek(1).text != "(" && !usesAValue(p.peek(1).text) {
 			return p.declaration()
 		}
 	}
@@ -707,7 +737,7 @@ func (p *parser) unary() *Expr {
 			p.at++
 			return Un(t.text, p.unary())
 		case "(":
-			if p.isType(p.peek(1)) {
+			if p.isType(p.peek(1)) && !usesAValue(p.peek(2).text) {
 				p.at++
 				ty := p.typeName(true)
 				p.want(")")

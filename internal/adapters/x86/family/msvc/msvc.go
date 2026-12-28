@@ -4,6 +4,7 @@ package msvc
 
 import (
 	"regexp"
+	"strconv"
 	"strings"
 
 	"reddington/internal/adapters/x86/coff"
@@ -47,8 +48,16 @@ func (Family) Parse(raw []byte) (*object.Object, error) { return coff.Parse(raw)
 // reduced to the single ? an ordinary name starts with: a constructor, destructor, operator new or delete of a class named
 // after an address is ??0, ??1, ??2 or ??3 (and ??_G, ??_E and the like) followed by the class name.
 func (Family) AddressFromName(name string) (uint32, bool) {
+	if m := tableRe.FindStringSubmatch(name); m != nil {
+		a, err := strconv.ParseUint(m[1], 16, 32)
+		return uint32(a), err == nil
+	}
 	return family.AddressFromName(withoutSpecialPrefix(name))
 }
+
+// tableRe matches the only virtual table of a class named after that table's address: ??_7vt_00403000@@6B@. A class with
+// several bases has one table per base at different addresses, so those names are left to the symbol map.
+var tableRe = regexp.MustCompile(`^\?\?_7vt_([0-9a-fA-F]{8})@@6B@$`)
 
 // withoutSpecialPrefix turns "??0Name@@..." into "?Name@@...": the two question marks and the one-character code (a digit or
 // a capital letter, or an underscore and one such character) become one question mark. Any other name is returned as it is.

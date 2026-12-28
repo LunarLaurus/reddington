@@ -55,7 +55,7 @@ func Compile(ctx context.Context, cfg Config, run Runner) (*object.Object, error
 	}
 	// Every source and header the compiler could see is scanned, not just the function's source: a patch may add or
 	// replace a header the source includes.
-	if err := ScanTree("."); err != nil {
+	if err := ScanTreeWith(".", treePolicyFor(fam, cfg)); err != nil {
 		return nil, err
 	}
 

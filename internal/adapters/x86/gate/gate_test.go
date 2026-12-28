@@ -187,6 +187,26 @@ func TestCompileFailure(t *testing.T) {
 	}
 }
 
+// A compiler that prints a banner first must not hide the reason: the message carries the first line that reports an error.
+func TestCompileErrorNamesTheErrorLineNotTheBanner(t *testing.T) {
+	banner := "Microsoft (R) 32-bit C/C++ Optimizing Compiler Version 12.00.8168 for 80x86\n" +
+		"Copyright (C) Microsoft Corp 1984-1998. All rights reserved.\n\n"
+	for name, tc := range map[string]struct{ out, want string }{
+		"msvc":          {banner + "f.cpp\nf.cpp(1) : error C2143: syntax error : missing ';'\n", "f.cpp(1) : error C2143"},
+		"colon":         {banner + "f.cpp:1: error: expected ';'\n", "f.cpp:1: error: expected ';'"},
+		"no error line": {banner + "something went wrong\n", "Microsoft (R) 32-bit"},
+		"empty":         {"", ""},
+	} {
+		got := (&CompileError{Output: tc.out, Err: errors.New("exit status 2")}).Error()
+		if !strings.HasPrefix(got, "compile failed: exit status 2: ") || !strings.Contains(got, tc.want) {
+			t.Errorf("%s: %q does not name %q", name, got, tc.want)
+		}
+		if name != "no error line" && name != "empty" && strings.Contains(got, "Microsoft (R)") {
+			t.Errorf("%s: the banner is in %q", name, got)
+		}
+	}
+}
+
 func TestCorruptObjectIsACompileError(t *testing.T) {
 	cfg := workspace(t, body, "int f() { return 0; }")
 	for name, obj := range map[string][]byte{"truncated": omfWith(body)[:20], "garbage": []byte("not an object"), "none": nil} {

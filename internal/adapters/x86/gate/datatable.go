@@ -13,7 +13,7 @@ const (
 	// maxDataTable is the most bytes of the target's file one reference may ask the gate to compare with the module's data.
 	// More is refused, not truncated: a cap that silently cut the comparison short would be a hole. Bytes in the target's
 	// zero-filled tail do not count, because each is only checked to be zero.
-	maxDataTable = 256
+	maxDataTable = 4096
 	// maxDataDepth is how many levels of pointers back into the same data segment are followed: the table the code loads
 	// (level 1) and the data its own pointers lead to (level 2). A pointer at the second level is checked as a value but its
 	// target is not walked.
@@ -229,6 +229,7 @@ func walkDataTable(obj *object.Object, segIdx int, offset, address, site uint32,
 		case fx.Symbol != "":
 			target, known := syms.resolve(fx.Symbol)
 			if !known {
+				syms.suggest.add(fx.Symbol, found-stored)
 				st.mask(4, fmt.Sprintf("the pointer at address 0x%08x to %q, which the symbol map does not hold", at, fx.Symbol))
 				break
 			}

@@ -129,6 +129,10 @@ the project's `verify_command` allows masked bytes (`--max-masked` above 0).
 
 `merge-copies` is left out of the list: it makes many changes at once, so its choices have no end. `search` has it.
 
+`search` also tries, with the drafts it starts from, one spelling in which `split-condition` has been applied to every
+`if (a || b)` whose arm leaves (a `return`, `goto`, `break` or `continue`), because a compiler that keeps separate tests
+apart needs all of them split and random choices reach that slowly.
+
 ## `solve:*` profiles
 
 Each `solve:*` kind searches one code-generation axis with a fixed rewrite
@@ -249,7 +253,8 @@ them, so a project cannot declare work no producer can perform.
 No generator may introduce `_emit`, `__asm`, `.byte`, `naked` or `__based`,
 and a file that already contains one is never rewritten. This is enforced
 twice in `Generator.all`: once on the input file and once on the produced
-source.
+source. This is the generators' own rule and it has not changed: the x86 gate lets genuine assembly and `__based`
+through for the source of a person, under the rules in `X86-GATE.md`, but a generator still never writes them.
 
 ## Adding a kind
 

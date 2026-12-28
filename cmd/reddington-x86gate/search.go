@@ -82,6 +82,9 @@ func runSearch(args []string, stdout, stderr io.Writer, runner gate.Runner) int 
 	}
 	// The sources are read before the working directory changes.
 	work := draftsOf(fns)
+	if gate.Segmented(cfg.Target) {
+		return search16(cfg, work, runner, *out, *tries, float64(*furthest), int64(*seed), *also, part, parts, stdout, stderr)
+	}
 	back, err := enterWork(&cfg, *out, "accepted", "nearest")
 	if err != nil {
 		return fail(err)
@@ -394,6 +397,9 @@ func searchOne(cfg gate.Config, v *gate.Variants, w *drafts, starts map[uint32]b
 		s.detail = "no draft compiles"
 		return s, nil
 	}
+	if why := notSearched(res, o, depth); why != "" {
+		s.detail = why
+	}
 	text := res.Source
 	if res.Found {
 		f, err := csrc.Parse(text)
@@ -465,6 +471,16 @@ func searchOne(cfg gate.Config, v *gate.Variants, w *drafts, starts map[uint32]b
 	}
 	s.source = sourceHeader(fn, state) + note + text
 	return s, nil
+}
+
+// notSearched says why a search that found nothing equal tried no rewrite at all: the nearest draft lies beyond --furthest,
+// the largest distance the search starts from. Without it the line reads as if spellings had been tried. It is empty when
+// the search did run, and for a search by depth, which does not use the limit.
+func notSearched(res permute.Result, o permute.Options, depth int) string {
+	if depth > 0 || res.Found || res.First <= o.Furthest {
+		return ""
+	}
+	return fmt.Sprintf("not searched: the nearest draft is %.1f from the target, beyond --furthest %g", res.First, o.Furthest)
 }
 
 // errorIn is the first line of a compiler's output that tells of an error.

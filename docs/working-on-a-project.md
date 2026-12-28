@@ -60,6 +60,25 @@ target.
 When you commit a step that came nearer, quote both DISTANCE lines, the old and the new, in the commit message, and
 leave the function's `OPEN:` comment up to date. Never report a distance from memory.
 
+### Assembly and based externs
+
+The gate allows what the program's own code had, and refuses what would force a match.
+
+- `__asm`, `_asm` and `asm` are allowed only in a source file (not a header) whose functions are all hand written in
+  the program. The gate decides that itself, from the function's bytes at its address in the program: instructions
+  that no compiler of the era writes (`stc`, `clc`, `pushad` and a few more; `docs/X86-GATE.md` lists them). A comment
+  or a note in the source cannot say it, and neither can the function list. A file whose function shows none of those
+  signs is refused: `_asm in a function with no sign of hand-written code (forced assembly is not allowed)`. A
+  hand-written function in one file never blocks another function. A function that is hand written but shows none of
+  the signs needs a separate `.asm` module (`reddington-x86gate asm` writes one for each) or a fix to the sign list.
+  Never use assembly to make a function match; write the C or C++ first.
+- Do not `#include` a source file that holds assembly or a based extern. Include headers only.
+- `__based` is allowed in one form, under the 16-bit Microsoft compiler:
+  `extern TYPE __based(__segname("NAME")) name;` on a line of its own, in a source file. The gate checks that the
+  function uses the name and that the program puts it in the segment that `NAME` loads. Every other use is refused, and
+  under every other compiler.
+- `_emit`, `__emit__`, `naked`, `__naked`, `__pragma`, `_Pragma` and `.byte` are refused everywhere.
+
 ### When Reddington is wrong
 
 Sometimes the gate or a command is at fault and not the source. An example: the gate counted the padding after a

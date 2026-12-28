@@ -431,3 +431,29 @@ func TestASegmentOffsetAddressIsRead(t *testing.T) {
 		}
 	}
 }
+
+// A static indexed from below its start, as in "table[i - 4]", has a displacement that wraps at 64 KiB. Both uses
+// place the segment at the same address. Two uses that place it 64 KiB apart (the same address) agree; two that
+// place it 2 bytes apart do not.
+func TestSixteenBitStaticBaseWrapsAt64K(t *testing.T) {
+	run := func(second byte) Verdict {
+		code := []byte{0xa1, 0xf8, 0x00, 0xa1, second, 0x01, 0xcb}
+		seg1 := make([]byte, 0x40)
+		copy(seg1[0x10:], code)
+		cfg := workspace16(t, fx.NE([]fx.NESegment{{Code: true, Data: seg1}, {Data: make([]byte, 0x200)}}, nil, nil, nil))
+		cfg.Function.Size = len(code)
+		cfg.Symbols = map[string]uint32{"_F": 1<<16 | 0x10}
+		v, _ := check16Verdict(t, cfg, fx.Module16{
+			Name: "F", Code: []byte{0xa1, 0xf8, 0xff, 0xa1, 0x02, 0x00, 0xcb},
+			Refs: []fx.Ref16{{Offset: 1, Loc: fx.OMFOffset16, Segment: "_BSS"}, {Offset: 4, Loc: fx.OMFOffset16, Segment: "_BSS"}},
+			BSS:  4,
+		})
+		return v
+	}
+	if v := run(0x02); !v.Same || v.Masked != 0 {
+		t.Fatalf("verdict %+v", v)
+	}
+	if v := run(0x04); v.Same {
+		t.Errorf("SAME with two different bases: %s", v.Reason)
+	}
+}

@@ -12,6 +12,7 @@ import (
 
 	"golang.org/x/arch/x86/x86asm"
 
+	"reddington/internal/adapters/x86/family"
 	"reddington/internal/adapters/x86/ne"
 	"reddington/internal/adapters/x86/object"
 	"reddington/internal/adapters/x86/omf"
@@ -85,17 +86,32 @@ func check16(ctx context.Context, cfg Config, run Runner) (Verdict, error) {
 		}
 		return Verdict{}, &CompileError{Err: err}
 	}
-	c := &compare16{img: img, obj: obj, seg: int(seg), off: int(off), syms: cfg.Symbols, imports: cfg.Imports,
-		bssBase: map[int]int{}}
-	return c.run(f, target, cfg.Function, cfg.MaxMasked), nil
+	c := &compare16{img: img, obj: obj, seg: int(seg), off: int(off), syms: cfg.Symbols, names: nameRule16(cfg),
+		imports: cfg.Imports, bssBase: map[int]int{}}
+	src, err := os.ReadFile(cfg.Function.Source) //nolint:gosec // G304: the source path was checked by Compile to lie inside the scratch tree
+	if err != nil {
+		return Verdict{}, fmt.Errorf("read source: %w", err)
+	}
+	_, c.based = stripBased(src)
+	v := c.run(f, target, cfg.Function, cfg.MaxMasked)
+	if !v.Same {
+		d := c.distance(f, target, cfg.Function.Size)
+		v.Distance = &d
+	}
+	return v, nil
 }
 
 type compare16 struct {
+	// based are the based externs of the function's source.
+	based    []basedDecl
 	img      *ne.Image
 	obj      *object.Object
 	seg, off int
 	syms     map[string]uint32
-	imports  map[string]omf.Import
+	// names reads segment:offset from a name such as fn_0007a37c that the symbol file does not have; nil when the run
+	// does not read names (--symbols-from-names).
+	names   func(string) (uint32, bool)
+	imports map[string]omf.Import
 	// bssBase is where each of the module's uninitialised segments starts in its program segment, as the first use found it.
 	bssBase map[int]int
 	// farSeg is the program segment each of the module's far data segments became, learnt from the selector the loader
@@ -107,6 +123,8 @@ type compare16 struct {
 	// compared; the original module held other functions' data between them.
 	starts                                map[int][]int
 	resolved, selfSegment, dataBytes, msk int
+	// code is the function under comparison, for offsets into its own code (a switch's jump table).
+	code object.Function
 }
 
 // itemStarts collects where the items of each module data segment begin.
@@ -161,8 +179,10 @@ func (c *compare16) run(f object.Function, target []byte, fn Function, maxMasked
 		return Verdict{Resolved: c.resolved, SelfSegment: c.selfSegment, DataBytes: c.dataBytes, Masked: c.msk,
 			FirstDiff: &pos, Reason: fmt.Sprintf("byte %d (%d:%04x): %s", pos, c.seg, c.off+pos, why)}
 	}
+	c.code = f
 	c.itemStarts(f)
 	ds := dsRelative(f.Bytes)
+	holds := c.dsAt(target, ds)
 	covered := make([]bool, len(f.Bytes))
 	for _, fx := range f.Fixups {
 		for k := 0; k < fx.Width && int(fx.Offset)+k < len(covered); k++ {
@@ -175,7 +195,7 @@ func (c *compare16) run(f object.Function, target []byte, fn Function, maxMasked
 			}
 			continue
 		}
-		if why := c.fixup(fx, f.Bytes, target, ds[int(fx.Offset)]); why != "" {
+		if why := c.fixup(fx, f.Bytes, target, holds(int(fx.Offset))); why != "" {
 			return fault(int(fx.Offset), why)
 		}
 	}
@@ -188,6 +208,9 @@ func (c *compare16) run(f object.Function, target []byte, fn Function, maxMasked
 		if why := c.ownSegment(u.ls, ps, u.addend, u.got); why != "" {
 			return fault(u.pos, why)
 		}
+	}
+	if why := c.checkBased(f); why != "" {
+		return fault(0, why)
 	}
 	relocs := c.img.Segments[c.seg-1].Relocs
 	for i := range target {
@@ -217,7 +240,7 @@ func (c *compare16) run(f object.Function, target []byte, fn Function, maxMasked
 }
 
 // fixup checks one fixup of the function and returns why it fails, or "" when it is resolved or masked.
-func (c *compare16) fixup(fx object.Fixup, code, target []byte, dsAccess bool) string {
+func (c *compare16) fixup(fx object.Fixup, code, target []byte, dsHolds int) string {
 	site := c.off + int(fx.Offset)
 	if int(fx.Offset)+fx.Width > len(target) {
 		return "a fixup runs past the function's end"
@@ -226,7 +249,7 @@ func (c *compare16) fixup(fx object.Fixup, code, target []byte, dsAccess bool) s
 	got := int(binary.LittleEndian.Uint16(target[fx.Offset:]))
 	switch {
 	case fx.Symbol != "":
-		a, ok := c.syms[fx.Symbol]
+		a, ok := c.lookup(fx.Symbol)
 		if imp, isImport := c.imports[fx.Symbol]; !ok && isImport {
 			return c.toImport(fx, site, imp)
 		}
@@ -234,7 +257,7 @@ func (c *compare16) fixup(fx object.Fixup, code, target []byte, dsAccess bool) s
 			c.msk += fx.Width
 			return ""
 		}
-		return c.toPublic(fx, c.seg, site, addend, got, int(a>>16), int(a&0xffff), dsAccess)
+		return c.toPublic(fx, c.seg, site, addend, got, int(a>>16), int(a&0xffff), dsHolds)
 	case fx.TargetSegment > 0 && fx.Kind == object.FixupOffset && !fx.Relative:
 		return c.toOwnData(int(fx.Offset), fx.TargetSegment-1, addend, got)
 	case fx.TargetSegment > 0 && fx.Kind == object.FixupSegment:
@@ -252,10 +275,38 @@ func nearCall(fx object.Fixup, code, target []byte) bool {
 		target[at-1] == 0x90 && target[at] == 0x0e && target[at+1] == 0xe8
 }
 
+// lookup is a public's segment<<16|offset: from the symbol file, or, when names are read, from the name itself. A name
+// that spells a segment the program does not have stays unresolved.
+func (c *compare16) lookup(name string) (uint32, bool) {
+	if a, ok := c.syms[name]; ok {
+		return a, true
+	}
+	if c.names == nil {
+		return 0, false
+	}
+	a, ok := c.names(name)
+	if seg := int(a >> 16); !ok || seg < 1 || seg > len(c.img.Segments) {
+		return 0, false
+	}
+	return a, true
+}
+
+// nameRule16 is how a name spells an address on this run: the compiler family's rule when --symbols-from-names is set,
+// and nil when it is not.
+func nameRule16(cfg Config) func(string) (uint32, bool) {
+	if !cfg.SymbolsFromNames {
+		return nil
+	}
+	if names := cfg.resolver().names; names != nil {
+		return names
+	}
+	return family.AddressFromName
+}
+
 // translatedCall checks a far call the linker made near: the target is a public in this function's own segment, and the
 // near call's displacement reaches it.
 func (c *compare16) translatedCall(fx object.Fixup, code, target []byte) string {
-	a, ok := c.syms[fx.Symbol]
+	a, ok := c.lookup(fx.Symbol)
 	if fx.Symbol == "" || !ok {
 		c.msk += 5
 		return ""
@@ -275,7 +326,8 @@ func (c *compare16) translatedCall(fx object.Fixup, code, target []byte) string 
 }
 
 // toPublic checks a reference to a public symbol at ts:to.
-func (c *compare16) toPublic(fx object.Fixup, seg, site, addend, got, ts, to int, dsAccess bool) string {
+// dsHolds is the segment DS holds at a DS-relative memory operand, dsUnknown, or notThroughDS.
+func (c *compare16) toPublic(fx object.Fixup, seg, site, addend, got, ts, to, dsHolds int) string {
 	name := fx.Symbol
 	relocs := c.img.Segments[seg-1].Relocs
 	segmentAt := func(at int) string {
@@ -301,9 +353,8 @@ func (c *compare16) toPublic(fx object.Fixup, seg, site, addend, got, ts, to int
 				return fmt.Sprintf("a near call to %s, which is in segment %d, not %d", name, ts, seg)
 			}
 			want = to + addend - (site + 2)
-		} else if dsAccess && ts != c.img.AutoData {
-			return fmt.Sprintf("%s is in segment %d, but this access goes through DS, which holds DGROUP (segment %d)", name,
-				ts, c.img.AutoData)
+		} else if dsHolds != notThroughDS && ts != dsHolds {
+			return c.wrongDS(name, ts, dsHolds)
 		}
 		if got != want&0xffff {
 			return fmt.Sprintf("%s is at %d:%04x, the program has offset %04x", name, ts, to, got)
@@ -367,7 +418,7 @@ func describeImport(r ne.Reloc) string {
 func (c *compare16) toOwnData(pos, ls, addend, got int) string {
 	s := c.obj.Segments[ls]
 	if s.Code {
-		return "an offset into the module's own code: not checked by the 16-bit gate yet"
+		return c.ownCode(ls, addend, got)
 	}
 	if farClass(s) {
 		c.farUses = append(c.farUses, farUse{pos, ls, addend, got})
@@ -379,14 +430,29 @@ func (c *compare16) toOwnData(pos, ls, addend, got int) string {
 	return c.ownSegment(ls, c.img.AutoData, addend, got)
 }
 
+// ownCode checks an offset into the code of the function itself, as a switch's jump table and its entries hold: the
+// program must name the same distance from the function's start. An offset into anything else of the module's code is
+// refused.
+func (c *compare16) ownCode(ls, addend, got int) string {
+	in := addend - int(c.code.Offset)
+	if ls != c.code.Segment || in < 0 || in >= len(c.code.Bytes) {
+		return "an offset into the module's code outside the function: not checked by the 16-bit gate yet"
+	}
+	if want := c.off + in; got != want {
+		return fmt.Sprintf("an offset into the function's own code: expected %04x, the program has %04x", want, got)
+	}
+	c.resolved++
+	return ""
+}
+
 // selectorOf checks a segment fixup to the module's own far segment ls at site of program segment seg: the loader must
 // write the selector of one data segment there, not DGROUP's, and every selector of ls must name the same one.
 func (c *compare16) selectorOf(ls, seg, site int) string {
 	s := c.obj.Segments[ls]
-	if !farClass(s) {
-		return fmt.Sprintf("the segment of the module's %s: not checked by the 16-bit gate yet", s.Name)
-	}
 	r, ok := c.img.Segments[seg-1].Relocs[uint16(site)] //nolint:gosec // G115: inside a 64 KiB segment
+	if !farClass(s) {
+		return c.selectorOfDGROUP(s, r)
+	}
 	switch {
 	case !ok || r.Source != ne.SourceSegment || r.Kind != ne.TargetInternal:
 		return fmt.Sprintf("the selector of the module's far segment %s: the program has no segment relocation here", s.Name)
@@ -400,6 +466,20 @@ func (c *compare16) selectorOf(ls, seg, site int) string {
 		c.farSeg = map[int]int{}
 	}
 	c.farSeg[ls] = int(r.Segment)
+	c.resolved++
+	return ""
+}
+
+// selectorOfDGROUP checks a segment fixup to the module's own _DATA, CONST or _BSS, which the linker puts in DGROUP: the
+// loader must write the automatic data segment's selector there. An interrupt function loads DS this way.
+func (c *compare16) selectorOfDGROUP(s *object.Segment, r ne.Reloc) string {
+	if s.Code {
+		return fmt.Sprintf("the segment of the module's %s: not checked by the 16-bit gate yet", s.Name)
+	}
+	// r is the zero Reloc when the program relocates nothing at the site, which is not a segment relocation.
+	if r.Source != ne.SourceSegment || r.Kind != ne.TargetInternal || int(r.Segment) != c.img.AutoData {
+		return fmt.Sprintf("the module's %s is in DGROUP, the program does not load DGROUP's selector here", s.Name)
+	}
 	c.resolved++
 	return ""
 }
@@ -437,7 +517,7 @@ func (c *compare16) ownSegment(ls, ps, addend, got int) string {
 			if fx.Symbol == "" {
 				return "a fixup inside the module's data that the 16-bit gate cannot check yet"
 			}
-			a, ok := c.syms[fx.Symbol]
+			a, ok := c.lookup(fx.Symbol)
 			if !ok {
 				c.msk += fx.Width
 				continue
@@ -445,14 +525,14 @@ func (c *compare16) ownSegment(ls, ps, addend, got int) string {
 			cp := fx
 			cp.Offset = 0
 			if why := c.toPublic(cp, dg, pos, int(binary.LittleEndian.Uint16(s.Data[fx.Offset:])), int(binary.LittleEndian.Uint16(
-				have[int(fx.Offset)-addend:])), int(a>>16), int(a&0xffff), false); why != "" {
+				have[int(fx.Offset)-addend:])), int(a>>16), int(a&0xffff), notThroughDS); why != "" {
 				return "in the module's data: " + why
 			}
 		}
 		c.dataBytes += n
 		return ""
 	}
-	base := got - addend
+	base := (got - addend) & 0xffff // a displacement below the segment's start wraps at 64 KiB
 	if prev, ok := c.bssBase[ls]; ok && prev != base {
 		return fmt.Sprintf("the module's %s starts at %d:%04x by one use and %04x by another", s.Name, dg, prev, base)
 	}
@@ -464,6 +544,41 @@ func (c *compare16) ownSegment(ls, ps, addend, got int) string {
 	}
 	c.selfSegment++
 	return ""
+}
+
+// notThroughDS marks a fixup that is not a memory operand addressed through DS.
+const notThroughDS = -1
+
+// dsAt returns, for a fixup field's offset, the segment DS holds there when the field is a DS-relative operand.
+func (c *compare16) dsAt(target []byte, ds map[int]bool) func(int) int {
+	segs := c.dsSegments(target)
+	starts := make([]int, 0, len(segs))
+	for pc := range segs {
+		starts = append(starts, pc)
+	}
+	sort.Ints(starts)
+	return func(field int) int {
+		if !ds[field] {
+			return notThroughDS
+		}
+		i := sort.SearchInts(starts, field+1) - 1
+		if i < 0 {
+			return dsUnknown
+		}
+		return segs[starts[i]]
+	}
+}
+
+// wrongDS says why a DS-relative access to name, in segment ts, fails.
+func (c *compare16) wrongDS(name string, ts, holds int) string {
+	what := fmt.Sprintf("segment %d", holds)
+	switch holds {
+	case dsUnknown:
+		what = "a value the gate cannot follow"
+	case c.img.AutoData:
+		what = fmt.Sprintf("DGROUP (segment %d)", holds)
+	}
+	return fmt.Sprintf("%s is in segment %d, but this access goes through DS, which holds %s", name, ts, what)
 }
 
 // dsRelative marks the start of each fixup field that is a memory operand addressed through DS: no segment override, and
@@ -521,3 +636,36 @@ func trailingNops(f object.Function, size int) bool {
 	}
 	return true
 }
+
+// distance measures how far the object's function is from the target. A far call that the linker would make near, because
+// its target is in this segment, is rewritten first, so that it does not count as a difference.
+func (c *compare16) distance(f object.Function, target []byte, size int) Distance {
+	if len(f.Bytes) > size && trailingNops(f, size) {
+		f.Bytes, f.Mask = f.Bytes[:size], f.Mask[:size]
+	}
+	code := append([]byte(nil), f.Bytes...)
+	covered := make([]bool, len(code))
+	for _, fx := range f.Fixups {
+		at := int(fx.Offset)
+		for k := 0; k < fx.Width && at+k < len(covered); k++ {
+			covered[at+k] = true
+		}
+		a, ok := c.lookup(fx.Symbol)
+		if ok && int(a>>16) == c.seg && fx.Kind == object.FixupPointer && at >= 1 && at+4 <= len(code) && code[at-1] == 0x9a {
+			copy(code[at-1:], []byte{0x90, 0x0e, 0xe8})
+			covered[at], covered[at+1] = false, false
+		}
+	}
+	relocated := make([]bool, len(target))
+	for i := range target {
+		if _, ok := c.img.Segments[c.seg-1].Relocs[uint16(c.off+i)]; ok { //nolint:gosec // G115: inside a 64 KiB segment
+			for k := 0; k < 2 && i+k < len(relocated); k++ {
+				relocated[i+k] = true
+			}
+		}
+	}
+	return Measure16(code, covered, target, relocated)
+}
+
+// Segmented reports whether the target is a 16-bit program, whose functions have segment:offset addresses.
+func Segmented(target string) bool { return isNE(target) }

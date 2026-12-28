@@ -97,11 +97,18 @@ var errorLine = regexp.MustCompile(`(?m)\((\d+)\) : (?:fatal )?error`)
 // error means that the compiler could not be run or that the arguments were unusable.
 func (v *Variants) Compile(ctx context.Context, fn Function, texts []string) ([]Variant, error) {
 	var out []Variant
+	// The spellings are written to a file that no function names as its source, so inline assembly is refused in them; a
+	// based extern is allowed where Compile allows it.
+	policy := Policy{}
+	if _, fam, err := profileFor(v.cfg.Compiler, v.cfg.ObjFormat); err == nil {
+		based, _ := fam.(basedFamily)
+		policy.BasedExterns = based != nil && based.AllowsBasedExterns()
+	}
 	size := v.batchOf(fn)
 	for from := 0; from < len(texts); from += size {
 		live := make([]int, 0, size)
 		for i := from; i < len(texts) && i < from+size; i++ {
-			if ScanForbidden([]byte(texts[i])) == "" {
+			if ScanForbiddenWith([]byte(texts[i]), policy) == "" {
 				live = append(live, i)
 			}
 		}
@@ -222,11 +229,32 @@ func together(texts []string, live []int, spaces bool) (string, []int) {
 	line := 1 + len(have)
 	for k, i := range live {
 		starts[k] = line
-		text := fmt.Sprintf("namespace v%d {\n%s}\n", i, bodies[k])
+		text := fmt.Sprintf("namespace v%d {\n%s}\n", i, wrapGlobals(bodies[k], i))
 		line += strings.Count(text, "\n")
 		b.WriteString(text)
 	}
 	return b.String(), starts
+}
+
+var (
+	externName = regexp.MustCompile(`(?m)^extern "C"[^\n;{]*\b(\w+)\s*\(`)
+	globalName = regexp.MustCompile(`(^|[^\w>:])::(\w+)`)
+)
+
+// wrapGlobals points `::name` at the namespace a spelling is wrapped in, for a name the spelling itself declares
+// `extern "C"`. Without it a call written `::CreatePalette(x)` does not compile once it is inside `namespace vN`.
+func wrapGlobals(body string, i int) string {
+	declared := map[string]bool{}
+	for _, m := range externName.FindAllStringSubmatch(body, -1) {
+		declared[m[1]] = true
+	}
+	return globalName.ReplaceAllStringFunc(body, func(s string) string {
+		m := globalName.FindStringSubmatch(s)
+		if !declared[m[2]] {
+			return s
+		}
+		return fmt.Sprintf("%sv%d::%s", m[1], i, m[2])
+	})
 }
 
 // namesSymbol says whether the decorated name prefix, up to its namespace, names symbol as a whole: "?sym@" at its start or
@@ -262,6 +290,11 @@ func (v *Variants) collect(obj *object.Object, fn Function, texts []string, live
 	symbol := fn.Symbol
 	if symbol == "" {
 		symbol = fmt.Sprintf("fn_%08x", fn.Address)
+	}
+	// A decorated symbol carries its signature, and inside `namespace vN` the signature changes with the namespace. The
+	// name and its scopes, up to the "@@", are what stays.
+	if strings.HasPrefix(symbol, "?") {
+		symbol, _, _ = strings.Cut(symbol[1:], "@@")
 	}
 	of := map[int][]object.Function{}
 	for _, f := range all {

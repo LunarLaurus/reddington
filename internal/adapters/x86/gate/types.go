@@ -23,6 +23,10 @@ type Config struct {
 	Target string
 	// Function is the function to match. Its Address must be set (LoadFunctions does that).
 	Function Function
+	// Functions is the function list the run reads. The gate uses it only to find which functions have a source file as their
+	// source: inline assembly is allowed in a file when the target's bytes at every such function show hand-written code. It
+	// never says that a function is hand written. A tree whose files name no function in it refuses inline assembly.
+	Functions []Function
 	// Flags overrides Function.Flags when non-nil; the CLI fills it from .reddington/flags.
 	Flags *string
 	// CompilerDir is the root of the unpacked compiler.
@@ -64,6 +68,9 @@ type Config struct {
 	// MovedBlocks compares a function that is not Same a second time, by following its blocks to wherever a tool moved them
 	// after linking (compareMoved). It never changes Same; an equal function gets Moved. 32-bit programs only.
 	MovedBlocks bool
+	// Suggestions, when set, collects the address the target implies for each name the symbol map does not hold. It never
+	// changes a verdict.
+	Suggestions *Suggestions
 
 	// lines asks the compiler for line numbers, which do not change the code. Only a search does.
 	lines bool
@@ -125,7 +132,7 @@ type CompileError struct {
 }
 
 func (e *CompileError) Error() string {
-	return fmt.Sprintf("compile failed: %v: %s", e.Err, firstLine(e.Output))
+	return fmt.Sprintf("compile failed: %v: %s", e.Err, reportedError(e.Output))
 }
 
 // Unwrap returns the underlying fault.
@@ -138,6 +145,18 @@ func firstLine(s string) string {
 		}
 	}
 	return ""
+}
+
+// reportedError is the first line of a compiler's output that reports an error. A compiler that prints a banner first would
+// otherwise hide the reason. Without such a line it is the first line.
+func reportedError(s string) string {
+	for _, l := range strings.Split(s, "\n") {
+		low := strings.ToLower(l)
+		if strings.Contains(low, "error ") || strings.Contains(low, "error:") {
+			return strings.TrimSpace(l)
+		}
+	}
+	return firstLine(s)
 }
 
 func orDefault(s, d string) string {

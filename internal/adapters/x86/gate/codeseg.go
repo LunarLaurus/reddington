@@ -133,6 +133,11 @@ func checkCodeFixup(obj *object.Object, segIdx int, fx object.Fixup, stored, fou
 	case fx.Symbol != "":
 		target, known := syms.resolve(fx.Symbol)
 		if !known {
+			implied := found - stored
+			if fx.Relative {
+				implied += at + 4
+			}
+			syms.suggest.add(fx.Symbol, implied)
 			st.mask(4, fmt.Sprintf("the fixup at address 0x%08x to %q, which the symbol map does not hold", at, fx.Symbol))
 			return ""
 		}

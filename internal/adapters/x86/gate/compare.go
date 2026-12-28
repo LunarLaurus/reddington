@@ -104,6 +104,51 @@ func moduleTarget(obj *object.Object, f object.Function, fx object.Fixup, fn Fun
 	return 0, false
 }
 
+// localCall looks for a direct call without a fixup whose displacement holds the byte at offset i of f: a call to another
+// function of the same code segment. The object's layout gives its displacement, and that is the target's only when every
+// function between the two is in the file. It returns the offset of the displacement when the object's callee is a public whose
+// address the symbol map gives and the target calls exactly that address.
+func localCall(obj *object.Object, f object.Function, i int, fn Function, target []byte, syms symbolResolver) (int, bool) {
+	for at := i; at > 0 && at > i-4; at-- {
+		if at+4 > len(f.Bytes) || at+4 > len(target) || f.Bytes[at-1] != 0xE8 || target[at-1] != 0xE8 ||
+			f.Mask[at] || f.Mask[at+1] || f.Mask[at+2] || f.Mask[at+3] || !callStartsAt(f.Bytes, at-1) {
+			continue
+		}
+		to := f.Offset + uint32(at) + 4 + binary.LittleEndian.Uint32(f.Bytes[at:]) //nolint:gosec // G115: at is inside the function
+		if to >= f.Offset && uint64(to) < uint64(f.Offset)+uint64(len(f.Bytes)) {
+			continue
+		}
+		for _, p := range obj.Publics {
+			if p.Segment != f.Segment || p.Offset != to {
+				continue
+			}
+			address, known := syms.resolve(p.Name)
+			//nolint:gosec // G115: at is inside the function
+			if known && binary.LittleEndian.Uint32(target[at:]) == address-(fn.Address+uint32(at)+4) {
+				return at, true
+			}
+		}
+	}
+	return 0, false
+}
+
+// callStartsAt reports whether decoding code from its start reaches a five-byte near call at pos. An 0xE8 byte inside
+// another instruction's operand is not a call. Code that does not decode up to pos (a table in the middle of the
+// function) gives false, which keeps the difference.
+func callStartsAt(code []byte, pos int) bool {
+	for at := 0; at <= pos; {
+		inst, err := x86asm.Decode(code[at:], 32)
+		if err != nil || inst.Len == 0 {
+			return false
+		}
+		if at == pos {
+			return inst.Op == x86asm.CALL && inst.Len == 5
+		}
+		at += inst.Len
+	}
+	return false
+}
+
 // compareFunction compares one function of obj with the target's bytes.
 func compareFunction(obj *object.Object, f object.Function, fn Function, img imageReader, target []byte, maxMasked int,
 	syms symbolResolver) (Verdict, error) {
@@ -184,6 +229,10 @@ func compareFunction(obj *object.Object, f object.Function, fn Function, img ima
 			}
 			outcome, detail := res.outcome, res.detail
 			if outcome == selfSkip {
+				if !known && fx.Width == 4 && int(fx.Offset)+4 <= len(target) {
+					// fixupValue with a symbol at 0 is what the target would hold then; the rest is the symbol.
+					syms.suggest.add(fx.Symbol, binary.LittleEndian.Uint32(target[fx.Offset:])-fixupValue(fx, f.Bytes, fn.Address, 0))
+				}
 				if firstMask == "" {
 					firstMask = skippedFixup(obj, fx, fn.Address, known)
 				}
@@ -240,6 +289,13 @@ func compareFunction(obj *object.Object, f object.Function, fn Function, img ima
 			continue
 		}
 		if b != target[i] {
+			if at, ok := localCall(obj, f, i, fn, target, syms); ok {
+				for k := 0; k < 4; k++ {
+					resolvedByte[at+k] = true
+				}
+				selfSegment++
+				continue
+			}
 			pos := i
 			return miss(Verdict{Resolved: resolved, SelfSegment: selfSegment, DataBytes: dataBytes, Masked: masked, FirstDiff: &pos,
 				Reason: fmt.Sprintf("byte %d (address 0x%08x) differs", i, fn.Address+uint32(i))})

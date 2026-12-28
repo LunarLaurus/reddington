@@ -10,6 +10,9 @@ type Family struct{ msc16.Family }
 // Name returns "msc386".
 func (Family) Name() string { return "msc386" }
 
+// AllowsBasedExterns reports false: only the 16-bit gate checks where a based extern lies.
+func (Family) AllowsBasedExterns() bool { return false }
+
 // Args builds the argument list. The compiler is a C compiler that hands any other extension to the linker without a word,
 // so /Tc names the source as C whatever it is called. Paths are relative, as for the 16-bit family.
 func (f Family) Args(dir, obj, src, sep string, flags, incs []string) []string {

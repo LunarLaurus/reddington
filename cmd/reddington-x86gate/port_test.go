@@ -162,3 +162,51 @@ func TestPortFindsWhatASourceBecomesBelowItsHeaders(t *testing.T) {
 		t.Errorf("ported (%v):\n%s\n%s", err, got, stdout.String())
 	}
 }
+
+// A repository that holds several programs may list a program's sources from the repository root, so that they share
+// headers. The list lies in other/ and names its source other/o.cpp: below the list's folder that is other/other/o.cpp,
+// which does not exist, so port looks for other/o.cpp from the working directory.
+func TestPortFindsAListedSourceFromTheWorkingDirectory(t *testing.T) {
+	t.Chdir(t.TempDir())
+	code := bytes.Repeat([]byte{0x90}, 0x60)
+	copy(code[0x10:], []byte{0xe8, 0x2b, 0, 0, 0, 0x40, 0xc3})
+	copy(code[0x40:], []byte{0x33, 0xc0, 0xc3})
+	files := map[string]string{
+		"T.EXE":         string(x86fixture.PE(0x400000, code)),
+		"functions.csv": "address,end,size,kind\n0x00401010,0x00401017,7,program\n0x00401040,0x00401043,3,program\n",
+		"have.toml":     "[[function]]\nname = \"x_00401040\"\nsource = \"src/x_00401040.cpp\"\naddress = \"0x00401040\"\nsize = 3\nflags = \"/O2\"\n",
+		"other/f.toml": "[[function]]\nname = \"o\"\nsource = \"other/o.cpp\"\naddress = \"0x10001000\"\nsize = 7\nflags = \"/O2\"\n" +
+			"symbol = \"fn_10001000\"\n",
+		"other/o.cpp": "int fn_10005000(void);\n\nint fn_10001000(void)\n{\n    return fn_10005000() + 1;\n}\n",
+	}
+	for _, f := range []string{"CL.EXE", "c1.dll", "c1xx.dll", "c2.exe", "mspdb50.dll"} {
+		files["cc/BIN/"+f] = ""
+	}
+	for name, text := range files {
+		if i := strings.LastIndexByte(name, '/'); i > 0 {
+			if err := os.MkdirAll(name[:i], 0o750); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.WriteFile(name, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	args := []string{"port", "--target", "T.EXE", "--functions", "have.toml", "--compiler-dir", "cc", "--compiler", "msvc-5.0-sp3",
+		"--table", "functions.csv", "--out", "out", "--solved", "other/f.toml"}
+	var stdout, stderr bytes.Buffer
+	if c := run(args, &stdout, &stderr, countStub{}); c != 0 {
+		t.Fatalf("exit %d: %s", c, stderr.String())
+	}
+	if _, err := os.Stat("out/accepted/x_00401010.cpp"); err != nil {
+		t.Errorf("the source found from the working directory was not ported: %v\n%s", err, stdout.String())
+	}
+	// A source that is in neither place is still a failure, not a silent skip.
+	if err := os.Remove("other/o.cpp"); err != nil {
+		t.Fatal(err)
+	}
+	args[len(args)-3] = "out2"
+	if c := run(args, &stdout, &stderr, countStub{}); c == 0 {
+		t.Errorf("a source in neither place: exit 0, want a failure")
+	}
+}

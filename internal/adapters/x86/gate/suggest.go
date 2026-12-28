@@ -1,0 +1,50 @@
+package gate
+
+import (
+	"fmt"
+	"slices"
+)
+
+// Suggestions collects, for names the symbol map does not hold, the address the target's own bytes imply for each. A
+// suggestion never resolves anything: a verdict is the same with or without the collector. A person adds the entry to
+// the symbol file after checking that the address is the routine or object the name means.
+type Suggestions struct {
+	addr     map[string]uint32
+	conflict map[string]bool
+}
+
+// add records that the target has address where the object names name. A name seen at two addresses is dropped: at
+// least one of the two references is wrong, and the gate cannot tell which.
+func (s *Suggestions) add(name string, address uint32) {
+	if s == nil || name == "" {
+		return
+	}
+	if s.addr == nil {
+		s.addr, s.conflict = map[string]uint32{}, map[string]bool{}
+	}
+	if old, ok := s.addr[name]; ok && old != address {
+		s.conflict[name] = true
+	}
+	s.addr[name] = address
+}
+
+// Lines returns one line for each name, in name order: the address, or that the references disagree.
+func (s *Suggestions) Lines() []string {
+	if s == nil {
+		return nil
+	}
+	names := make([]string, 0, len(s.addr))
+	for name := range s.addr {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	lines := make([]string, 0, len(names))
+	for _, name := range names {
+		if s.conflict[name] {
+			lines = append(lines, fmt.Sprintf("SUGGEST-CONFLICT %s: the references disagree about its address", name))
+			continue
+		}
+		lines = append(lines, fmt.Sprintf("SUGGEST %s 0x%08x", name, s.addr[name]))
+	}
+	return lines
+}

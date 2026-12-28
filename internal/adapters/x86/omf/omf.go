@@ -145,7 +145,9 @@ type parser struct {
 	// tthreads are the target threads set by FIXUPP THREAD subrecords.
 	tthreads [4]struct{ method, datum int }
 	cur      *dataRec
-	sawEnd   bool
+	// backpatches are BAKPAT additions, applied once every data record has been read.
+	backpatches []backpatch
+	sawEnd      bool
 }
 
 // Parse reads one OMF object module. It never panics on malformed input: every fault is returned as an error that wraps
@@ -183,6 +185,9 @@ func Parse(data []byte) (*object.Object, error) {
 	}
 	if !p.sawEnd {
 		return nil, fmt.Errorf("%w: no MODEND record (the object is cut off)", ErrCorrupt)
+	}
+	if err := p.backpatch(); err != nil {
+		return nil, err
 	}
 	p.obj.Externs = p.externs[1:]
 	return p.obj, nil
@@ -256,7 +261,9 @@ func (p *parser) record(typ byte, b []byte) error {
 		return nil
 	case recCOMDAT &^ 1:
 		return fmt.Errorf("%w: COMDAT records (Microsoft-style communal data)", ErrUnsupported)
-	case recLCOMDEF &^ 1, recCEXTDEF &^ 1, recBAKPAT &^ 1, recNBKPAT &^ 1:
+	case recBAKPAT &^ 1:
+		p.bakpat(r, big)
+	case recLCOMDEF &^ 1, recCEXTDEF &^ 1, recNBKPAT &^ 1:
 		// These renumber externals or patch data after the fact, so skipping them would give wrong bytes.
 		return fmt.Errorf("%w: record type %#x", ErrUnsupported, typ)
 	default:
@@ -640,6 +647,63 @@ func (p *parser) mark(dataOff, w int, fx object.Fixup) error {
 		}
 		fx.Offset = uint32(site)
 		seg.Fixups = append(seg.Fixups, fx)
+	}
+	return nil
+}
+
+// backpatch is one BAKPAT entry: value is added to the width bytes at off in segment seg.
+type backpatch struct {
+	seg, width int
+	off, value uint32
+}
+
+// bakpat reads a BAKPAT record, which Microsoft's compiler writes without optimisation to fill in forward references:
+// a segment index, a location type (0 a byte, 1 a word, 2 a doubleword), then pairs of an offset and the value to add
+// there. Offsets and values are 2 bytes, or 4 in the 32-bit form.
+func (p *parser) bakpat(r *rec, big bool) {
+	segIdx := r.index()
+	kind := r.u8()
+	if r.err != nil {
+		return
+	}
+	if kind > 2 {
+		r.err = fmt.Errorf("%w: BAKPAT location type %d", ErrUnsupported, kind)
+		return
+	}
+	seg, err := p.segment(segIdx)
+	if err != nil {
+		r.err = err
+		return
+	}
+	field := 2
+	if big {
+		field = 4
+	}
+	for r.more() {
+		off, value := r.uN(field), r.uN(field)
+		if r.err != nil {
+			return
+		}
+		p.backpatches = append(p.backpatches, backpatch{seg: seg, width: 1 << kind, off: off, value: value})
+	}
+}
+
+// backpatch applies the BAKPAT additions to the segments' data.
+func (p *parser) backpatch() error {
+	for _, b := range p.backpatches {
+		data := p.obj.Segments[b.seg].Data
+		start := int(b.off)
+		if start < 0 || start+b.width > len(data) {
+			return fmt.Errorf("%w: a BAKPAT reaches past the data of segment %q", ErrCorrupt, p.obj.Segments[b.seg].Name)
+		}
+		var v uint32
+		for i := b.width - 1; i >= 0; i-- {
+			v = v<<8 | uint32(data[start+i])
+		}
+		v += b.value
+		for i := 0; i < b.width; i++ {
+			data[start+i] = byte(v >> (8 * i) & 0xff)
+		}
 	}
 	return nil
 }

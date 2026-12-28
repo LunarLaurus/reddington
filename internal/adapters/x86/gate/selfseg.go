@@ -56,8 +56,9 @@ type selfResult struct {
 // A reference into the module's exception code (.text$x) is compared with the target too, see checkExceptionCode.
 //
 // A reference to initialised data that is not a string (an exception table, a table of pointers) is compared by content, see
-// checkDataTable. A reference to a data segment that supplies no bytes (the BSS), to other code, past the function, or of
-// another width stays masked.
+// checkDataTable. A reference to a data segment that supplies no bytes (the BSS), to other code the symbol map does not place, or of
+// another width stays masked. A reference to another function of the same segment is compared with the address the
+// symbol map gives it, see checkOtherFunction.
 func checkSelfSegment(obj *object.Object, f object.Function, fx object.Fixup, fn Function, img imageReader, target []byte,
 	syms symbolResolver, dt *dataTables) selfResult {
 	if fx.Symbol != "" || fx.TargetSegment < 1 || fx.TargetSegment > len(obj.Segments) || fx.Width != 4 || fx.Relative {
@@ -67,6 +68,12 @@ func checkSelfSegment(obj *object.Object, f object.Function, fx object.Fixup, fn
 	stored := binary.LittleEndian.Uint32(f.Bytes[fx.Offset:]) + fx.Displacement // offset inside the target segment
 	found := binary.LittleEndian.Uint32(target[fx.Offset:])
 	site := fn.Address + fx.Offset
+
+	if fx.TargetSegment-1 != f.Segment && !seg.Code && isExceptionCode(obj.Segments[f.Segment]) {
+		// The frame handler itself is under test (a clean-up routine of its parent). Its table is judged as the parent
+		// judges it, from the handler: the whole chain is compared, to the same depth.
+		return checkExceptionCode(obj, f.Segment, f.Offset, fn.Address, site, img, syms, dt)
+	}
 
 	if seg.Code && !seg.Communal {
 		if fx.TargetSegment-1 != f.Segment {
@@ -78,7 +85,7 @@ func checkSelfSegment(obj *object.Object, f object.Function, fx object.Fixup, fn
 		}
 		rel := int64(stored) - int64(f.Offset)
 		if rel < 0 || rel >= int64(len(f.Bytes)) {
-			return selfResult{} // outside the function
+			return checkOtherFunction(obj, f.Segment, stored, found, site, syms) // outside the function
 		}
 		want := fn.Address + uint32(rel) //nolint:gosec // G115: rel is inside the function, which is at most MaxFunctionSize bytes
 		if found != want {
@@ -155,4 +162,28 @@ func trimAlignment(code []byte) []byte {
 		code = code[:len(code)-1]
 	}
 	return code
+}
+
+// checkOtherFunction judges a reference to code of the function's own segment that lies outside the function, such as
+// the address of another function of the file. It is checked when a public symbol starts exactly there and the symbol
+// map places that symbol; any other reference stays masked.
+func checkOtherFunction(obj *object.Object, seg int, stored, found, site uint32, syms symbolResolver) selfResult {
+	var bad selfResult
+	for _, p := range obj.Publics {
+		if p.Segment != seg || p.Offset != stored {
+			continue
+		}
+		address, known := syms.resolve(p.Name)
+		if !known {
+			continue
+		}
+		if found == address {
+			return selfResult{outcome: selfOK}
+		}
+		if bad.outcome != selfBad {
+			bad = selfResult{outcome: selfBad, detail: fmt.Sprintf("self-segment reference at 0x%08x: the function refers to %q "+
+				"(address 0x%08x), the target refers to address 0x%08x", site, p.Name, address, found)}
+		}
+	}
+	return bad // selfBad when every placed public at that offset disagrees; masked when none is placed
 }

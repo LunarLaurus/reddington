@@ -25,6 +25,12 @@ type line struct {
 // decode reads code, which starts at address, to its end. The tables a jump reads its destinations from are taken as
 // entries, not instructions. Trailing filler that follows the last way out is left off.
 func decode(address uint32, code []byte) ([]line, error) {
+	return decodeBits(address, code, 32)
+}
+
+// decodeBits is decode for code of bits 16 or 32. A 16-bit jump table holds two-byte entries that this does not tell from
+// instructions, so 16-bit code that holds one fails to decode and says nothing about who wrote it.
+func decodeBits(address uint32, code []byte, bits int) ([]line, error) {
 	var out []line
 	tables := map[uint32]bool{}
 	end := address + uint32(len(code)) //nolint:gosec // G115: 32-bit x86 addresses and displacements wrap by design
@@ -47,11 +53,11 @@ func decode(address uint32, code []byte) ([]line, error) {
 			delete(tables, here)
 			continue
 		}
-		inst, err := x86asm.Decode(code[at:], 32)
+		inst, err := x86asm.Decode(code[at:], bits)
 		if err != nil {
 			return nil, fmt.Errorf("no instruction at 0x%08x", here)
 		}
-		if m, ok := inst.Args[0].(x86asm.Mem); ok && inst.Op == x86asm.JMP && m.Index != 0 && m.Scale == 4 {
+		if m, ok := inst.Args[0].(x86asm.Mem); ok && bits == 32 && inst.Op == x86asm.JMP && m.Index != 0 && m.Scale == 4 {
 			if t := uint32(m.Disp); t > here && t < end { //nolint:gosec // G115: 32-bit x86 addresses and displacements wrap by design
 				tables[t] = true
 			}

@@ -131,11 +131,17 @@ func TestExitCompileFailed(t *testing.T) {
 }
 
 func TestForbiddenSourceIsRefusedWithoutCompiling(t *testing.T) {
-	scratch(t, "int f() { __asm { nop } }")
-	s := &stub{object: x86fixture.OMF([]x86fixture.Func{{Name: "@f$qv", Code: code}})}
-	got, out, _ := gateRun(t, s)
-	if got != 2 || !strings.Contains(out, "forbidden token") || s.args != nil {
-		t.Fatalf("exit %d, stdout %q, compiler ran: %v", got, out, s.args != nil)
+	for src, want := range map[string]string{
+		"int f() { _emit(0x90); }": "forbidden token",
+		// The target's function is not hand written, so inline assembly is forced assembly.
+		"int f() { __asm { nop } }": "forced assembly is not allowed",
+	} {
+		scratch(t, src)
+		s := &stub{object: x86fixture.OMF([]x86fixture.Func{{Name: "@f$qv", Code: code}})}
+		got, out, _ := gateRun(t, s)
+		if got != 2 || !strings.Contains(out, want) || s.args != nil {
+			t.Fatalf("%q: exit %d, stdout %q, compiler ran: %v", src, got, out, s.args != nil)
+		}
 	}
 }
 

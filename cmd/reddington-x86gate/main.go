@@ -86,7 +86,7 @@ type common struct {
 	compilerProgram, compilerKind, symbolsFile                      *string
 	functionsSHA, symbolsSHA                                        *string
 	maxMasked                                                       *int
-	strictPaths, fromNames, fromHeader, movedBlocks                 *bool
+	strictPaths, fromNames, fromHeader, movedBlocks, suggestSymbols *bool
 	includeDirs, importLibs                                         *[]string
 }
 
@@ -112,6 +112,7 @@ func addCommon(fs *flag.FlagSet) *common {
 		fromHeader:      set.Bool(settings.X86FlagsFromHeader),
 		fromNames:       set.Bool(settings.X86SymbolsFromNames),
 		movedBlocks:     set.Bool(settings.X86MovedBlocks),
+		suggestSymbols:  set.Bool(settings.X86SuggestSymbols),
 		symbolsFile:     set.String(settings.X86SymbolsFile),
 	}
 }
@@ -164,7 +165,7 @@ func (c *common) load(stderr io.Writer) (gate.Config, []gate.Function, error) {
 		Target: *c.target, CompilerDir: *c.compilerDir, CompilerProgram: *c.compilerProgram, CompilerKind: *c.compilerKind,
 		Runner: *c.runnerMode, ObjFormat: *c.objFormat, Compiler: *c.compiler, MaxMasked: *c.maxMasked,
 		SymbolsFromNames: *c.fromNames, FlagsFromHeader: *c.fromHeader, IncludeDirs: []string(*c.includeDirs),
-		MovedBlocks: *c.movedBlocks,
+		MovedBlocks: *c.movedBlocks, Functions: list,
 	}
 	if cfg.Compiler != "" {
 		ev, err := gate.CheckEvidence(cfg.Target, cfg.Compiler, cfg.ObjFormat)
@@ -220,6 +221,9 @@ func runSingle(args []string, stdout, stderr io.Writer, runner gate.Runner) int 
 		return usageError(stderr, "read switch override: "+err.Error())
 	}
 
+	if *c.suggestSymbols {
+		cfg.Suggestions = &gate.Suggestions{}
+	}
 	verdict, err := gate.Check(context.Background(), cfg, runner)
 	var compileErr *gate.CompileError
 	var refused *gate.RefusedError
@@ -241,6 +245,9 @@ func runSingle(args []string, stdout, stderr io.Writer, runner gate.Runner) int 
 		line += "; DISTANCE " + verdict.Distance.String()
 	}
 	_, _ = fmt.Fprintln(stdout, line)
+	for _, suggestion := range cfg.Suggestions.Lines() {
+		_, _ = fmt.Fprintln(stdout, suggestion)
+	}
 	return 1
 }
 

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -85,6 +86,10 @@ func runPort(args []string, stdout, stderr io.Writer, runner gate.Runner) int {
 		}
 		for _, fn := range fns {
 			text, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(fn.Source))) //nolint:gosec // G304: a source of the list the caller names
+			if errors.Is(err, os.ErrNotExist) {
+				// A repository with more than one program may list sources from its root, so that they share headers.
+				text, err = os.ReadFile(filepath.FromSlash(fn.Source)) //nolint:gosec // G304: a source of the list the caller names
+			}
 			if err != nil {
 				return fail(err)
 			}

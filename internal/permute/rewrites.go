@@ -621,6 +621,25 @@ func splitCondition(c *change) bool {
 	return true
 }
 
+// splitEveryOr splits each "if (a || b)" whose arm leaves, however many there are.
+func splitEveryOr(c *change) bool {
+	split := false
+	for range 64 { // a bound, far above any condition a function holds
+		p, ok := c.pick(c.places(), func(p place) bool {
+			s := p.stmt()
+			return s.Kind == csrc.If && len(s.Else) == 0 && s.E.Text == "||" && len(s.Body) == 1 && leaves(s.Body[0])
+		})
+		if !ok {
+			break
+		}
+		s := p.stmt()
+		p.replace(1, &csrc.Stmt{Kind: csrc.If, E: s.E.Kids[0], Body: csrc.CloneList(s.Body)},
+			&csrc.Stmt{Kind: csrc.If, E: s.E.Kids[1], Body: s.Body})
+		split = true
+	}
+	return split
+}
+
 // flipIf: the arms of an if change places; so do an arm that leaves and the code behind it, when that leaves too.
 func flipIf(c *change) bool {
 	rest := func(p place) int {

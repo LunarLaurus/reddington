@@ -16,6 +16,7 @@ func Check(ctx context.Context, cfg Config, run Runner) (Verdict, error) {
 		return Verdict{}, err
 	}
 	cfg.Function = fn
+	cfg.Symbols = scopedSymbols(cfg.Symbols, cfg.Function.Source)
 	if cfg.Function.Size < 1 || cfg.Function.Size > MaxFunctionSize {
 		return Verdict{}, fmt.Errorf("function size %d is not between 1 and %d", cfg.Function.Size, MaxFunctionSize)
 	}
@@ -62,7 +63,7 @@ func (c Config) resolverFor(img *pe.Image) symbolResolver {
 // resolver builds the symbol rules of this run: the explicit map, and the name rules of the compiler family that writes the
 // configured object format.
 func (c Config) resolver() symbolResolver {
-	r := symbolResolver{explicit: c.Symbols, fromNames: c.SymbolsFromNames}
+	r := symbolResolver{explicit: c.Symbols, fromNames: c.SymbolsFromNames, suggest: c.Suggestions}
 	if _, fam, err := profileFor(c.Compiler, c.ObjFormat); err == nil {
 		r.names = fam.AddressFromName
 		if abs, ok := fam.(absoluteSymbols); ok {

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"regexp"
 	"strconv"
+	"strings"
 )
 
 // CheckSwitches refuses every switch that allowed does not match, so a switch that names a file, an include path, a macro, an
@@ -31,6 +32,9 @@ var nameTokenRe = regexp.MustCompile(`(?i)(?:fn|g)_([0-9a-z]*)`)
 // such as "@fn_0043f799$qv" or "_g_00494af4" but not "xfn_0043f799" or "x__fn_0043f799". A name that spells two different
 // addresses, or none, gives false.
 func AddressFromName(name string) (uint32, bool) {
+	if a, ok := memberAddress(name); ok {
+		return a, true
+	}
 	var found uint32
 	var count int
 	for _, m := range nameTokenRe.FindAllStringSubmatchIndex(name, -1) {
@@ -48,6 +52,21 @@ func AddressFromName(name string) (uint32, bool) {
 		found, count = uint32(a), count+1
 	}
 	return found, count > 0
+}
+
+// memberRe matches a Microsoft C++ name whose own identifier spells an address: ?fn_00401000@Class@@... The names after the
+// first are scopes, so an address in them does not make the name ambiguous. A special name (??1, ??_G) starts with two
+// question marks and is not matched.
+var memberRe = regexp.MustCompile(`^\?(?:fn|g)_([0-9a-fA-F]{8})@`)
+
+func memberAddress(name string) (uint32, bool) {
+	m := memberRe.FindStringSubmatch(name)
+	_, signature, found := strings.Cut(name, "@@")
+	if m == nil || !found || nameTokenRe.MatchString(signature) {
+		return 0, false
+	}
+	a, err := strconv.ParseUint(m[1], 16, 32)
+	return uint32(a), err == nil
 }
 
 // joinedOnLeft reports whether the token starting at at continues a longer identifier: a letter or digit right before it, or

@@ -67,6 +67,49 @@ func stub(lines []line) bool {
 	return ok && m.Base == 0 && m.Index == 0
 }
 
+// genuineOps are the instructions that the gate takes alone as the sign of hand-written code, by the width of the code. It
+// is a strict subset of handOnly, kept to instructions that no C or C++ compiler of the era writes from source: the
+// others in handOnly are written by some compiler (rcl and rcr for long shifts, in and out for the port intrinsics, bt
+// and bsf for intrinsics, std for an overlapping copy, loop by a loop optimiser) or are not known not to be. Nothing here
+// has been measured against a compiler's output on a program; the set errs towards refusing assembly.
+var genuineOps = map[int]map[x86asm.Op]bool{
+	32: {x86asm.CLC: true, x86asm.STC: true, x86asm.CMC: true, x86asm.CLI: true, x86asm.STI: true, x86asm.PUSHFD: true,
+		x86asm.POPFD: true, x86asm.PUSHAD: true, x86asm.POPAD: true, x86asm.JECXZ: true, x86asm.XLATB: true},
+	// A 16-bit compiler writes pusha and popa for an interrupt function, pushf and popf for one that saves the flags, and
+	// cli and sti for the _disable and _enable intrinsics, so those are left out.
+	16: {x86asm.CLC: true, x86asm.STC: true, x86asm.CMC: true, x86asm.JCXZ: true, x86asm.XLATB: true},
+}
+
+// Genuine returns the reasons the gate may take the function at address as hand written, none when there are none. bits is
+// 16 or 32. It uses nothing but the function's own bytes: a function of a width it has no signs for, or whose bytes do not
+// all decode (data among the code, a 16-bit jump table), has no reasons. Unlike Classify it is not for finding candidates:
+// a missed function costs a refusal, a wrong one lets assembly through.
+func Genuine(address uint32, code []byte, bits int) []string {
+	ops, ok := genuineOps[bits]
+	if !ok {
+		return nil
+	}
+	lines, err := decodeBits(address, code, bits)
+	if err != nil {
+		return nil
+	}
+	why := map[string]bool{}
+	for i, l := range lines {
+		if ops[l.inst.Op] {
+			why["uses "+strings.ToLower(l.inst.Op.String())] = true
+		}
+		if prev := lines[max(i-1, 0)].inst.Op; i > 0 && (prev == x86asm.CALL || prev == x86asm.LCALL) && readsCarry[l.inst.Op] {
+			why["reads flags a call returned"] = true
+		}
+	}
+	out := make([]string, 0, len(why))
+	for w := range why {
+		out = append(out, w)
+	}
+	sort.Strings(out)
+	return out
+}
+
 // Classify returns the reasons to think the function was written in assembly, none when there are none.
 func (h *Habits) Classify(address uint32, code []byte) []string {
 	lines, err := decode(address, code)

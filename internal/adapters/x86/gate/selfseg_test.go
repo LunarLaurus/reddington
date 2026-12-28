@@ -249,3 +249,44 @@ func TestAConstantAlignedAfterTheRetStillRelaxesTheRule(t *testing.T) {
 		t.Fatalf("too much padding: %+v", v)
 	}
 }
+
+func TestAReferenceToAnotherFunctionOfTheSegmentIsCheckedByTheSymbolMap(t *testing.T) {
+	obj := &object.Object{
+		Segments: []*object.Segment{{Name: "_TEXT", Code: true}},
+		Publics:  []object.Public{{Name: "@f$qv", Segment: 0, Offset: 0}, {Name: "@g$qv", Segment: 0, Offset: 16}},
+	}
+	code := cat([]byte{0xb8}, le32(16), []byte{0xc3})
+	f := object.Function{Segment: 0, Offset: 0, Bytes: code}
+	fx := object.Fixup{Offset: 1, Width: 4, TargetSegment: 1}
+	fn := Function{Address: 0x401000}
+	target := cat([]byte{0xb8}, le32(0x402000), []byte{0xc3})
+	check := func(syms symbolResolver, fix object.Fixup) selfOutcome {
+		return checkSelfSegment(obj, f, fix, fn, nil, target, syms, newDataTables()).outcome
+	}
+	if got := check(symbolResolver{explicit: map[string]uint32{"@g$qv": 0x402000}}, fx); got != selfOK {
+		t.Fatalf("the placed function: outcome = %v, want selfOK", got)
+	}
+	if got := check(symbolResolver{explicit: map[string]uint32{"@g$qv": 0x402010}}, fx); got != selfBad {
+		t.Fatalf("another address: outcome = %v, want selfBad", got)
+	}
+	if got := check(symbolResolver{}, fx); got != selfSkip {
+		t.Fatalf("a function the map does not hold: outcome = %v, want selfSkip", got)
+	}
+	// Two publics at one offset (an alias): the reference is right when any placed name agrees with the target.
+	obj.Publics = append(obj.Publics, object.Public{Name: "@alias$qv", Segment: 0, Offset: 16})
+	both := symbolResolver{explicit: map[string]uint32{"@g$qv": 0x402010, "@alias$qv": 0x402000}}
+	if got := check(both, fx); got != selfOK {
+		t.Fatalf("an alias that agrees: outcome = %v, want selfOK", got)
+	}
+	neither := symbolResolver{explicit: map[string]uint32{"@g$qv": 0x402010, "@alias$qv": 0x402020}}
+	if got := check(neither, fx); got != selfBad {
+		t.Fatalf("no alias agrees: outcome = %v, want selfBad", got)
+	}
+	obj.Publics = obj.Publics[:2]
+	// Inside another function, where no public starts.
+	inside := fx
+	inside.Displacement = 4
+	if got := check(symbolResolver{explicit: map[string]uint32{"@g$qv": 0x402000}}, inside); got != selfSkip {
+		t.Fatalf("no public at the offset: outcome = %v, want selfSkip", got)
+	}
+}

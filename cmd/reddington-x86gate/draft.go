@@ -12,6 +12,7 @@ import (
 
 	"reddington/internal/adapters/x86/census"
 	"reddington/internal/adapters/x86/draft"
+	"reddington/internal/adapters/x86/ehparent"
 	"reddington/internal/adapters/x86/gate"
 	"reddington/internal/adapters/x86/lift"
 	"reddington/internal/adapters/x86/pe"
@@ -90,6 +91,11 @@ func runDraft(args []string, stdout, stderr io.Writer) int {
 		starts[i] = r.Address
 	}
 	fast := fastcallSet((*switches)[0])
+	owners := make([]ehparent.Func, len(rows))
+	for i, r := range rows {
+		owners[i] = ehparent.Func{Address: r.Address, Size: r.Size}
+	}
+	parents := ehparent.Find(img, starts, owners) // the unwind funclets, from the program's exception data
 	starts, parts := draft.Functions(img, starts)
 	dialect := lift.DialectFor(*compiler)
 	var options []draft.Option
@@ -106,6 +112,11 @@ func runDraft(args []string, stdout, stderr io.Writer) int {
 	drafted, asked, rough := 0, 0, 0
 	for _, r := range rows {
 		if matched[r.Address] {
+			continue
+		}
+		if parent, ok := parents[r.Address]; ok {
+			// The compiler writes a funclet as part of the function it cleans up after: no source of its own compiles to it.
+			fmt.Fprintf(&refused, "0x%08x,%d,an unwind funclet of 0x%08x\n", r.Address, r.Size, parent)
 			continue
 		}
 		if parts[r.Address] {
@@ -278,6 +289,8 @@ func withStructure(files []*csrc.File) []string {
 		func(i int) *csrc.File { return permute.Habits(done[i].oneWay) },
 		func(i int) *csrc.File { return done[i].plain },
 		func(i int) *csrc.File { return permute.Habits(permute.InOrder(files[i])) },
+		func(i int) *csrc.File { return permute.InOrder(files[i]) },
+		func(i int) *csrc.File { return permute.InOrderJoined(files[i]) },
 		func(i int) *csrc.File { return files[i] },
 	} {
 		for i := range files {

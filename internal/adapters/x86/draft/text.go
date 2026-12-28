@@ -412,6 +412,8 @@ func (w *writer) operation(v *value) *csrc.Expr {
 		e = csrc.Bin(op, a, b)
 	case "*", "&", "|", "^", "<<", ">>", "/", "%":
 		e = csrc.Bin(v.op, a, b)
+	case highProduct: // the steps of a division by a constant that did not finish
+		refuse("a long multiplication")
 	default:
 		refuse("operator %s", v.op)
 	}

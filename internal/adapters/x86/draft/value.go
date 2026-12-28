@@ -183,6 +183,10 @@ func (v *value) signedNumber() int64 {
 	return n
 }
 
+// highProduct is the operation that stands for the high half of a long multiplication by a constant, until quotient turns
+// it into a division.
+const highProduct = "mulhi"
+
 func bin(op string, a, b *value) *value {
 	return &value{kind: operation, size: a.size, typ: &node{}, op: op, a: a, b: b}
 }

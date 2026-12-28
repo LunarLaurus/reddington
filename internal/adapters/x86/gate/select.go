@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"strconv"
 
 	"reddington/internal/adapters/x86/object"
 )
@@ -40,6 +41,17 @@ func Select(obj *object.Object, fn Function) (object.Function, error) {
 	symbol := fn.Symbol
 	if symbol == "" {
 		symbol = fn.Name
+	}
+	if m := cleanupSymbol.FindStringSubmatch(symbol); m != nil {
+		parent, err := obj.Find(m[1])
+		if err != nil {
+			return object.Function{}, err
+		}
+		index, err := strconv.Atoi(m[2])
+		if err != nil {
+			return object.Function{}, fmt.Errorf("%w: %w", object.ErrNotFound, err)
+		}
+		return selectCleanup(obj, parent, index)
 	}
 	f, err := obj.Find(symbol)
 	if errors.Is(err, object.ErrNotFound) && (fn.Symbol == "" || addressSpelledSymbol.MatchString(fn.Symbol)) {

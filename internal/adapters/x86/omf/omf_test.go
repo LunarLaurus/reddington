@@ -261,7 +261,7 @@ func TestDataCommunalIsNotAFunction(t *testing.T) {
 }
 
 func TestRecordsThatChangeNumberingOrDataAreUnsupported(t *testing.T) {
-	for _, typ := range []byte{0xB8, 0xBC, 0xB2, 0xB3, 0xC8, 0xC9} {
+	for _, typ := range []byte{0xB8, 0xBC, 0xC8, 0xC9} {
 		raw := x86fixture.OMFRecord(0x80, x86fixture.OMFName("t"))
 		raw = append(raw, x86fixture.OMFRecord(typ, []byte{0, 0, 0})...)
 		raw = append(raw, x86fixture.OMFRecord(0x8A, []byte{0})...)

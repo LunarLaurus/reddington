@@ -42,6 +42,10 @@ var (
 	X86MovedBlocks = define(Spec{Key: "x86gate.moved_blocks", Command: "reddington-x86gate", Flag: "moved-blocks", Kind: KindBool,
 		FlagOnly: "a gate strictness: the environment must not loosen a verdict",
 		Help:     "compare a function that is not SAME again, following blocks a tool moved after linking; an equal one is SAME-MOVED, never SAME, and exits 4"})
+	// X86SuggestSymbols prints the symbol-file entries a run was missing.
+	X86SuggestSymbols = define(Spec{Key: "x86gate.suggest_symbols", Command: "reddington-x86gate", Flag: "suggest-symbols", Kind: KindBool,
+		FlagOnly: "it only adds report lines",
+		Help:     "after a verdict that is not SAME, print the address the target implies for each name the symbol map lacks; the verdict does not change"})
 	// X86ExpectMoved lists the functions whose SAME-MOVED verdict a regress run accepts.
 	X86ExpectMoved = define(Spec{Key: "x86gate.expect_moved", Command: "reddington-x86gate", Flag: "expect-moved",
 		FlagOnly: "a gate strictness: the environment must not loosen a verdict",

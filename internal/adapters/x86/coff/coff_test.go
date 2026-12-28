@@ -137,6 +137,20 @@ func TestRefusals(t *testing.T) {
 	if _, err := Parse([]byte("MZ" + string(make([]byte, 40)))); !errors.Is(err, ErrCorrupt) {
 		t.Errorf("exe: got %v", err)
 	}
+	// Both an import record and a big-object file start with the words 0 and 0xffff; the version tells them apart.
+	record := make([]byte, 64)
+	record[2], record[3] = 0xff, 0xff
+	_, err := Parse(record)
+	if !errors.Is(err, ErrUnsupported) || !strings.Contains(err.Error(), "import record") ||
+		strings.Contains(err.Error(), "bigobj") {
+		t.Errorf("import record (version 0): got %v", err)
+	}
+	bigObj := bytes.Clone(record)
+	bigObj[4] = 2
+	_, err = Parse(bigObj)
+	if !errors.Is(err, ErrUnsupported) || !strings.Contains(err.Error(), "bigobj") {
+		t.Errorf("bigobj (version 2): got %v", err)
+	}
 	if _, err := Parse(nil); !errors.Is(err, ErrCorrupt) {
 		t.Errorf("empty: got %v", err)
 	}

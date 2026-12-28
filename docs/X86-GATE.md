@@ -30,6 +30,7 @@ Run it from the root of the scratch tree: the source path in the function list i
 | `--functions-sha256` | none | pinned SHA-256 of the function list; a file that hashes differently is refused (exit 3) |
 | `--symbols-sha256` | none | the same for the symbol map; needs `--symbols` |
 | `--strict-paths` | off | require the function list and symbol map to lie outside the working directory (exit 3 otherwise) |
+| `--suggest-symbols` | off | after a verdict that is not `SAME`, print the address the target implies for each name the symbol map lacks ([below](#suggested-symbols)) |
 | `--max-masked` | `0` | how many unresolved fixup-covered bytes a `SAME` may contain |
 | `--moved-blocks` | off | compare a function that is not `SAME` again, following the blocks a tool moved after linking ([below](#functions-whose-blocks-were-moved)) |
 | `--flags-from-header` | off | take the switch set from the source header `flags=` (below); the list entry is used when the header has none |
@@ -40,6 +41,17 @@ The function list entry has the keys `name`, `source`, `address`, `size` and `fl
 - `symbol`: the function's name as the compiler writes it, or any part of it that is unique. Borland writes `@f$qp1S` for
   `char f(S*)`, so `symbol = "f"` finds it. When `symbol` is empty the gate tries `name`, and then, if the object defines
   exactly one function, that one.
+  For a Visual C++ function with an exception frame, `symbol = "?f@@YAXXZ|cleanup:N"` names routine N (from 0) of the
+  clean-up segment (`.text$x`) behind that function: the routines that destroy its locals and members, and last its frame
+  handler. The compiler numbers their labels afresh in every compile, so a list can name them only by position. The routines
+  are cut after each `ret` or `jmp` that no earlier branch jumps past. A routine that is not there (no such parent, no
+  clean-up segment, a position past the last) is "not found". A routine is gated by its bytes like any function, and a
+  frame handler is judged as its parent judges it: its table and the funclets the table names are compared with the target
+  from the handler on, and the run-time library's frame handler stays masked until the symbol map places it. The gate
+  reaches the handler's jump twice, so it counts those four masked bytes twice: stricter than the parent's count. An entry
+  that `open --find-parents` marks as matched with its parent is matched with the parent, and the worker refuses to work on
+  it by name (see `docs/X86.md`, "Functions matched with their parent"); `cleanup:N` is for a routine that no parent's
+  chain reaches, or for gating a routine while its parent is not yet `SAME`.
 
 ## What it does
 
@@ -47,12 +59,15 @@ The function list entry has the keys `name`, `source`, `address`, `size` and `fl
    file-backed bytes of one section, it stops with exit code 3.
 2. Scans the scratch tree before compiling. Every file with the extension `.c .cpp .cc .cxx .h .hpp .hh .inc` under the
    working directory (not only the function's source) is read, and the gate refuses the whole run (exit 2) if one has:
-   `_emit`, `__emit__`, `__asm`, `_asm`, `asm`, `naked`, `__naked`, `__based`, `_based`, `__pragma` or `_Pragma` as a whole
-   word, or `.byte` anywhere; a `#pragma` other than `pack`, `warn`, `argsused`, `message`, `once` and `hdrstop` (so
+   `_emit`, `__emit__`, `naked`, `__naked`, `__pragma` or `_Pragma` as a whole word, or `.byte` anywhere, in every case;
+   `__based` or `_based`, except the one declaration form of a based extern under the 16-bit Microsoft compiler;
+   `__asm`, `_asm` or `asm`, except in a source file whose functions are hand written (both under "Genuine assembly
+   and based externs" below); a `#pragma` other than `pack`, `warn`, `argsused`, `message`, `once` and `hdrstop` (so
    `#pragma option`, `inline`, `startup`, `exit` and `comment` are refused); or an `#include` whose operand is not a quoted
    or angle-bracket path, is absolute, or has a `..` segment. Comments and strings are scanned too. A symbolic link with
    one of those extensions, a file over 4 MiB, and a source that resolves outside the tree through a link are refused.
-   The compiler switch text is scanned for the forbidden tokens as well.
+   The compiler switch text is scanned for the forbidden tokens as well, and there nothing is allowed: `__based`, `_asm`
+   and the rest are refused in a switch whatever the compiler and the function.
 3. Compiles the source into an object in a private scratch directory, with no shell. Borland:
    `<dir>/BIN/BCC32.EXE -c <flags> -I<dir>/INCLUDE -o<obj> <src>`. MSVC: `<dir>/bin/cl.exe /c <flags> /I<dir>/include /Fo<obj>
    <src>`. Only switches on a per-compiler allow list are passed (see "Allowed switches"). With `--runner wine` the command
@@ -75,6 +90,59 @@ address 0x00402000`), so a contributor can see which reference is wrong.
 
 A masked byte is only a claim that the value comes from the linker. A `SAME` with masked bytes needs a link step or an address
 check to confirm the masked values. That is why `--max-masked` defaults to `0`: a project allows masking on purpose.
+
+## Genuine assembly and based externs
+
+Assembly and based externs are allowed where the program's own code had them, and refused where they would force a
+match.
+
+**Inline assembly** (`__asm`, `_asm`, `asm`) is decided file by file, from the target's bytes:
+
+- A file may hold it only if all of these hold: it is a source file (`.c .cpp .cc .cxx`, not a header); it is the
+  `source` of at least one entry of the function list (or of the function being gated); and the target's bytes at the
+  address of every such entry, over its `size`, show hand-written code. A file that no entry names, a header, and an
+  entry with no size (an open function whose size is still in its source header) never qualify. A file of several
+  entries needs all of them hand written, so that assembly cannot be put in a compiler-written function that shares a
+  file with a genuine one.
+- The list says only where a function is and how long. Whether it is hand written comes from the bytes, by
+  `asmsrc.Genuine`. A comment, a header line or a file in the tree cannot say it.
+- Each file is judged for itself. A hand-written source in the tree does not block the gate of any other function.
+  A source with assembly and no hand-written function is refused whenever the tree is scanned, whichever function is
+  gated.
+- The refusal is `source refused: a.c: _asm in a function with no sign of hand-written code (forced assembly is not
+  allowed)`.
+- A source may not `#include` a source file (not a header) that holds inline assembly or a based extern: it would
+  bring it into a function the list does not say has it. The refusal names both files.
+- The signs (`asmsrc.Genuine`) are a strict subset of what `reddington-x86gate asm` lists, kept to instructions that
+  no compiler of the era is known to write from C or C++. 32-bit: `clc stc cmc cli sti pushfd popfd pushad popad
+  jecxz xlatb`. 16-bit: `clc stc cmc jcxz xlatb`. Both: a flag read straight after a call.
+- Not signs, because a compiler writes them: `rcl` and `rcr` (long shifts), `in` and `out` (port intrinsics), `bt`
+  and `bsf`, `std`, `loop`, `pusha`, `popa`, `pushf` and `popf` (an `__interrupt` function), `cli` and `sti` in
+  16-bit code (`_disable`, `_enable`), and a lone jump through a pointer (a tail call).
+- The set has not been measured against compiler output on a program, so it errs towards refusing. A 16-bit function
+  that holds a jump table does not decode as code and is never flagged. A target that cannot be read, and a function
+  outside the program, are never flagged.
+- 16-bit programs (NE) are read with `ne.Parse` and the entry's `segment:offset`; 32-bit programs (PE) at the address.
+
+**Based externs** (`__based`) pass in one form only, under the 16-bit Microsoft family (`msc16`), in a source file and
+not a header: `extern TYPE __based(__segname("NAME")) name;` on a line of its own, one variable or array per line. Any
+other use of `__based` or `_based` is refused, as it is for every other family. The 16-bit gate then checks each such
+name against the program: the function must refer to it by that name, the symbol map must name it, and it must be in
+the program segment that the selector of `NAME` loads. Otherwise the result is `DIFFERENT`. The form and the check
+follow the patch that the SimAnt project wrote for its own functions.
+A function list or open list may set `based_externs` (true or false) on an entry; it loads and decides nothing.
+
+**Where no function is known**, nothing is allowed: the compiler switch text, and `landing` reading a batch (which has
+no target and no compiler profile). `Variants.Compile` writes its spellings to a file that no entry names, so inline
+assembly is refused in them, and a based extern passes there where it would pass in a source.
+
+`_emit`, `__emit__`, `naked`, `__naked`, `__pragma`, `_Pragma` and `.byte` are refused everywhere. The `#pragma` allow
+list and the refusals of data directives in `.asm` sources are unchanged. A separate `.asm` module (the `masm386`
+family, which `asm` writes) was already allowed and is not scanned by this rule.
+
+The scan reads every file each time it runs and keeps no result between runs. A cache of scan results must be keyed on
+the content of the file, not on its size and time, because the answer for a file depends on its text and on the
+target.
 
 ## Symbol map
 
@@ -105,7 +173,7 @@ from the verified manifest, never from the config or the caller.
 
 A reference into the module's own initialised data that is not a string (a Borland exception-frame table is the usual case) is
 compared by content, not masked. The extent is the object's own: from the referenced offset to the end of that data segment,
-never from source text. At most 256 bytes of it may lie in the target's file (more is `DIFFERENT`, not cut short). Bytes in the
+never from source text. At most 4096 bytes of it may lie in the target's file (more is `DIFFERENT`, not cut short). Bytes in the
 section's zero-filled tail do not count, because each is only checked to be zero.
 
 - The address the code loads must lie in a section of the target that holds data and is not code, and the whole extent must lie
@@ -159,6 +227,12 @@ it checks (a Borland exception table points to its type descriptors):
   reached only through a reference the gate masks (a table in the BSS, a pointer it cannot place).
 - The `SAME` line gains `N inline functions the compiler wrote (M bytes) equal the target`.
 
+A symbol map entry named `source|symbol` (`src/a.cpp|_$E1`) holds only for functions of that source and wins there over
+the plain name. It is for names the compiler numbers afresh in every file, such as its static initialiser routines. The
+source is written as the function list gives it, and the rule holds for 16-bit targets too. The entry is a symbol map
+entry like any other: its address is checked against the sections of the target, and a function of another source never
+sees it.
+
 ## Include directories, whole-file modules and code behind a function
 
 - `--include-dir DIR` (repeatable) adds a header directory to the compile, before the compiler's own. It must be a relative path
@@ -192,8 +266,29 @@ names, and the compiler's own spellings are matched: `@fn_0043f799$qv` for a fun
 `@S@fn_00433706$qv` for a member. Visual C++ decorates the special members of a class named after an address as `??0fn_00444f55@@QAE@XZ` (constructor, `??1` destructor,
 `??2` operator new, `??3` operator delete, `??_G` and the like), and the gate reads the address from those too. A name part counts only when it stands alone: `xfn_0043f799`, `fn_0043f79` (seven
 digits), `fn_0043f7999` (nine) and a name that spells two different addresses stay unresolved and are masked like any
-other unmapped symbol. An entry in `--symbols` wins over a name. The option is off by default, and the `SAME` line format
+other unmapped symbol. Two more Visual C++ spellings are read. A member function named after an address,
+`?fn_00401000@Class@@QAEXXZ`, resolves to its own address even when a class name after it spells another
+(`?fn_00401000@fn_00402000@@QAEXXZ`), because the parts after the first `@` are scopes; it stays unresolved when the
+signature after `@@` holds another address. The virtual table of a class named after its table, `??_7vt_00403000@@6B@`,
+resolves to that address; the table of one of several bases (`??_7vt_00403000@@6BBase@@@`) does not, so the symbol map
+names it. An entry in `--symbols` wins over a name. The option is off by default, and the `SAME` line format
 does not change (`SAME 6 bytes at 0x0044081d (resolved 1, masked 0)`).
+
+## Suggested symbols
+
+With `--suggest-symbols`, a single run that does not end in `SAME` prints, after its verdict line, one line for each name
+the symbol map lacks that a reference to it in the compared bytes reaches:
+
+```text
+SUGGEST _printf 0x004043ac
+SUGGEST-CONFLICT ?g@@YAXXZ: the references disagree about its address
+```
+
+The address is what the target's own bytes hold at that reference, less what the compiler left in the object. It is only a
+proposal: if the source calls the wrong function, the address is that of the wrong function. A person checks that the
+address is the routine or object the name means, and then adds the entry to the symbol map. The option never resolves a
+name and never changes a verdict, the exit code or the `DIFFERENT` line; a name seen at two addresses is printed as a
+conflict. It covers 32-bit targets only.
 
 ## References into the module's own segments
 
@@ -206,6 +301,17 @@ checks two kinds against the target and counts them in the `SAME` line, for exam
   the distance from the function's start. A table entry or operand that points elsewhere is a difference, and the line says
   which reference (`self-segment reference at 0x0040100e: ...`). The table and constant bytes themselves are part of the
   function and are compared like any other byte.
+- **Another function of the same code segment.** The offset is outside the function, such as the address of a neighbouring
+  function stored in a table. When a public symbol of the object starts exactly at that offset and the symbol map places it
+  (by an explicit entry or by a name that spells the address), the target must hold that address. If the map places
+  more than one public at that offset, one of them must agree. A different address is a difference. An offset that no public
+  starts at, or that the map does not place, stays masked as before; the check is stricter than the old masking and never looser.
+- **A direct call to another function of the same code segment.** The call must be a call instruction when the function is
+  decoded from its start. The compiler may write such a call with no fixup, so its
+  displacement is the one the object's layout gives, which is the target's only when every function between the two is in
+  the file. When the four bytes differ, the call is to a public that starts at the object's callee offset, and the symbol map
+  places that public, the gate accepts the bytes if the target calls exactly that address. Any other difference stays a
+  difference. A callee the map does not place keeps the old verdict (`DIFFERENT`).
 - **A string literal.** The offset starts a string of printable text that ends in a NUL, all supplied by the object. The target
   must hold the same bytes at the address the function uses. A string that differs, or an address outside the image, is a
   difference. The line never prints the target's bytes.
@@ -462,7 +568,8 @@ It follows the function's jumps, blocks that a tool moved away included, and wor
 holds. A value that meets another at a join becomes a variable, a value used as an address becomes a pointer to a structure
 with the members the code reads, and a global, a function or an import is named by its address or its import name. It knows
 how the program's functions are called: arguments on the stack, an object in `ecx`, and with `/Gr` in `--flags` arguments in
-`ecx` and `edx`. It also reads what the compiler makes of a `switch`, a division by a constant power of two, a truth value,
+`ecx` and `edx`. It also reads what the compiler makes of a `switch`, a division by a constant power of two, a division by another constant (the multiply by its reciprocal, the shift and the
+sign, kept only when the multiplier is the compiler's own for the divisor it names), a truth value,
 `strlen`, `strcpy`, `memcpy` and `memset`.
 
 - **Blocks that are listed as functions.** Where a tool moved blocks away, a disassembler lists some of them as functions of their own.
@@ -476,11 +583,19 @@ how the program's functions are called: arguments on the stack, an object in `ec
   members with a plain class name and parameters and a result of the basic types, pointers and references are read; any
   other imported name is called as a free function, as before. A member that the function calls on its own incoming
   `ecx`, or with more arguments than it pushed, makes the function refused.
+- **Unwind funclets.** A Visual C++ program's exception data names the cleanup funclets of each function, and the compiler
+  writes a funclet as part of its function, so no source of its own compiles to it. `draft` reads that data (the same chain
+  as `open --find-parents`) and leaves out a function it proves to be a funclet. `refused.csv` calls it
+  `an unwind funclet of 0x<parent>`. A function whose chain the data does not complete, or that ends at several
+  functions, is drafted as before, and so is every function of a program without that data.
 - **A draft is a guess.** Names, and types that the code does not show, are invented. What cannot be told for certain is said
   approximately, because a wrong draft costs a few compiles: only the gate accepts a source.
-- **Output.** `src/` holds up to eight drafts of a function: with and without a returned value, with a value read twice or
-  kept, and with ifs and loops or with gotos. `functions.toml` lists them, several entries to an address, as `search` takes
-  them. `refused.csv` says for each function it could not draft what stopped it.
+- **Output.** `src/` holds several drafts of a function: with and without a returned value, with a value read twice or
+  kept, and with ifs and loops or with gotos. Of the structured forms two keep the ways of an `if` in the order the machine
+  code has them (the code a branch jumps over is the body, what it jumps to is the `else`): one as it stands, one that also
+  joins a tail two ways end with (`if (c) { a; L: t; return; } b; goto L;` becomes
+  `if (!c) { b; } else { a; } t; return;`), because some compilers write an `if` in just that order. A draft that equals
+  an earlier one is dropped. `functions.toml` lists them, several entries to an address, as `search` takes them. `refused.csv` says for each function it could not draft what stopped it.
 - **Not read yet:** floating point, a jump or call into the middle of another function, 16-bit programs, and `--flags` beyond
   one set: run it once per set.
 - Drafts come from the program's code. Whether they may be published is for the project to decide, as for any decompiler's output;
@@ -531,7 +646,8 @@ reddington-x86gate search --target <exe> --functions drafts.toml --compiler-dir 
 - **It sets names.** A source from another project calls functions by made-up addresses. When its instructions are the target's, the
   addresses that the target has in their places are put in.
 - **Bounds.** A function is given up after `--tries` spellings without progress, and not searched at all when its nearest
-  draft is further than `--furthest` away. A compile that takes far longer than the ones before it is stopped and its spellings
+  draft is further than `--furthest` away; the result line then says `not searched: the nearest draft is N from the target,
+  beyond --furthest F`, so it does not read as if spellings had been tried (a search by `--depth` does not use the limit). A compile that takes far longer than the ones before it is stopped and its spellings
   left out: some send an old compiler into an endless loop. It never gets more than 20 seconds, and
   a function with which that happens twelve times is given up.
 - **Speed.** With Visual C++ one run of the compiler takes 40 spellings, each in a namespace of its own. Borland's compilers
@@ -559,6 +675,17 @@ Some habits of a compiler are not spellings of a value. Borland writes a jump to
 dead code behind it, so when the nearest spelling still differs, `search` tries it with that ending on each return and on
 all of them, for Borland only. It then tries the `permute` generator's line rewrites of that spelling, and the same
 source under the other switch sets common for the compiler: a function need not be built as its neighbours were.
+**A 16-bit target.** `search` also takes a 16-bit Windows program (NE). Each spelling is then gated as a whole: one
+compile and one run of the 16-bit gate, as many at a time as there are processors. A spelling the compiler or the gate
+refuses is left out, as it is for a 32-bit target. The 16-bit verdict does not say where the differences are, so the
+rewrites are not aimed at them, and a spelling is ranked by its DISTANCE, with the fields weighed in their order
+(order, size, slots, regs_local, regs_eval, bytes). The output and the `accepted` and `nearest` folders are as for a
+32-bit target, with a header line `// SEG:OFF MATCH|OPEN flags=... size=N`. Before searching, each function's drafts are
+compiled as written under its own switches and under each `--also` set; the set they come nearest with is the one
+the function is searched under (and the one its header names), and the functions are taken in the order of that
+distance, so the ones a search can finish come first. A function whose source cannot be read comes last. The C reader takes `__far`, `__near` and
+`__huge` as part of a type and keeps a `static __inline` helper function beside the function as it is written.
+
 ## `nearmiss`: gather the near misses
 
 Every search leaves its nearest spellings behind. `nearmiss` reads the folders of any number of searches and makes one list of what is
@@ -657,6 +784,11 @@ would have to be two addresses rules the function out. The renamed source goes t
 `accepted/` holds the ones it called `SAME` (or `SAME-MOVED`, with `--moved-blocks`), and `port.csv` says which source each
 came from. Sources that differ only in their addresses are tried once. Run it again after a search has found more.
 
+A source of a `--solved` list is looked for under the folder that holds the list's `.reddington` folder (or beside the
+list). When it is not there, `port` looks for the same path from the working directory, for a repository that holds several
+programs and lists its sources from the repository root so that they share headers. A source found in the first place is
+never replaced by one in the second.
+
 ## Switch sets in the source header
 
 A function's source starts with a header comment, for example `// 0x0044081d MATCH flags=-3 -O1`. That `flags=` is the
@@ -743,11 +875,15 @@ on 3. Exit 4 is never a match: only exit 0 is.
 ## Object formats
 
 - OMF (Borland C++ 4.x and 5.x): the record types THEADR, COMENT, LNAMES, SEGDEF, GRPDEF, PUBDEF, EXTDEF, COMDEF, LEDATA,
-  LIDATA, FIXUPP and MODEND in their 16-bit and 32-bit forms, with checksums checked. Libraries (`.lib`), Microsoft-style
-  COMDAT records, and the records that renumber externals or patch data (LCOMDEF, CEXTDEF, BAKPAT, NBKPAT) are refused with a
+  LIDATA, FIXUPP, BAKPAT and MODEND in their 16-bit and 32-bit forms, with checksums checked. A BAKPAT record (which
+  Microsoft C writes without optimisation to fill in forward references) is applied once every data record has been
+  read: each value is added to the byte, word or doubleword at its offset, wrapping within that width; a patch that
+  names an unknown segment or reaches past the segment's data is a corrupt object. Libraries (`.lib`), Microsoft-style
+  COMDAT records, and the records that renumber externals or patch by name (LCOMDEF, CEXTDEF, NBKPAT) are refused with a
   clear error. A Borland virtual segment counts as a function only when its COMDEF places it in a code segment, so a vtable
   is never matched as one.
-- COFF (MSVC, i386): sections, symbols and relocations. `/bigobj` files and other machines are refused.
+- COFF (MSVC, i386): sections, symbols and relocations. `/bigobj` files, the import records of an import library and other machines are refused,
+  each with its own message.
 
 A truncated or corrupt object is an error, never a panic or a partial result. The OMF and COFF readers have Go fuzz tests
 (`go test -fuzz FuzzParse ./internal/adapters/x86/omf`).

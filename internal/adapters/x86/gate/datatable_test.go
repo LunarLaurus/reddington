@@ -3,6 +3,7 @@ package gate
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -268,17 +269,17 @@ func TestATableTheGateCannotReadIsDifferentOrSkipped(t *testing.T) {
 }
 
 func TestAnExtentOverTheCapIsRefused(t *testing.T) {
-	big := make([]byte, 300)
+	big := make([]byte, maxDataTable+44)
 	text := loadTable(0x402000)
 	data := bytes.Clone(big)
 	v := tableCheck(t, loadTable(0), tableCode, &x86fixture.Module{Data: big}, text, data, nil, 0)
-	if v.Same || !strings.Contains(v.Reason, "exceeds the cap of 256 bytes") {
-		t.Fatalf("a 300-byte extent: %+v", v)
+	if v.Same || !strings.Contains(v.Reason, fmt.Sprintf("exceeds the cap of %d bytes", maxDataTable)) {
+		t.Fatalf("an extent over the cap: %+v", v)
 	}
-	// 256 bytes is allowed.
-	v = tableCheck(t, loadTable(0), tableCode, &x86fixture.Module{Data: big[:256]}, text, data[:256], nil, 0)
-	if !v.Same || v.DataBytes != 256 {
-		t.Fatalf("a 256-byte extent: %+v", v)
+	// The cap itself is allowed.
+	v = tableCheck(t, loadTable(0), tableCode, &x86fixture.Module{Data: big[:maxDataTable]}, text, data[:maxDataTable], nil, 0)
+	if !v.Same || v.DataBytes != maxDataTable {
+		t.Fatalf("an extent of exactly the cap: %+v", v)
 	}
 }
 
@@ -348,12 +349,12 @@ func TestALargeZeroStaticInTheZeroFilledTailIsNotOverTheCap(t *testing.T) {
 		t.Helper()
 		text := cat([]byte{0xa1}, le32(target), []byte{0xc3})
 		cfg := workspace(t, text, "int f() { return 0; }")
-		if err := os.WriteFile("target.exe", x86fixture.PEWithDataTail(0x400000, text, raw, 2048), 0o600); err != nil {
+		if err := os.WriteFile("target.exe", x86fixture.PEWithDataTail(0x400000, text, raw, maxDataTable+2048), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		code := cat([]byte{0xa1}, le32(0), []byte{0xc3})
 		cfg.Function.Size = len(code)
-		mod := &x86fixture.Module{BSS: 1000, BSSData: make([]byte, 1000)}
+		mod := &x86fixture.Module{BSS: maxDataTable + 1000, BSSData: make([]byte, maxDataTable+1000)}
 		obj := x86fixture.OMFModule([]x86fixture.Func{{Name: "@f$qv", Code: code,
 			SelfRefs: []x86fixture.SelfRef{{Offset: 1, Segment: "_BSS"}}}}, mod)
 		v, err := Check(context.Background(), cfg, &stubRunner{object: obj})
@@ -363,12 +364,28 @@ func TestALargeZeroStaticInTheZeroFilledTailIsNotOverTheCap(t *testing.T) {
 		return v
 	}
 	v := check(bytes.Repeat([]byte{0x5a}, 16), 0x402010)
-	if !v.Same || v.Masked != 0 || v.ZeroBytes != 1000 {
-		t.Fatalf("1000 zero bytes in the tail: %+v", v)
+	if !v.Same || v.Masked != 0 || v.ZeroBytes != maxDataTable+1000 {
+		t.Fatalf("zero bytes in the tail: %+v", v)
 	}
-	// 300 bytes of the same extent are in the file, so the cap applies to it.
-	v = check(make([]byte, 300), 0x402000)
-	if v.Same || !strings.Contains(v.Reason, "exceeds the cap of 256 bytes") {
-		t.Fatalf("300 file bytes and a tail: %+v", v)
+	// More than the cap of the same extent is in the file, so the cap applies to it.
+	v = check(make([]byte, maxDataTable+44), 0x402000)
+	if v.Same || !strings.Contains(v.Reason, fmt.Sprintf("exceeds the cap of %d bytes", maxDataTable)) {
+		t.Fatalf("file bytes over the cap and a tail: %+v", v)
+	}
+}
+
+// A table of a few hundred bytes, such as an array of records, is compared in full.
+func TestATableOfRecordsIsComparedToItsLastByte(t *testing.T) {
+	module := bytes.Repeat([]byte{0x11}, 720)
+	check := func(file []byte) Verdict {
+		return tableCheck(t, loadTable(0), tableCode, &x86fixture.Module{Data: module}, loadTable(0x402000), file, nil, 0)
+	}
+	if v := check(bytes.Clone(module)); !v.Same || v.DataBytes != 720 {
+		t.Fatalf("an equal table of 720 bytes: %+v", v)
+	}
+	other := bytes.Clone(module)
+	other[719] = 0x12
+	if v := check(other); v.Same || !strings.Contains(v.Reason, "byte 719 of the table") {
+		t.Fatalf("the last byte differs: %+v", v)
 	}
 }

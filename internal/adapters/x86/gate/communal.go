@@ -125,6 +125,9 @@ func verifyInline(obj *object.Object, name string, addr uint32, img imageReader,
 		}
 		symAddr, known := syms.resolve(fx.Symbol)
 		if fx.Symbol == "" || !known || fx.Width != 4 || int(fx.Offset)+4 > n {
+			if fx.Symbol != "" && !known && fx.Width == 4 && int(fx.Offset)+4 <= n {
+				syms.suggest.add(fx.Symbol, binary.LittleEndian.Uint32(got[fx.Offset:])-fixupValue(fx, seg.Data, addr, 0))
+			}
 			st.masked += fx.Width
 			masked += fx.Width
 			if st.unresolved == "" && fx.Symbol != "" && !known {

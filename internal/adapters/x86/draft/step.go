@@ -126,6 +126,9 @@ func (l *lifter) step(x *inst) {
 		if d := halved(a, by); d != nil && x.Op == x86asm.SAR {
 			v = d
 		}
+		if q := quotient(x.Op, a, by); q != nil {
+			v = q
+		}
 		l.write(x, v)
 		l.result(x, v)
 	case x86asm.NEG, x86asm.NOT:
@@ -451,7 +454,8 @@ func (l *lifter) arithmetic(x *inst) {
 		return
 	}
 	if x.Op == x86asm.IMUL && x.Args[1] == nil {
-		refuse("a long multiplication")
+		l.reciprocal(x)
+		return
 	}
 	if x.Op == x86asm.IMUL && x.Args[2] != nil {
 		v := bin("*", l.read1(x, 1, size), l.read1(x, 2, size))
@@ -487,6 +491,11 @@ func (l *lifter) arithmetic(x *inst) {
 		return
 	}
 	a, b := l.read1(x, 0, size), l.read1(x, 1, size)
+	if v := quotient(x.Op, a, b); v != nil {
+		l.write(x, v)
+		l.result(x, v)
+		return
+	}
 	v := bin(operators[x.Op], a, b)
 	if x.Op == x86asm.AND && size == 4 { // c ? p : 0 is a pointer when p is
 		if maskOf(a) != nil {
@@ -497,6 +506,61 @@ func (l *lifter) arithmetic(x *inst) {
 	}
 	l.write(x, v)
 	l.result(x, v)
+}
+
+// reciprocal follows the one-operand imul of a division by a constant: eax holds 2^(32+s)/d, and edx gets the high half of
+// its product with the dividend. Any other long multiplication is refused.
+func (l *lifter) reciprocal(x *inst) {
+	m := l.get(eax, 4, false)
+	if m.kind != constant {
+		refuse("a long multiplication")
+	}
+	high := bin(highProduct, l.read1(x, 0, 4), m)
+	l.st.regs[eax], l.st.regs[edx] = cell{}, cell{v: high} // the low half is not used
+	l.st.flags = nil
+}
+
+// quotient takes the steps that follow reciprocal: the addition of the dividend when the constant does not fit in 31 bits,
+// the shift, and the addition of the sign, which makes the value the quotient. num counts the shift and scale records the
+// addition.
+func quotient(op x86asm.Op, a, b *value) *value {
+	same := func(p, q *value) bool {
+		return p.kind == operation && q.kind == operation && p.op == highProduct && q.op == highProduct && p.a == q.a && p.b == q.b && p.num == q.num
+	}
+	sign := func(v, of *value) bool { return v.kind == operation && v.op == ">>u" && v.b.is(31) && same(v.a, of) }
+	high := a.kind == operation && a.op == highProduct
+	switch {
+	case op == x86asm.ADD && high && a.num == 0 && a.scale == 0 && b == a.a:
+		n := *a
+		n.scale = 1
+		return &n
+	case op == x86asm.SAR && high && a.num == 0 && b.kind == constant:
+		n := *a
+		n.num = b.num
+		return &n
+	case op == x86asm.ADD && sign(b, a):
+		return divided(a)
+	case op == x86asm.ADD && sign(a, b):
+		return divided(b)
+	}
+	return nil
+}
+
+// divided is the division that a finished reciprocal stands for.
+func divided(h *value) *value {
+	m := uint64(h.b.num) & 0xffffffff //nolint:gosec // G115: the low 32 bits are wanted
+	if m == 0 {
+		refuse("a long multiplication")
+	}
+	scale := uint64(1) << uint(32+h.num) //nolint:gosec // G115: a shift count; one past 63 gives 0 and is refused below
+	d := (scale + m - 1) / m
+	if d < 2 || d > 0x7fffffff {
+		refuse("a long multiplication")
+	}
+	if (scale+d-1)/d&0xffffffff != m { // the compiler's multiplier for d must be this one
+		refuse("a long multiplication")
+	}
+	return bin("/", h.a, number(int64(d), 4))
 }
 
 // bit sees one bit of a word made a bool: the word shifted down and then "test cl,1" or "and cl,1". For any other test of a bit

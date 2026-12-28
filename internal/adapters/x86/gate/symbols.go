@@ -17,6 +17,8 @@ type symbolResolver struct {
 	imports func(string) (uint32, bool)
 	// absolute gives the value of a symbol the family's run-time library defines as an absolute number; nil when it has none.
 	absolute func(string) (uint32, bool)
+	// suggest collects addresses for unknown names; nil collects nothing. resolve never reads it.
+	suggest *Suggestions
 }
 
 // absoluteSymbols is a family whose run-time library defines symbols as absolute numbers, the same in every program.

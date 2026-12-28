@@ -42,6 +42,10 @@ type Function struct {
 	Lease string `toml:"lease"`
 	// Parent names the function an entry with LeaseWithParent is matched with. It need not be an entry of the list.
 	Parent string `toml:"parent"`
+	// BasedExterns is the based_externs key that lists written for a patched gate carry. It is read so that such a list loads,
+	// and nothing decides on it: which sources may declare a based extern, and the check of each one (see based.go), are the
+	// same whether it is true, false or absent.
+	BasedExterns bool `toml:"based_externs"`
 
 	// Address is AddressText parsed; LoadFunctions fills it.
 	Address uint32 `toml:"-"`

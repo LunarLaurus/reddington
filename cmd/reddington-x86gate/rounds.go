@@ -136,6 +136,7 @@ func runRounds(args []string, stdout, stderr io.Writer, runner gate.Runner) int 
 		var list strings.Builder
 		files := map[string]roundEntry{}
 		roundSyms := cfg.Symbols
+		used := map[uint32]bool{} // the functions the round's sources hold
 		for _, e := range entries {
 			if accepted[e.row.Address] || taken[e.row.Address] || r >= len(e.cands) || anyTaken(taken, e.cands[r].Extra) {
 				continue
@@ -143,6 +144,9 @@ func runRounds(args []string, stdout, stderr io.Writer, runner gate.Runner) int 
 			merged, ok := withSymbols(roundSyms, e.cands[r].Symbols)
 			if !ok {
 				continue // its names disagree with the map or with another candidate of the round: its next candidate, next round
+			}
+			if !claim(used, e.row.Address, e.cands[r].Extra) {
+				continue // a source of the round already holds it: its next candidate, next round
 			}
 			roundSyms = merged
 			if len(files) == 0 {
@@ -282,6 +286,18 @@ func anyTaken(taken map[uint32]bool, extra []ctors.Header) bool {
 		}
 	}
 	return false
+}
+
+// claim marks a source's functions as listed in the round, or returns false, marking none, when one already is.
+func claim(used map[uint32]bool, address uint32, extra []ctors.Header) bool {
+	if used[address] || anyTaken(used, extra) {
+		return false
+	}
+	used[address] = true
+	for _, h := range extra {
+		used[h.Address] = true
+	}
+	return true
 }
 
 // withSymbols returns base with add joined to it, as a new map, or false when add places a name of base at another

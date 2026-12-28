@@ -1,7 +1,8 @@
 // Package coff reads MSVC COFF object files for 32-bit x86 (machine 0x14c) into an object.Object: sections with their
 // bytes, a mask of the bytes a relocation covers, and the function symbols.
 //
-// Big-object files (/bigobj), relocation-count overflow sections and non-i386 machines are refused with a clear error.
+// Big-object files (/bigobj), the import records of an import library, relocation-count overflow sections and non-i386
+// machines are refused with a clear error.
 package coff
 
 import (
@@ -60,6 +61,10 @@ func Parse(data []byte) (*object.Object, error) {
 		return nil, fmt.Errorf("%w: the file is %d bytes, shorter than the %d-byte header", ErrCorrupt, len(data), headerSize)
 	}
 	if len(data) >= 4 && binary.LittleEndian.Uint16(data) == 0 && binary.LittleEndian.Uint16(data[2:]) == 0xffff {
+		// The same two words start an import record of an import library, whose version is 0 (a big-object file has 2).
+		if len(data) >= 6 && binary.LittleEndian.Uint16(data[4:]) == 0 {
+			return nil, fmt.Errorf("%w: an import record of an import library, which holds no code", ErrUnsupported)
+		}
 		return nil, fmt.Errorf("%w: big-object (/bigobj) files", ErrUnsupported)
 	}
 	if data[0] == 'M' && data[1] == 'Z' {
