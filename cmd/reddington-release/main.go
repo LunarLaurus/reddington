@@ -20,6 +20,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"reddington/internal/cliargs"
 	"reddington/internal/platform"
 	"reddington/internal/releasesign"
 	"reddington/internal/settings"
@@ -45,6 +46,9 @@ func main() {
 
 // run dispatches one subcommand and returns the exit code: 0 done, 1 refused or failed, 2 a usage error.
 func run(args []string, stdout, stderr io.Writer) int {
+	if cliargs.Handle(args, helpTable(), stdout) {
+		return 0
+	}
 	if len(args) == 0 {
 		_, _ = fmt.Fprintln(stderr, usage)
 		return 2

@@ -1,5 +1,7 @@
 # Assets: where files come from and how they are unpacked
 
+`reddington-assets --help` prints the flags and does nothing else (see [Command line](CLI.md)).
+
 A project lists the files a node needs (compilers, libraries, helper tools) in an asset manifest. The client downloads each
 one, checks it, stores it, and can unpack it. This page explains the manifest fields. The cache layout and the offline source
 are in [client.md](client.md).

@@ -89,6 +89,7 @@ changed on the way, but anyone on the network can read them. project.repo always
 | client.status_read_header_timeout | --status-read-header-timeout | REDDINGTON_STATUS_READ_HEADER_TIMEOUT | 10s | duration | how long a status page client may take to send its request headers |
 | client.tidy | --tidy | flag only: a per-run action | empty | boolean | preview or apply asset tidy-up |
 | client.trust_server_fingerprint | --trust-server-fingerprint | flag only: a trust decision must be made on the command line | empty | string | explicitly approve a server fingerprint |
+| tools.skip_refresh | none | REDDINGTON_SKIP_REFRESH | empty | boolean | do not refresh a scaffolded project's template files on the first run of a new version |
 
 ## reddington-assets
 

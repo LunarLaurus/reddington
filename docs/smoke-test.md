@@ -102,4 +102,4 @@ the pinned toolchain under `verify.Verifier` (see `docs/N64-IDO53.md`). The
 ROM hash in this smoke test is deliberately a stand-in and is **never** used as
 a real project's pin. The generated config omits `[server].public_key`, so
 this run exercises the optional-pin path only; the enforced signing-key pin is
-covered by `cmd/reddington/manifest_pin_test.go`, not by this smoke run.
+covered by `internal/cli/client/manifest_pin_test.go`, not by this smoke run.

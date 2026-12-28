@@ -6,6 +6,9 @@ local checker an agent runs and the check the trusted node repeats are this same
 
 ## Usage
 
+`reddington-x86gate help` lists the commands and `reddington-x86gate <command> --help` prints a command's flags
+(see [Command line](CLI.md)).
+
 ```
 reddington-x86gate --target TARGET.EXE --function fn_0043c8a4 \
                    --functions .reddington/functions.toml \

@@ -16,6 +16,10 @@ var (
 		Help: "public-check: run the git modes on this repository instead of the current one"})
 )
 
+// ToolsSkipRefresh turns off the refresh of a project's template files after an update.
+var ToolsSkipRefresh = define(Spec{Key: "tools.skip_refresh", Command: "reddington", Env: "REDDINGTON_SKIP_REFRESH", Kind: KindBool,
+	Help: "do not refresh a scaffolded project's template files on the first run of a new version"})
+
 // Settings of reddington-tools function-list.
 var (
 	// ToolsWrite makes function-list write the list.

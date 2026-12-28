@@ -41,6 +41,11 @@ reddington-mcp \
   [--submit]
 ```
 
+`reddington-mcp --help` and `reddington-mcp help connect` print the flags and do nothing else (see
+[Command line](CLI.md)). Reddington does not install or register this bridge: build it from source and name it in your
+agent's own settings. `reddington --update` updates the `reddington` binary, which holds the bridge as
+`reddington mcp`; it changes no agent setting.
+
 It speaks newline-delimited JSON-RPC 2.0 on stdin/stdout. Diagnostics go to
 stderr. The server URL must be `http` or `https`; `file://` and other schemes
 are refused.

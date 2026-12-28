@@ -358,6 +358,16 @@ func Write(dir string, o Options) (Result, error) {
 		}
 	}
 
+	// What Reddington wrote of its own files, so that a later refresh can tell them from a person's edits.
+	hashes := map[string]string{}
+	for _, name := range Owned {
+		hashes[name] = contentHash(out[name])
+	}
+	for _, p := range o.Programs {
+		hashes[programProgressFile(p)] = contentHash(out[programProgressFile(p)])
+	}
+	out[WrittenFile] = marshalWritten(hashes)
+
 	for name, body := range out {
 		p := filepath.Join(dir, filepath.FromSlash(name))
 		// The repository is meant to be shared and committed: its folders and files are readable by everyone.
@@ -422,13 +432,17 @@ func programProgress(p Program) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("scaffold: template tools/progress.py: %w", err)
 	}
-	v := strings.NewReplacer("@@PREFIX@@", p.Prefix, "@@EXE@@", p.Target.Name,
-		"@@CODE_END@@", fmt.Sprintf("0x%X", p.Target.CodeEnd))
-	out, err := fill(map[string][]byte{"tools/progress.py": body}, v)
+	out, err := fill(map[string][]byte{"tools/progress.py": body}, programValues(p))
 	if err != nil {
 		return nil, err
 	}
 	return out["tools/progress.py"], nil
+}
+
+// programValues are the values of a program's own tools/progress.py.
+func programValues(p Program) *strings.Replacer {
+	return strings.NewReplacer("@@PREFIX@@", p.Prefix, "@@EXE@@", p.Target.Name,
+		"@@CODE_END@@", fmt.Sprintf("0x%X", p.Target.CodeEnd))
 }
 
 // values are the template values of a project.

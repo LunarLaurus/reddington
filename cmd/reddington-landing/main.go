@@ -30,6 +30,7 @@ import (
 	"reddington/internal/adapters/x86/codemap"
 	"reddington/internal/adapters/x86/pe"
 	"reddington/internal/attribution"
+	"reddington/internal/cliargs"
 	"reddington/internal/landing"
 	"reddington/internal/platform"
 	"reddington/internal/prbot"
@@ -86,6 +87,9 @@ func (a *app) lookup() settings.Lookup {
 
 // run returns the exit status: 0 done (a run that had nothing to land is done), 1 failed, 2 bad arguments.
 func (a *app) run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	if cliargs.Handle(args, helpTable(), stdout) {
+		return 0
+	}
 	fs := flag.NewFlagSet("reddington-landing", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	set := settings.New(fs, a.lookup())

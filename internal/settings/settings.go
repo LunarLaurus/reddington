@@ -265,6 +265,9 @@ func (l *listValue) Set(v string) error {
 
 // Parse parses args on the flag set, then resolves every setting the command line did not give.
 func (s *Set) Parse(args []string) error {
+	if Capture(s.fs) {
+		return ErrDescribe
+	}
 	if err := s.fs.Parse(args); err != nil {
 		return err
 	}

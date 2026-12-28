@@ -8,6 +8,8 @@ import (
 	"os"
 	"os/exec"
 	"time"
+
+	"reddington/internal/selfgate"
 )
 
 const (
@@ -62,7 +64,7 @@ func (r ExecRunner) Run(ctx context.Context, dir string, argv []string) (int, st
 	defer cancel()
 
 	out := &cappedBuffer{limit: r.maxOutput()}
-	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...) //nolint:gosec // G204: the pinned gate command, expanded by the worker; no shell is involved
+	cmd := selfgate.Command(ctx, argv[0], argv[1:]...) // the pinned gate command, expanded by the worker; no shell
 	cmd.Dir = dir
 	cmd.Stdout = out
 	cmd.Stderr = out

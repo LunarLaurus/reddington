@@ -39,9 +39,9 @@ func TestTheNamesOfAReleaseAreFixed(t *testing.T) {
 	for _, tg := range targets {
 		names = append(names, assetName("v0.88.0", tg))
 	}
-	want := "reddington-tools-v0.88.0-linux-amd64 reddington-tools-v0.88.0-darwin-arm64 reddington-tools-v0.88.0-windows-amd64.exe"
-	if strings.Join(names, " ") != want || releaseName("v0.88.0") != "reddington-tools-v0.88.0-release.json" ||
-		signatureName("v0.88.0") != "reddington-tools-v0.88.0-release.json.sig" {
+	want := "reddington-v0.88.0-linux-amd64 reddington-v0.88.0-darwin-arm64 reddington-v0.88.0-windows-amd64.exe"
+	if strings.Join(names, " ") != want || releaseName("v0.88.0") != "reddington-v0.88.0-release.json" ||
+		signatureName("v0.88.0") != "reddington-v0.88.0-release.json.sig" {
 		t.Fatalf("names: %v %s %s", names, releaseName("v0.88.0"), signatureName("v0.88.0"))
 	}
 }
@@ -174,7 +174,7 @@ func TestPublishCreatesADraftUploadsEveryFileAndOnlyThenPublishes(t *testing.T) 
 	if err != nil || msg != "published release v0.88.0 with 8 files" {
 		t.Fatalf("publish: %q, %v", msg, err)
 	}
-	if len(f.uploads) != 8 || f.uploads["reddington-tools-v0.88.0-release.json.sig"] != "content of reddington-tools-v0.88.0-release.json.sig" {
+	if len(f.uploads) != 8 || f.uploads["reddington-v0.88.0-release.json.sig"] != "content of reddington-v0.88.0-release.json.sig" {
 		t.Fatalf("uploads: %v", f.uploads)
 	}
 	log := strings.Join(f.log, "\n")
@@ -212,10 +212,10 @@ func TestAReleaseThatIsAlreadyPublishedIsLeftAloneOrRefused(t *testing.T) {
 func TestADraftOfAFailedRunIsReplacedAndAFailedUploadNeverPublishes(t *testing.T) {
 	files, _ := releaseFolder(t, "v0.88.0")
 	f := newFakeGitHub(t)
-	f.existing = &ghRelease{ID: 5, Draft: true, Assets: []ghAsset{{Name: "reddington-tools-v0.88.0-linux-amd64"}}}
-	f.failUpload = "reddington-tools-v0.88.0-release.json"
+	f.existing = &ghRelease{ID: 5, Draft: true, Assets: []ghAsset{{Name: "reddington-v0.88.0-linux-amd64"}}}
+	f.failUpload = "reddington-v0.88.0-release.json"
 	_, err := f.client().publish(t.Context(), "v0.88.0", files)
-	if err == nil || !strings.Contains(err.Error(), "upload reddington-tools-v0.88.0-release.json: HTTP 422") {
+	if err == nil || !strings.Contains(err.Error(), "upload reddington-v0.88.0-release.json: HTTP 422") {
 		t.Fatalf("a refused upload: %v", err)
 	}
 	log := strings.Join(f.log, "\n")

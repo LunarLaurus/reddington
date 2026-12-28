@@ -2,7 +2,8 @@
 
 `reddington-tools` is the native form of the small tools a decompilation project used to carry as Python scripts. Each
 subcommand keeps the output and the exit codes of the script it replaces, so a project's hooks and CI change only the
-command line. Build it from a checkout with `go build ./cmd/reddington-tools`.
+command line. Build it from a checkout with `go build ./cmd/reddington-tools`, or download a release of `reddington`, which holds
+these tools as `reddington tools` and updates itself with `--update`. [Command line](CLI.md) has help, updates and the refresh of a project's template files.
 
 ## public-check
 

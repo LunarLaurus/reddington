@@ -13,7 +13,7 @@ import (
 	"reddington/internal/protocol"
 )
 
-// TypeToolsRelease is the type field of a tools release file: the signed list of the reddington-tools binaries of one
+// TypeToolsRelease is the type field of a tools release file: the signed list of the reddington binaries of one
 // release. It is its own document type, so a signature over it is never a signature over a client release.
 const TypeToolsRelease = "reddington-tools-release-v1"
 
@@ -26,7 +26,7 @@ type ToolsFile struct {
 	SHA256 string `json:"sha256"`
 }
 
-// ToolsRelease is the signed list of the reddington-tools binaries of one release. A decomposition project's CI downloads
+// ToolsRelease is the signed list of the reddington binaries of one release. A decomposition project's CI downloads
 // a pinned release and checks each binary against it; the release key signs the canonical bytes, and the signature is a
 // separate file, as for a client release. There is no channel, sequence or installed version: the project names the
 // release it wants, so nothing is rolled forward or back by this file.

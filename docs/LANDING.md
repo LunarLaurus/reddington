@@ -4,6 +4,8 @@
 branch. It has no listening port. One run is one project and one batch. It decides nothing about whether a function matches:
 its input was proved by the gate already.
 
+`reddington-landing --help` prints the flags and does nothing else (see [Command line](CLI.md)).
+
 ## What goes in
 
 The output folder of `reddington-x86gate rounds` (see [x86 projects](X86.md)) and the tag of the Reddington release whose gate

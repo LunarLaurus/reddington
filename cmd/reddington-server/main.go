@@ -13,6 +13,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	"reddington/internal/cliargs"
 	"reddington/internal/kit"
 	"reddington/internal/projectcheck"
 	"reddington/internal/server"
@@ -20,6 +21,9 @@ import (
 )
 
 func main() {
+	if cliargs.Handle(os.Args[1:], helpTable(), os.Stdout) {
+		return
+	}
 	if len(os.Args) > 1 && adminCommands[os.Args[1]] {
 		os.Exit(runAdmin(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 	}

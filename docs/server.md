@@ -18,6 +18,9 @@ other legs' panic stubs. The parent can swap in a shared `Signer` later.
 
 ## Running
 
+`reddington-server help` and `reddington-server help <command>` print the flags without starting anything
+(see [Command line](CLI.md)).
+
 ```sh
 reddington-server --config /path/to/server.json
 ```

@@ -4,9 +4,11 @@ This is the security core of the planned auto-update: the signed release file, t
 revoke and unblock release keys, and the checks a client makes before it trusts either. It is built as the library
 `internal/releasesign` and the command `reddington-release`.
 
-Nothing else of the auto-update is built. No client downloads, installs or rolls back a release, the coordinator does not
-advertise one or publish a block list, and no CI job signs a client release. The one signed file CI does make is the list of
-the `reddington-tools` binaries ([below](#the-reddington-tools-release)). See [Not built](#not-built).
+`reddington --update` installs new releases of the `reddington` binary from the signed list of those binaries
+([Command line](CLI.md#updating)). That list is the one signed file CI makes
+([below](#the-reddington-binary-release)). Nothing else of the auto-update is built. No release file of client zips and
+server image is signed by CI or installed by a client, nothing rolls a release back, and the coordinator does not
+advertise one or publish a block list. See [Not built](#not-built).
 
 ## Keys
 
@@ -217,9 +219,10 @@ reddington-release verify --file revoke.json --root-key root.pub
 Every output file is new and owner-only (mode 600, or the owner-only DACL on Windows); a refusal exits 1 and names the reason. The flags are listed in
 [Settings](settings.md).
 
-## The reddington-tools release
+## The reddington binary release
 
-A release of the mirror also carries the `reddington-tools` binaries (see [Project tools](TOOLS.md)) for the projects' own CI:
+A release of the mirror also carries the one `reddington` binary (see [Command line](CLI.md)) for contributors and the
+projects' own CI:
 Windows amd64, Linux amd64 and macOS arm64. They are listed in a second kind of signed file, because a client release lists
 zips and a server image and a tools release lists neither. It has its own `type`, `reddington-tools-release-v1`, so a
 signature over one is never taken for the other, and the same release key signs it:
@@ -240,24 +243,25 @@ version; `CheckToolsFile` refuses a file that is not listed (`file-not-listed`) 
 (`file-digest-mismatch`).
 
 `.gitea/workflows/mirror-sync.yml` builds the binaries when it publishes a tag (and, in a dry run, only builds them):
-`go build -trimpath -buildvcs=false -ldflags "-s -w -buildid="` with `CGO_ENABLED=0`, twice, failing if a byte differs, so the
+`go build -trimpath -buildvcs=false
+-ldflags "-s -w -buildid= -X main.version=X.Y.Z"` with `CGO_ENABLED=0`, twice, failing if a byte differs, so the
 same sources and Go toolchain give the same bytes (the runner uses the Go version of `go.mod`; another toolchain gives other
-bytes, so the signed list is the one to trust, not a local rebuild). It then signs `reddington-tools-vX.Y.Z-release.json` with the key of the
+bytes, so the signed list is the one to trust, not a local rebuild). It then signs `reddington-vX.Y.Z-release.json` with the key of the
 secret `RELEASE_SIGNING_KEY` (a private key file's one line; it is written to an owner-only temporary file for that step and
 deleted at its end) and puts on a GitHub Release of the mirror, through `scripts/toolsrelease`:
 
 ```text
-reddington-tools-vX.Y.Z-linux-amd64          reddington-tools-vX.Y.Z-linux-amd64.sha256
-reddington-tools-vX.Y.Z-darwin-arm64         reddington-tools-vX.Y.Z-darwin-arm64.sha256
-reddington-tools-vX.Y.Z-windows-amd64.exe    reddington-tools-vX.Y.Z-windows-amd64.exe.sha256
-reddington-tools-vX.Y.Z-release.json         reddington-tools-vX.Y.Z-release.json.sig
+reddington-vX.Y.Z-linux-amd64          reddington-vX.Y.Z-linux-amd64.sha256
+reddington-vX.Y.Z-darwin-arm64         reddington-vX.Y.Z-darwin-arm64.sha256
+reddington-vX.Y.Z-windows-amd64.exe    reddington-vX.Y.Z-windows-amd64.exe.sha256
+reddington-vX.Y.Z-release.json         reddington-vX.Y.Z-release.json.sig
 ```
 
 The release is created as a draft, every file is uploaded, and only then is it published, so a failed run leaves no half
 release. A tag that is already published with these files is left alone, and one with other files is refused: a published
 release is never changed.
 
-### Verifying a reddington-tools download
+### Verifying a reddington download
 
 **The release public key** is committed in this repository as `release/release-key.pub` (one line, the standard base64 of the
 32 key bytes), and so is on the mirror at the same path in every release. Pin it by copying that file into your repository, or
@@ -276,14 +280,14 @@ You need that public key and a `reddington-release` built from the same pinned s
 the auto-update chain. Download the binary for your platform, the release file and its `.sig` from the release page, then:
 
 ```sh
-reddington-release verify --file reddington-tools-v0.88.0-release.json --release-key release.pub \
-    --binary reddington-tools-v0.88.0-linux-amd64
-sha256sum -c reddington-tools-v0.88.0-linux-amd64.sha256
+reddington-release verify --file reddington-v1.0.0-release.json --release-key release.pub \
+    --binary reddington-v1.0.0-linux-amd64
+sha256sum -c reddington-v1.0.0-linux-amd64.sha256
 ```
 
 The same command on a client release file or a root-signed statement still needs `--root-key`, and is refused without it.
 
-`verify` prints `accepted: tools release 0.88.0, 3 files, key_id ...` and `file ok: <name>` for each `--binary`, and prints
+`verify` prints `accepted: tools release 1.0.0, 3 files, key_id ...` and `file ok: <name>` for each `--binary`, and prints
 nothing of the kind when anything fails (exit 1, with the reason). It checks the signature of the file against the release
 key, and the file you give against the digest the signed list holds, so a binary swapped on the release page is refused. The
 `.sha256` file is a convenience that agrees with the list; the signed list is what is trusted. `--zip` and the sequence flags
@@ -291,8 +295,9 @@ do not apply to a tools release.
 
 ## Not built
 
-- The client side: checking for a release, downloading it with the volunteer's forge token, the hand-over between the old
-  and the new binary, rollback, and storing the trusted state.
+- The client side of a client release: checking for one, downloading it with the volunteer's forge token, the hand-over
+  between the old and the new binary, rollback, and storing the trusted state. (`reddington --update` covers only the
+  `reddington` binary release above, from GitHub.)
 - The coordinator side: reading the newest signed release, advertising it, the watcher and the block list in the signed
   manifest.
 - The signing step that holds the release key and signs the release file for the client zips CI already builds

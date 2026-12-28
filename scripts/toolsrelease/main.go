@@ -1,9 +1,9 @@
-// Command toolsrelease builds the release binaries of reddington-tools and puts a signed release on the public mirror.
+// Command toolsrelease builds the release binaries of reddington and puts a signed release on the public mirror.
 //
 //	toolsrelease build   --tag v0.88.0 --out dist [--twice]
 //	toolsrelease publish --tag v0.88.0 --dir dist --repo LunarLaurus/reddington
 //
-// build cross-compiles ./cmd/reddington-tools for Windows amd64, Linux amd64 and macOS arm64 with CGO_ENABLED=0, -trimpath,
+// build cross-compiles ./cmd/reddington for Windows amd64, Linux amd64 and macOS arm64 with CGO_ENABLED=0, -trimpath,
 // -buildvcs=false and a fixed -ldflags that carry no build date, so the same sources and Go toolchain give the same bytes. It
 // writes each binary, a <binary>.sha256 file in `sha256sum -c` format and tools-draft.json, the draft of the tools release
 // file that `reddington-release sign` signs. With --twice it builds everything a second time and fails if one byte differs.
@@ -70,11 +70,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 
 // assetName is the file name of the binary for a tag and a target.
 func assetName(tag string, t target) string {
-	return fmt.Sprintf("reddington-tools-%s-%s-%s%s", tag, t.goos, t.goarch, t.suffix)
+	return fmt.Sprintf("reddington-%s-%s-%s%s", tag, t.goos, t.goarch, t.suffix)
 }
 
 // releaseName and signatureName are the names of the signed tools release file and of its signature.
-func releaseName(tag string) string   { return "reddington-tools-" + tag + "-release.json" }
+func releaseName(tag string) string   { return "reddington-" + tag + "-release.json" }
 func signatureName(tag string) string { return releaseName(tag) + ".sig" }
 
 func runBuild(args []string, stdout, stderr io.Writer) int {
@@ -151,17 +151,20 @@ func checkTag(root, tag string) (string, error) {
 	return strings.TrimPrefix(tag, "v"), nil
 }
 
-// ldflags is the fixed linker flag set: -s -w drop the symbol and DWARF tables and -buildid= removes the build id; none of
-// them carries the build time, and nothing else is stamped in.
-const ldflags = "-s -w -buildid="
+// ldflags is the fixed linker flag set: -s -w drop the symbol and DWARF tables and -buildid= removes the build id; -X
+// stamps the release's version, which reddington prints and compares when it updates itself. None of them carries
+// the build time.
+func ldflags(tag string) string {
+	return "-s -w -buildid= -X main.version=" + strings.TrimPrefix(tag, "v")
+}
 
 // buildAll builds every target into dir and returns the SHA-256 of each binary by file name.
 func buildAll(root, dir, tag string) (map[string]string, error) {
 	sums := map[string]string{}
 	for _, t := range targets {
 		name := assetName(tag, t)
-		cmd := exec.Command("go", "build", "-trimpath", "-buildvcs=false", "-ldflags", ldflags, //nolint:gosec // G204: fixed arguments
-			"-o", filepath.Join(dir, name), "./cmd/reddington-tools")
+		cmd := exec.Command("go", "build", "-trimpath", "-buildvcs=false", "-ldflags", ldflags(tag), //nolint:gosec // G204: fixed arguments
+			"-o", filepath.Join(dir, name), "./cmd/reddington")
 		cmd.Dir = root
 		cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS="+t.goos, "GOARCH="+t.goarch, "GOFLAGS=")
 		cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
@@ -362,8 +365,8 @@ func (c *client) publish(ctx context.Context, tag string, files []string) (strin
 		return "", c.fail("look for the release of "+tag, status, body)
 	}
 
-	payload, err := json.Marshal(map[string]any{"tag_name": tag, "name": "reddington-tools " + tag, "draft": true,
-		"body": "The reddington-tools binaries of " + tag + ", with a SHA-256 for each and a release file signed with Reddington's release key. " +
+	payload, err := json.Marshal(map[string]any{"tag_name": tag, "name": "reddington " + tag, "draft": true,
+		"body": "The reddington binaries of " + tag + ", with a SHA-256 for each and a release file signed with Reddington's release key. " +
 			"See docs/release-signing.md on how to verify a download."})
 	if err != nil {
 		return "", err

@@ -205,30 +205,9 @@ func RefreshedFiles(dir string) (int, error) {
 // Refresh writes the template's own files of the project in dir again from its recorded values, and returns those that
 // change. With check it writes nothing: a project is current when the list is empty.
 func Refresh(dir string, check bool) ([]string, error) {
-	o, err := recordedOptions(dir)
+	names, out, err := ownedContent(dir)
 	if err != nil {
 		return nil, err
-	}
-	files := map[string][]byte{}
-	for _, name := range Owned {
-		body, err := templates.ReadFile("templates/common/" + name)
-		if err != nil {
-			return nil, fmt.Errorf("scaffold: template %s: %w", name, err)
-		}
-		files[name] = body
-	}
-	out, err := fill(files, values(o, 0))
-	if err != nil {
-		return nil, err
-	}
-	names := append([]string{}, Owned...)
-	for _, p := range o.Programs { // each program's own tools/progress.py is the template's too
-		body, err := programProgress(p)
-		if err != nil {
-			return nil, err
-		}
-		out[programProgressFile(p)] = body
-		names = append(names, programProgressFile(p))
 	}
 	var changed []string
 	for _, name := range names {
@@ -248,6 +227,46 @@ func Refresh(dir string, check bool) ([]string, error) {
 			return nil, err
 		}
 	}
+	if !check {
+		hashes := map[string]string{}
+		for _, name := range names {
+			hashes[name] = contentHash(out[name])
+		}
+		p := filepath.Join(dir, filepath.FromSlash(WrittenFile))
+		if err := os.WriteFile(p, marshalWritten(hashes), 0o644); err != nil { //nolint:gosec // G306: a shared repository
+			return nil, err
+		}
+	}
 	sort.Strings(changed)
 	return changed, nil
+}
+
+// ownedContent is each owned file's name and what the template makes of it for the project in dir.
+func ownedContent(dir string) ([]string, map[string][]byte, error) {
+	o, err := recordedOptions(dir)
+	if err != nil {
+		return nil, nil, err
+	}
+	files := map[string][]byte{}
+	for _, name := range Owned {
+		body, err := templates.ReadFile("templates/common/" + name)
+		if err != nil {
+			return nil, nil, fmt.Errorf("scaffold: template %s: %w", name, err)
+		}
+		files[name] = body
+	}
+	out, err := fill(files, values(o, 0))
+	if err != nil {
+		return nil, nil, err
+	}
+	names := append([]string{}, Owned...)
+	for _, p := range o.Programs { // each program's own tools/progress.py is the template's too
+		body, err := programProgress(p)
+		if err != nil {
+			return nil, nil, err
+		}
+		out[programProgressFile(p)] = body
+		names = append(names, programProgressFile(p))
+	}
+	return names, out, nil
 }

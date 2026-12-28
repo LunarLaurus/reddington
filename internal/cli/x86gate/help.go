@@ -1,0 +1,85 @@
+package x86gate
+
+import (
+	"fmt"
+	"io"
+	"sort"
+
+	"reddington/internal/cliargs"
+)
+
+// discard runs a command for its flag set alone (see cliargs.Command).
+func discard(run func([]string, io.Writer, io.Writer) int) func() {
+	return func() { run(nil, io.Discard, io.Discard) }
+}
+
+// commandHelp is what each subcommand does, and the function that declares its flags.
+func commandHelp() map[string]struct {
+	summary string
+	run     func()
+} {
+	type entry = struct {
+		summary string
+		run     func()
+	}
+	gated := func(run func() int) func() { return func() { run() } }
+	return map[string]entry{
+		"adopt":    {"Take another project's decompiled C into this one, even when it does not build.", discard(runAdopt)},
+		"asm":      {"Find handwritten functions and write their assembler sources.", discard(runAsm)},
+		"basedon":  {"Write drafts from the closest matched source, to be searched.", discard(runBasedon)},
+		"census":   {"Count what is left to match, by shape.", discard(runCensus)},
+		"draft":    {"Write a first source for functions that have none.", discard(runDraft)},
+		"libmap":   {"Name the library functions of a 16-bit program.", discard(runLibmatch)},
+		"libmatch": {"Name library functions, which nobody needs to write.", discard(runLibmatch)},
+		"map":      {"List the functions of a program and name what they call.", discard(runMap)},
+		"nearmiss": {"Gather the near misses of all searches and find the missing rewrite.", discard(runNearmiss)},
+		"open":     {"Write or check the list of open functions.", discard(runOpen)},
+		"port": {"Reuse the matches of another release or program.", gated(func() int {
+			return runPort(nil, io.Discard, io.Discard, nil)
+		})},
+		"regress": {"Check every function of a list.", gated(func() int {
+			return runRegress(nil, io.Discard, io.Discard, nil)
+		})},
+		"rounds": {"Match getters, setters, wrappers, constructors and destructors in rounds.", gated(func() int {
+			return runRounds(nil, io.Discard, io.Discard, nil)
+		})},
+		"scaffold": {"Write a new decompilation repository for a target, or refresh its template files.", discard(runScaffold)},
+		"search": {"Turn a draft that is close into a match (the permuter).", gated(func() int {
+			return runSearch(nil, io.Discard, io.Discard, nil)
+		})},
+		"seeds":   {"Write one round of getters and setters.", discard(runSeeds)},
+		"similar": {"Find the matched source to learn from.", discard(runSimilar)},
+		"stitch": {"Write the compiled bytes of a list into a copy of the target and compare the image.", gated(func() int {
+			return runStitch(nil, io.Discard, io.Discard, nil)
+		})},
+		"survey":   {"List a game's modules.", discard(runSurvey)},
+		"twins":    {"Match code that equals a matched function except for addresses.", discard(runTwins)},
+		"typeinfo": {"Read a Borland type descriptor.", discard(runTypeinfo)},
+	}
+}
+
+// helpTable is the program's help: the global usage and one text for each subcommand.
+func helpTable() cliargs.HelpTable {
+	commands := commandHelp()
+	table := cliargs.HelpTable{Commands: map[string]func(io.Writer){}}
+	for name, c := range commands {
+		table.Commands[name] = cliargs.Command(Program+" "+name+" [flags]", c.summary, c.run)
+	}
+	single := cliargs.Command(Program+" --target EXE --function NAME --compiler-dir DIR [flags]",
+		"Decide whether one source reproduces one function: 0 same, 1 different, 2 not compiled or refused, 3 bad\n"+
+			"arguments, 4 same instructions in moved blocks (never a match).",
+		func() { runSingle(nil, io.Discard, io.Discard, nil) })
+	table.Usage = func(w io.Writer) {
+		single(w)
+		names := make([]string, 0, len(commands))
+		for name := range commands {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		_, _ = fmt.Fprint(w, "\nCommands (\""+Program+" help <command>\" prints its flags):\n")
+		for _, name := range names {
+			_, _ = fmt.Fprintf(w, "  %-9s %s\n", name, commands[name].summary)
+		}
+	}
+	return table
+}

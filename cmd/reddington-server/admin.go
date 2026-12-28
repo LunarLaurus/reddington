@@ -41,6 +41,9 @@ func runAdmin(args []string, in io.Reader, out, errw io.Writer) int {
 	set.StringVar(&configPath, settings.ServerConfig.WithDefault(defaultPath))
 	set.StringVar(&stateDirFlag, settings.ServerStateDir)
 	set.DurationVar(&timeout, settings.ServerAdminTimeout)
+	if settings.Capture(fs) {
+		return 2
+	}
 	// Flags may come before or after the positional argument (approve CODE --config FILE).
 	if err := fs.Parse(args[1:]); err != nil {
 		return 2

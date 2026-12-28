@@ -15,6 +15,19 @@ Every command is `reddington-x86gate <command>`; without one it checks a single 
 `docs/X86-GATE.md` or `docs/X86.md` (files of Reddington's own repository, not of this one) has the flags. Read that
 section the first time you use a command in a session.
 
+`reddington-x86gate help` lists the commands, and `reddington-x86gate <command> --help` prints a command's flags. A help
+request never acts.
+
+Run the gate as `reddington x86gate <command>`: a separate `reddington-x86gate` on `PATH` may be an
+older build, unless `reddington-x86gate --version` prints the version `reddington --version` prints.
+These tools are one binary: `reddington x86gate <command>` is `reddington-x86gate <command>`, and a copy or link of
+`reddington` under the second name works as it. It updates itself: `reddington --update` (or `--update --check`, or
+`--update-from <GitHub URL>`).
+The first run of a new release of the client or of
+`reddington tools` in this repository writes the template's files again, this one too, but only those no
+person changed; it names each one. `reddington refresh --check` says what it would write. Commit what it changed,
+with `.reddington/written.sha256`.
+
 ## Which command
 
 | You want to | Command |

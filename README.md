@@ -94,7 +94,7 @@ public GitHub release.
 
 The project tools, `reddington-tools`, are on each release of the public GitHub mirror as one binary each for Windows amd64,
 Linux amd64 and macOS arm64, with a `.sha256` file beside each and a release file signed with Reddington's release key. The
-release public key is committed as `release/release-key.pub`; [Release signing](docs/release-signing.md#verifying-a-reddington-tools-download)
+release public key is committed as `release/release-key.pub`; [Release signing](docs/release-signing.md#verifying-a-reddington-download)
 shows how a project pins it and checks a download with `reddington-release verify`.
 
 ## Try it
@@ -241,6 +241,7 @@ the source headers. Nothing updates this table; each row is as of its date.
 | [Release signing](docs/release-signing.md) | The signed release file, the release and root keys, and every refusal |
 | [x86 projects](docs/X86.md) | How an executable project joins: config, assets, agents |
 | [Project tools](docs/TOOLS.md) | `reddington-tools`: the checks and reports a decompilation project runs, as one native program |
+| [Command line](docs/CLI.md) | The one binary, arguments, help, `--update`, `--update-from` and the refresh after an update |
 | [x86 gate](docs/X86-GATE.md) | What the function gate compares and how it reports |
 | [Legacy x86 compilers](docs/X86-COMPILERS.md) | Telling MSVC and Borland builds apart, switches that change the code, x87 and calling conventions |
 | [x86 deployment](docs/DEPLOYMENT-X86.md) | The x86 worker container on a shared host |

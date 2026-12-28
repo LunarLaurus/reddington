@@ -6,6 +6,9 @@ every byte, and caches them for later runs.
 
 ## Install and run
 
+`reddington --help` and `reddington-worker help <command>` print the flags and do nothing else
+(see [Command line](CLI.md)).
+
 Download the zip for your platform from the project's release page, check it, unpack it and run `reddington` from the
 unpacked folder. Nothing is installed.
 

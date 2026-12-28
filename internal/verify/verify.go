@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -20,6 +19,8 @@ import (
 
 	"reddington/internal/adapters/x86/gate"
 	"reddington/internal/treescope"
+
+	"reddington/internal/selfgate"
 )
 
 // Runner executes a project command in a scratch directory. Tests inject a
@@ -91,7 +92,8 @@ func (CommandRunner) Run(dir, command string, env []string) (string, string, err
 	if len(fields) == 0 {
 		return "", "", errors.New("empty command")
 	}
-	cmd := exec.CommandContext(context.Background(), fields[0], fields[1:]...) //nolint:gosec // G204: the command is the project's pinned compiler command, split on whitespace and run without a shell
+	// The project's pinned command, split on white space and run without a shell.
+	cmd := selfgate.Command(context.Background(), fields[0], fields[1:]...)
 	cmd.Dir = dir
 	if len(env) > 0 {
 		cmd.Env = append(os.Environ(), env...)
