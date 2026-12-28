@@ -105,7 +105,8 @@ from the verified manifest, never from the config or the caller.
 
 A reference into the module's own initialised data that is not a string (a Borland exception-frame table is the usual case) is
 compared by content, not masked. The extent is the object's own: from the referenced offset to the end of that data segment,
-never from source text, and at most 256 bytes (a larger extent is `DIFFERENT`, not cut short).
+never from source text. At most 256 bytes of it may lie in the target's file (more is `DIFFERENT`, not cut short). Bytes in the
+section's zero-filled tail do not count, because each is only checked to be zero.
 
 - The address the code loads must lie in a section of the target that holds data and is not code, and the whole extent must lie
   inside that section in memory; otherwise the verdict is `DIFFERENT`. A segment that supplies no bytes (a COFF `.bss`, or a

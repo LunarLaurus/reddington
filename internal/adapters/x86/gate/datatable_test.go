@@ -340,3 +340,35 @@ func TestARelativeFixupInsideTheTableIsMaskedNotCompared(t *testing.T) {
 		t.Fatalf("verdict = %+v", v)
 	}
 }
+
+// A large zero static is one reference to many bytes, none of which the target holds in its file. The cap bounds what is
+// compared with the file; the zero-filled tail is checked byte by byte for zeros whatever its length.
+func TestALargeZeroStaticInTheZeroFilledTailIsNotOverTheCap(t *testing.T) {
+	check := func(raw []byte, target uint32) Verdict {
+		t.Helper()
+		text := cat([]byte{0xa1}, le32(target), []byte{0xc3})
+		cfg := workspace(t, text, "int f() { return 0; }")
+		if err := os.WriteFile("target.exe", x86fixture.PEWithDataTail(0x400000, text, raw, 2048), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		code := cat([]byte{0xa1}, le32(0), []byte{0xc3})
+		cfg.Function.Size = len(code)
+		mod := &x86fixture.Module{BSS: 1000, BSSData: make([]byte, 1000)}
+		obj := x86fixture.OMFModule([]x86fixture.Func{{Name: "@f$qv", Code: code,
+			SelfRefs: []x86fixture.SelfRef{{Offset: 1, Segment: "_BSS"}}}}, mod)
+		v, err := Check(context.Background(), cfg, &stubRunner{object: obj})
+		if err != nil {
+			t.Fatalf("Check: %v", err)
+		}
+		return v
+	}
+	v := check(bytes.Repeat([]byte{0x5a}, 16), 0x402010)
+	if !v.Same || v.Masked != 0 || v.ZeroBytes != 1000 {
+		t.Fatalf("1000 zero bytes in the tail: %+v", v)
+	}
+	// 300 bytes of the same extent are in the file, so the cap applies to it.
+	v = check(make([]byte, 300), 0x402000)
+	if v.Same || !strings.Contains(v.Reason, "exceeds the cap of 256 bytes") {
+		t.Fatalf("300 file bytes and a tail: %+v", v)
+	}
+}

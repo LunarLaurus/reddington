@@ -10,8 +10,9 @@ import (
 )
 
 const (
-	// maxDataTable is the most bytes of the module's initialised data one reference may ask the gate to compare. A larger
-	// extent is refused, not truncated: a cap that silently cut the comparison short would be a hole.
+	// maxDataTable is the most bytes of the target's file one reference may ask the gate to compare with the module's data.
+	// More is refused, not truncated: a cap that silently cut the comparison short would be a hole. Bytes in the target's
+	// zero-filled tail do not count, because each is only checked to be zero.
 	maxDataTable = 256
 	// maxDataDepth is how many levels of pointers back into the same data segment are followed: the table the code loads
 	// (level 1) and the data its own pointers lead to (level 2). A pointer at the second level is checked as a value but its
@@ -66,7 +67,8 @@ func (st *dataTableState) mask(n int, what string) {
 // the names), and a pointer into the same data segment against the segment's place in the target, which is address minus
 // offset. A fixup that cannot be resolved is counted as masked. A pointer into the same segment is followed to its own
 // extent, to a depth of maxDataDepth. The target must hold the extent in file-backed bytes of an initialised data section
-// that is not code, and the extent must not exceed maxDataTable bytes.
+// that is not code, or in the zero-filled tail of that section, and no more than maxDataTable bytes of the extent may be
+// file-backed.
 func checkDataTable(obj *object.Object, segIdx int, offset, address, site uint32, img imageReader, syms symbolResolver,
 	dt *dataTables) selfResult {
 	seg := obj.Segments[segIdx]
@@ -93,7 +95,7 @@ func checkZeroTail(seg *object.Segment, from, end int, base uint32, where string
 		}
 	}
 	for p := from; p < end; p++ {
-		at := base + uint32(p) //nolint:gosec // G115: p is inside the extent, which is at most maxDataTable bytes
+		at := base + uint32(p) //nolint:gosec // G115: p is inside the extent, which DataExtent placed in the image
 		if seg.Mask[p] {
 			return fmt.Sprintf("%s: the byte at address 0x%08x is filled by the linker, but the target zero-fills it", where, at)
 		}
@@ -138,9 +140,6 @@ func walkDataTable(obj *object.Object, segIdx int, offset, address, site uint32,
 	end := len(seg.Data)
 	extent := end - int(offset)
 	where := fmt.Sprintf("data table referenced at 0x%08x", site)
-	if extent > maxDataTable {
-		return fmt.Sprintf("%s: its extent in the object is %d bytes, which exceeds the cap of %d bytes", where, extent, maxDataTable)
-	}
 	base := address - offset
 	if known, ok := dt.base[segIdx]; ok && known != base {
 		return fmt.Sprintf("%s: it puts the data segment at 0x%08x, but an earlier reference put it at 0x%08x", where, base, known)
@@ -152,6 +151,10 @@ func walkDataTable(obj *object.Object, segIdx int, offset, address, site uint32,
 	if !inData {
 		return fmt.Sprintf("%s: the %d bytes at address 0x%08x are not inside an initialised data section of the target "+
 			"(the address is in code, outside the image, or the extent runs past the section)", where, extent, address)
+	}
+	if fileBacked > maxDataTable {
+		return fmt.Sprintf("%s: its extent in the object is %d bytes, %d of them in the target's file, which exceeds the cap of %d bytes",
+			where, extent, fileBacked, maxDataTable)
 	}
 	got := make([]byte, extent)
 	if fileBacked > 0 {
@@ -181,7 +184,7 @@ func walkDataTable(obj *object.Object, segIdx int, offset, address, site uint32,
 			p++
 			continue
 		}
-		at := address + uint32(p-int(offset)) //nolint:gosec // G115: p is inside the extent, which is at most maxDataTable bytes
+		at := address + uint32(p-int(offset)) //nolint:gosec // G115: p is inside the extent, which DataExtent placed in the image
 		fx, isFixup := fixups[p]
 		if p >= zeroFrom {
 			seen[p] = true // checkZeroTail found the byte zero, with no fixup and no mask over it
