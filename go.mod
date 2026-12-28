@@ -4,9 +4,9 @@ go 1.26.1
 
 require (
 	github.com/pelletier/go-toml/v2 v2.4.3
-	github.com/zalando/go-keyring v0.2.8
+	github.com/zalando/go-keyring v0.2.9
 	golang.org/x/arch v0.34.0
-	golang.org/x/sys v0.27.0
+	golang.org/x/sys v0.51.0
 )
 
 require (
