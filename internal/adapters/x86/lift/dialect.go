@@ -47,7 +47,7 @@ var (
 	msvcSets    = []string{"/O2", "/O1", "/O2 /Oy-", "/O1 /Oy-", "/Od"}
 
 	borland = Dialect{Name: "borland", DeadJump: true, Arguments: true, Blocks: true, AlsoC: true, StackThis: true,
-		Frameless: "-k-", SwitchSets: borlandSets}
+		Frameless: "-k-", LineInfo: "-y", SwitchSets: borlandSets}
 	msc  = Dialect{Name: "msc", Blocks: true, NoBool: true, Intrinsics: "/Oi", SwitchSets: mscSets}
 	msvc = Dialect{Name: "msvc", Blocks: true, LineInfo: "/Zd", Batches: true, SwitchSets: msvcSets}
 )

@@ -135,11 +135,49 @@ func TestWhatIsNotUnderstoodIsRefused(t *testing.T) {
 		"preprocessor":     "int f(void) {\n#if 1\nreturn 1;\n#endif\n}\n",
 		"no end":           "int f(void) { return 1;\n",
 		"a stray sign":     "int f(void) { return 1 @ 2; }\n",
-		"new":              "int f(void) { return (int)new int; }\n",
+		"throw":            "void f(void) { x = throw 1; }\n",
+		"new without end":  "void f(void) { x = new T(1; }\n",
 	} {
 		if _, err := Parse(src); err == nil || !strings.Contains(err.Error(), "line ") {
 			t.Errorf("%s: error %v, want one that names the line", name, err)
 		}
+	}
+}
+
+// A method of a class from a header: a static local, an object built with arguments, new, delete and a number in exponent
+// form are read and written back as they stand.
+func TestAMethodThatUsesItsHeaders(t *testing.T) {
+	const src = "struct Pair : public Base\n{\n    Pair(int a) { first = a; }\n};\ninline int twice(int n) { return n + n; }\nvoid K::draw(Port* port, char c)\n{\n    static char text[] = \" \";\n    Box r(*bounds());\n" +
+		"    delete old;\n    old = new Frames(7);\n    if (c < 1e-100)\n        r.set(port, text);\n}\n"
+	f, err := ParseWith(src, []string{"Port", "Box"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := f.String()
+	for _, want := range []string{"static char text[] = \" \";", "Box r(*bounds());", "delete old;", "new Frames(7)", "1e-100",
+		"inline int twice(int n) { return n + n; }",
+		"Pair(int a) { first = a; }"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("%q is missing from:\n%s", want, got)
+		}
+	}
+	again, err := ParseWith(got, []string{"Port", "Box"})
+	if err != nil || again.String() != got {
+		t.Errorf("reading what was written: %v", err)
+	}
+}
+
+// A file remembers the header types it was read with, and so does a copy of it: a rewrite is read again with them.
+func TestACopyKeepsTheHeaderTypes(t *testing.T) {
+	f, err := ParseWith("int g(Port *port) { return 1; }\n", []string{"Port"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := f.Clone().Known; len(got) != 1 || got[0] != "Port" {
+		t.Errorf("the copy knows %v, want [Port]", got)
+	}
+	if _, err := Parse("int g(Port *port) { return 1; }\n"); err == nil {
+		t.Error("a type that no header gave was read")
 	}
 }
 
@@ -238,6 +276,17 @@ func TestATypedefOfAFunctionPointerIsAType(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := f.String(); !strings.Contains(got, "(*(call *)(a + 8))(a)") {
+		t.Errorf("%s", got)
+	}
+}
+
+func TestANewExpressionIsReadAndWritten(t *testing.T) {
+	source := "void f(int a)\n{\n    g = (int)new T(a, 1);\n}\n"
+	file, err := Parse(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := file.String(); !strings.Contains(got, "g = (int)new T(a, 1);") {
 		t.Errorf("%s", got)
 	}
 }

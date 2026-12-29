@@ -95,6 +95,9 @@ var (
 	// X86Depth replaces the random search with every change there is, this many rewrites deep.
 	X86Depth = define(Spec{Key: "x86gate.depth", Command: "reddington-x86gate", Flag: "depth", Kind: KindInt, Default: "0", FlagOnly: "a per-run argument",
 		Help: "search: try every rewrite, and combinations this deep, on each draft instead of random ones; leaves out the random search, so it is refused together with a --shake above 0, given as the flag or as REDDINGTON_X86GATE_SHAKE"})
+	// X86KeepMeaning limits the search to the rewrites that cannot change what a function does.
+	X86KeepMeaning = define(Spec{Key: "x86gate.keep_meaning", Command: "reddington-x86gate", Flag: "keep-meaning", Kind: KindBool, FlagOnly: "a per-run mode",
+		Help: "search: use only the rewrites that cannot change what a function does, and take out what a search leaves behind (x + 0, x * 1), so that the nearest spelling can be kept as a draft; the gate still judges every byte"})
 	// X86Furthest is the largest distance the search starts from.
 	X86Furthest = define(Spec{Key: "x86gate.furthest", Command: "reddington-x86gate", Flag: "furthest", Env: "REDDINGTON_X86GATE_FURTHEST",
 		Kind: KindInt, Default: "45", Help: "search: the largest distance from the target a draft is worth searching from"})
@@ -143,6 +146,12 @@ var (
 	// X86Keep is how many neighbours similar lists.
 	X86Keep = define(Spec{Key: "x86gate.keep", Command: "reddington-x86gate", Flag: "keep", Env: "REDDINGTON_X86GATE_KEEP", Kind: KindInt, Default: "3",
 		Help: "how many matched functions to list per function"})
+	// X86Runs makes similar report shared stretches inside functions.
+	X86Runs = define(Spec{Key: "x86gate.runs", Command: "reddington-x86gate", Flag: "runs", FlagOnly: "a per-run mode", Kind: KindInt, Default: "0",
+		Help: "similar: list the stretches of at least this many instructions that open functions share with others"})
+	// X86Graft is where similar writes sources made of donors' sources.
+	X86Graft = define(Spec{Key: "x86gate.graft", Command: "reddington-x86gate", Flag: "graft", FlagOnly: "a per-run output folder",
+		Help: "similar --runs: write into this folder, for each open function, the sources of its donors under its name"})
 	// X86MinScore is how close, in percent, a matched function must be for basedon to write a draft from it.
 	X86MinScore = define(Spec{Key: "x86gate.min_score", Command: "reddington-x86gate", Flag: "min-score", Env: "REDDINGTON_X86GATE_MIN_SCORE", Kind: KindInt, Default: "60",
 		Help: "basedon: the least score, in percent, of the matched function a draft is written from"})
@@ -182,6 +191,16 @@ var (
 	// X86Into is the folder rounds copies accepted sources to.
 	X86Into = define(Spec{Key: "x86gate.into", Command: "reddington-x86gate", Flag: "into", FlagOnly: "a per-run argument",
 		Help: "a project's source folder to copy the accepted sources into; a file there is never replaced"})
+	// X86Candidate names the sources keep, score and diff read: a source, or a folder of sources.
+	X86Candidate = define(Spec{Key: "x86gate.candidate", Command: "reddington-x86gate", Flag: "candidate", Kind: KindList,
+		FlagOnly: "a per-run argument", Help: "keep, score, diff, cleanups, unjump: a source, or a folder of sources, each headed with the function it describes; repeat for several"})
+	// X86AddSymbols lets keep add to the symbol map the names it can prove.
+	X86AddSymbols = define(Spec{Key: "x86gate.add_symbols", Command: "reddington-x86gate", Flag: "add-symbols", Kind: KindBool,
+		FlagOnly: "it writes a file of the project",
+		Help:     "keep: add to --symbols the names a library (--lib) or another matched source proves, where the target agrees"})
+	// X86Note is what an attempt that still differs says on its OPEN line.
+	X86Note = define(Spec{Key: "x86gate.note", Command: "reddington-x86gate", Flag: "note", FlagOnly: "a per-run argument",
+		Help: "keep: what still differs, written on the OPEN line of a source that does not match"})
 	// X86Twins adds the twin passes to the rounds.
 	X86Twins = define(Spec{Key: "x86gate.twins", Command: "reddington-x86gate", Flag: "twins", Kind: KindBool,
 		FlagOnly: "a per-run mode", Help: "after the seed rounds, rewrite matched sources onto functions whose code differs only in addresses, until none is new"})

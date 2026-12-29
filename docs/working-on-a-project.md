@@ -60,6 +60,13 @@ target.
 When you commit a step that came nearer, quote both DISTANCE lines, the old and the new, in the commit message, and
 leave the function's `OPEN:` comment up to date. Never report a distance from memory.
 
+Three commands do the bookkeeping of attempts (the rules are in [the gate's page](X86-GATE.md), under `keep`).
+`keep --candidate NEW` gates a new source and the one kept, and writes the new one only when it matches
+or is strictly nearer. It writes the header and the `DISTANCE` line from the gate's answer, and never replaces a
+`MATCH`. `score --candidate src` gates every open source and lists them nearest first. `diff --candidate src/f.cpp`
+shows the target's instructions beside the source's. All three need the open list (`--functions
+.reddington/open.toml`) and a first line like `// 0x00401000 OPEN size=10`.
+
 ### Assembly and based externs
 
 The gate allows what the program's own code had, and refuses what would force a match.

@@ -9,19 +9,19 @@ import (
 // Structure returns a copy of a source made of labels and gotos with the ifs and loops that its gotos spell out. It does
 // what can be done without a choice, and leaves the rest to the search.
 func Structure(f *csrc.File) *csrc.File {
-	return structure(f, bringHome, eitherHabit, dropNeedless, gotoToIf, changeLoopFromLabel, copyShortTail)
+	return structure(f, gotoToBreak, bringHome, eitherHabit, dropNeedless, gotoToIf, changeLoopFromLabel, copyShortTail)
 }
 
 // OneWayOut is Structure without copies of a return that several gotos lead to. The compiler copies a short way out itself, so
 // where the machine code shares one the source had no return there.
 func OneWayOut(f *csrc.File) *csrc.File {
-	return structure(f, bringHome, eitherHabit, dropNeedless, gotoToIf, gotoToElse, changeLoopFromLabel)
+	return structure(f, gotoToBreak, bringHome, eitherHabit, dropNeedless, gotoToIf, gotoToElse, changeLoopFromLabel)
 }
 
 // InOrder is Structure with the ways of a choice left in the order the machine code has them: the code that a branch jumps
 // over is the body of the if, and what it jumps to is the else. Some compilers write an if in just that order.
 func InOrder(f *csrc.File) *csrc.File {
-	return structure(f, dropNeedless, gotoToIf, gotoToElse, changeLoopFromLabel)
+	return structure(f, gotoToBreak, dropNeedless, gotoToIf, gotoToElse, changeLoopFromLabel)
 }
 
 // goesOnTo is the labels that stand right behind the end of a list, of the arms of ifs that end where their list ends.
@@ -76,6 +76,43 @@ func gotoToElse(c *change) bool {
 		}
 	}
 	return false
+}
+
+// gotoToBreak: a goto in a switch or a loop to what stands right behind it is a "break". One in a switch or loop inside
+// that one stays: its "break" would only leave the inner one.
+func gotoToBreak(c *change) bool {
+	for _, p := range c.places() {
+		s, l := p.stmt(), *p.list
+		if s.Kind != csrc.Switch && s.Kind != csrc.While && s.Kind != csrc.For && s.Kind != csrc.DoWhile {
+			continue
+		}
+		behind := map[string]bool{}
+		for i := p.at + 1; i < len(l) && l[i].Kind == csrc.Label; i++ {
+			behind[l[i].Label] = true
+		}
+		if len(behind) > 0 && breaksFor(s.Body, behind) {
+			return true
+		}
+	}
+	return false
+}
+
+// breaksFor makes "break" of the gotos in l to any of the labels, and reports whether there was one.
+func breaksFor(l []*csrc.Stmt, labels map[string]bool) bool {
+	found := false
+	for i, s := range l {
+		switch s.Kind {
+		case csrc.Goto:
+			if labels[s.Label] {
+				l[i], found = &csrc.Stmt{Kind: csrc.Break}, true
+			}
+		case csrc.Switch, csrc.While, csrc.For, csrc.DoWhile:
+		default:
+			found = breaksFor(s.Body, labels) || found
+			found = breaksFor(s.Else, labels) || found
+		}
+	}
+	return found
 }
 
 func structure(f *csrc.File, ways ...func(*change) bool) *csrc.File {
@@ -452,4 +489,15 @@ func sharedTail(c *change) bool {
 		}
 	}
 	return false
+}
+
+// jumpsToBlocks writes every jump of a source as ifs and loops in one change. A source with gotos is often no nearer
+// after one of them than before it.
+func jumpsToBlocks(c *change) bool {
+	made := InOrderJoined(c.f)
+	if made.String() == c.f.String() {
+		return false
+	}
+	*c.f = *made
+	return true
 }

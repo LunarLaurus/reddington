@@ -38,20 +38,31 @@ func TestEachRewriteDoesWhatItsNameSays(t *testing.T) {
 		"reorder-decls":     {"int v0; char v1; v0 = 1; v1 = 2; return v0 + v1;", "char v1; int v0; v0 = 1; v1 = 2; return v0 + v1;"},
 		"copy-tail":         {"if (a) { goto L; } fn_00402000(1); L: return 5;", "if (a) { return 5; } fn_00402000(1); return 5;"},
 		"goto-to-if":        {"if (a) { goto L; } fn_00402000(1); L: return 5;", "if (!a) { fn_00402000(1); } return 5;"},
+		"arms-to-ternary":   {"if (a) { fn_00402000(a); return 5; } fn_00402000(0); return 5;", "fn_00402000(a ? a : 0); return 5;"},
 		"join-conditions":   {"if (a) { return 1; } if (p) { return 1; } return 0;", "if (a || p) { return 1; } return 0;"},
 		"split-condition":   {"if (a && p) { return 1; } return 0;", "if (a) { if (p) { return 1; } } return 0;"},
 		"flip-if":           {"if (a) { return 1; } return 0;", "if (!a) { return 0; } return 1;"},
+		"flip-conditional":  {"return a ? p->f4 : 0;", "return a == 0 ? 0 : p->f4;"},
 		"arm-return":        {"if (a) { g(); } else { h(); return; }", "if (a) { g(); return; } else { h(); return; }"},
 		"tail-out":          {"if (a) { return 1; } else { g(); return 2; }", "if (a) { return 1; } else { g(); } return 2;"},
 		"unwrap-else":       {"if (a) { return 1; } else { g_00410000 = 2; } return 0;", "if (a) { return 1; } g_00410000 = 2; return 0;"},
 		"share-tail":        {"if (a) { p->f4 = 1; g_00410000 = 2; } else { g_00410000 = 2; } return 0;", "if (a) { p->f4 = 1; } else { } g_00410000 = 2; return 0;"},
 		"mirror-cmp":        {"return a < 5;", "return a <= 4;"},
+		"sink-case-tail":    {"switch (a) { case 1: p->f4 = 1; break; default: p->f4 = 2; break; } g_00410000 = a; return 0;", "switch (a) { case 1: p->f4 = 1; g_00410000 = a; break; default: p->f4 = 2; g_00410000 = a; break; } return 0;"},
+		"lift-case-tail":    {"switch (a) { case 1: p->f4 = 1; g_00410000 = a; break; default: p->f4 = 2; g_00410000 = a; break; } return 0;", "switch (a) { case 1: p->f4 = 1; break; default: p->f4 = 2; break; } g_00410000 = a; return 0;"},
+		"case-exit":         {"switch (a) { case 1: p->f4 = 1; break; } return 0;", "switch (a) { case 1: p->f4 = 1; return 0; } return 0;"},
+		"declared-type":     {"return fn_00402000(a);", "return fn_00402000(a); // retype"},
+		"move-global":       {"return 0;", "return 0; // moved"},
+		"struct-tail":       {"Tail v0; v0.f0 = a; return v0.f0;", "Tail v0; v0.f0 = a; return v0.f0; // cut"},
+		"guard-loop":        {"while (p->f4) { p->f8 = 1; } return 0;", "while (1) { if (!p->f4) { break; } p->f8 = 1; } return 0;"},
 		"change-type":       {"int v0; v0 = a; return v0;", "unsigned char v0; v0 = a; return v0;"},
+		"param-width":       {"return a;", "return a;"},
 		"explicit-cast":     {"return (char)a;", "return a;"},
 		"return-directly":   {"int v0; if (a) { v0 = 1; goto L; } v0 = 2; L: return v0;", "int v0; if (a) { return 1; } v0 = 2; return v0;"},
 		"return-shared":     {"if (a) { return 1; } return 2;", "int v0; if (a) { v0 = 1; goto out; } v0 = 2; out: return v0;"},
 		"return-truth":      {"return fn_00402000(a);", "return fn_00402000(a) != 0;"},
 		"change-loop":       {"while (p) { p = p->f0; } return 0;", "if (p) { do { p = p->f0; } while (p); } return 0;"},
+		"count-down":        {"for (a = 0; a < 8; a++) { p->f4 = 1; } return 0;", "a = 8; if (a > 0) { do { p->f4 = 1; } while (--a); } return 0;"},
 		"join-store":        {"if (p) { p->f4 = 1; g_00420000 = p; } else { g_00420000 = 0; } return 0;", "if (p) { p->f4 = 1; } else { p = 0; } g_00420000 = p; return 0;"},
 		"value-condition":   {"while (p && p->f4) { p = p->f0; } return 0;", "while ((p && p->f4) ? 1 : 0) { p = p->f0; } return 0;"},
 		"loop-step":         {"for (; p; p = p->f0) { p->f4 = 1; a++; } return 0;", "for (; p; a++, p = p->f0) { p->f4 = 1; } return 0;"},
@@ -68,14 +79,24 @@ func TestEachRewriteDoesWhatItsNameSays(t *testing.T) {
 		"use-constant":      {"int v0; v0 = a; if (v0) { return 1; } return v0;", "int v0; v0 = a; if (v0) { return 1; } return 0;"},
 		"bit-fields":        {"p->f8 |= 8; if (p->f8 & 0x30) { p->f8 &= -9; } return 0;", "p->f8_3 = 1; if (p->f8_4) { p->f8_3 = 0; } return 0;"},
 		"flag-word":         {"p->f8_3 = 1; if (p->f8_4) { p->f8_3 = 0; } return 0;", "p->f8 |= 0x8; if (p->f8 & 0x30) { p->f8 &= ~0x8; } return 0;"},
+		"gather-locals":     {"int v0; int v1; v0 = a; v1 = v0 + 1; return v1;", "Locals0 v2; v2.v0 = a; v2.v1 = v2.v0 + 1; return v2.v1;"},
+		"scope-block":       {"int v0; v0 = a; fn_00402000(v0); return 0;", "{ int v0; v0 = a; fn_00402000(v0); } return 0;"},
+		"pair-local":        {"int v0; v0 = a; return v0;", "Locals0 v1; v1.v0 = a; return v1.v0;"},
 		"drop-statement":    {"p->f4 = 1; return 0;", "return 0;"},
 		"step-inside":       {"int v0; v0 = g_00410000; g_00410000 += 1; if (v0 > 0) { return 1; } return 0;", "if (g_00410000++ > 0) { return 1; } return 0;"},
 		"assign-inside":     {"int v0; v0 = fn_00402000(a); if (v0 == 0) { return 1; } return v0;", "int v0; if ((v0 = fn_00402000(a)) == 0) { return 1; } return v0;"},
 		"fold-tail":         {"if (a) { p->f4 = 1; g_00410000 = 2; return 0; } g_00410000 = 2; return 0;", "if (a) { p->f4 = 1; } g_00410000 = 2; return 0;"},
+		"goto-to-else":      {"if (a) { fn_00402000(1); goto L; } fn_00402000(2); L: return 5;", "if (a) { fn_00402000(1); } else { fn_00402000(2); } return 5;"},
+		"join-tail":         {"if (a) { p->f4 = 1; L: g_00410000 = 2; return 0; } p->f4 = 3; goto L;", "if (!a) { p->f4 = 3; } else { p->f4 = 1; } g_00410000 = 2; return 0;"},
+		"jumps-to-blocks":   {"if (a) { goto L; } fn_00402000(1); L: return 5;", "if (!a) { fn_00402000(1); } return 5;"},
+		"goto-to-break":     {"while (a) { if (p) { goto L; } fn_00402000(1); } L: return 5;", "while (a) { if (p) { break; } fn_00402000(1); } return 5;"},
+		"if-to-goto":        {"if (!a) { fn_00402000(1); } return 5;", "if (a) { goto L; } fn_00402000(1); L: return 5;"},
+		"cross-jump":        {"if (a) { p->f4 = 1; return 0; } p->f4 = 2; if (p) { p->f4 = 1; return 0; } return 3;", "if (a) { L: p->f4 = 1; return 0; } p->f4 = 2; if (p) { goto L; } return 3;"},
 		"argument-type":     {"return fn_00402000(p->f8);", "return fn_00402000(p->f8); // char"},
 		"wide-argument":     {"return fn_00403000(a, 5, 0);", "return fn_00403000(a, 5); // wide"},
 		"own-parameter":     {"int v0; return fn_00402000((int)&v0);", "return fn_00402000((int)&a);"},
 		"return-value":      {"if (a) { return; } p->f4 = 1; // void", "if (a) { return 0; } p->f4 = 1; return 0;"},
+		"return-object":     {"p->f4 = 1; // void", "p->f4 = 1; return (int)p;"},
 		"choose-value":      {"return ((a != 3) - 1 & -4) + 6;", "return a != 3 ? 6 : 2;"},
 		"test-copy":         {"S1 *v0; while (p) { v0 = p; p = p->f0; fn_00402000((int)v0); } return 0;", "S1 *v0; while ((v0 = p) != 0) { p = p->f0; fn_00402000((int)v0); } return 0;"},
 		"read-stored":       {"S1 *v0; v0 = p->f0; p->f0 = v0; v0->f4 = 1; return 0;", "S1 *v0; v0 = p->f0; p->f0 = v0; p->f0->f4 = 1; return 0;"},
@@ -86,7 +107,15 @@ func TestEachRewriteDoesWhatItsNameSays(t *testing.T) {
 		"step-walk":         {"if (!p->f4) { return 1; } for (;;) { if (!p->f8) { return 1; } p = (S1 *)((int)p + 4); } // words", "while (p->f4) { p = (S1 *)((int)p + 4); } return 1; // words"},
 		"move-case":         {"switch (a) { case 1: return 5; case 2: case 4: p->f4 = 1; break; default: return 7; } return 0;", "switch (a) { case 2: case 4: p->f4 = 1; break; default: return 7; case 1: return 5; } return 0;"},
 		"fill-loop":         {"if (a) { memset((void *)p, 0, a * 4); } return 0;", "int v1; int *v0; v0 = (int *)p; for (v1 = 0; v1 < a; v1++) { v0[v1] = 0; } return 0;"},
+		"pass-pair":         {"return fn_00403000(a, p->f4, 0);", "return fn_00403000(*(Pair *)&a, 0); // pair"},
+		"while-break":       {"for (;; p = p->f0) { if (p == 0) { break; } a++; } return a;", "while (p != 0) { a++; p = p->f0; } return a;"},
+		"offset-to-index":   {"return *(short *)(a + 6);", "return ((short *)a)[3];"},
+		"unused-local":      {"return 1;", "int unused = 0; return 1;"},
+		"callee-convention": {"return fn_00402000(a);", "return fn_00402000(a); // stdcall"},
 		"empty-branch":      {"if (a) { } else { p->f4 = 1; } return 0;", "if (!a) { p->f4 = 1; } return 0;"},
+		"copy-parameter":    {"p->f4 = 1; return 0;", "S1 *v0 = p; v0->f4 = 1; return 0;"},
+		"copy-before-loop":  {"while (p->f4) { p->f8 = 1; } return 0;", "S1 *v0 = p; while (v0->f4) { v0->f8 = 1; } return 0;"},
+		"move-declaration":  {"int v0 = g_00410000; p->f4 = 1; return v0;", "p->f4 = 1; int v0 = g_00410000; return v0;"},
 	}
 	for _, w := range table {
 		if w.tree == nil {
@@ -105,8 +134,11 @@ func TestEachRewriteDoesWhatItsNameSays(t *testing.T) {
 			if strings.Contains(b, "f8_") {
 				h = strings.Replace(h, "unsigned char f8;", "unsigned char f8_0 : 3; unsigned char f8_3 : 1; unsigned char f8_4 : 2; unsigned char f8_6 : 2;", 1)
 			}
+			if strings.Contains(b, "Tail ") {
+				h = "struct Tail { int f0; int unk4; };\n" + h
+			}
 			ret := "int"
-			for mark, with := range map[string][2]string{" // char": {"2000(int)", "2000(unsigned char)"}, " // wide": {"3000(int, int, int)", "3000(int, __int64)"}, " // void": {}, " // words": {"unsigned char f8", "int f8"},
+			for mark, with := range map[string][2]string{" // char": {"2000(int)", "2000(unsigned char)"}, " // pair": {"int fn_00403000(int, int, int);", "int fn_00403000(Pair, int);"}, " // wide": {"3000(int, int, int)", "3000(int, __int64)"}, " // stdcall": {"int fn_00402000(int);", "int __stdcall fn_00402000(int);"}, " // void": {}, " // retype": {"int fn_00402000(int);", "char fn_00402000(int);"}, " // moved": {"extern int g_00410000;\nextern int g_00410004;", "extern int g_00410004;\nextern int g_00410000;"}, " // cut": {"int f0; int unk4;", "int f0;"}, " // words": {"unsigned char f8", "int f8"},
 				" // struct": {"g_00410004;\n", "g_00410004;\nstruct G410000 { int f0; int f4; };\n"}} {
 				if strings.HasSuffix(b, mark) {
 					b = strings.TrimSuffix(b, mark)
@@ -115,9 +147,21 @@ func TestEachRewriteDoesWhatItsNameSays(t *testing.T) {
 					}
 				}
 			}
+			if strings.Contains(b, "(Pair *)") {
+				h = pairDecl + "\n" + h
+			}
 			return h + ret + " fn_00401000(int a, S1 *p) { " + b + " }"
 		}
 		from, want := parsed(t, wrap(c[0])), parsed(t, wrap(c[1])).String()
+		if w.name == "param-width" {
+			want = strings.Replace(want, "int a,", "short a,", 1)
+		}
+		if w.name == "gather-locals" {
+			want = strings.Replace(want, "int fn_00403000(int, int, int);\n", "int fn_00403000(int, int, int);\nstruct Locals0 { int v0; int v1; };\n", 1)
+		}
+		if w.name == "pair-local" {
+			want = strings.Replace(want, "int fn_00403000(int, int, int);\n", "int fn_00403000(int, int, int);\nstruct Locals0 { int v0; int v1; };\n", 1)
+		}
 		r, got := rand.New(rand.NewSource(1)), map[string]bool{}
 		for i := 0; i < 400 && !got[want]; i++ {
 			x := &change{f: from.Clone(), r: r}
@@ -335,4 +379,76 @@ func TestTheOtherWaysToSayAStep(t *testing.T) {
 	if stepInside(x) {
 		t.Errorf("a step moved into a loop: %s", x.f.String())
 	}
+}
+
+// A value that a condition reads is often read again under it: one variable holds it for both.
+func TestNameValueReachesIntoTheArmsOfTheStatement(t *testing.T) {
+	wrap := func(b string) string { return head + "int fn_00401000(int a, S1 *p) { " + b + " }" }
+	from := parsed(t, wrap("if (p->f4 > a) { g_00410000 = p->f4; } else { g_00410004 = p->f4; } return 0;"))
+	want := parsed(t, wrap("int v0; v0 = p->f4; if (v0 > a) { g_00410000 = v0; } else { g_00410004 = v0; } return 0;")).String()
+	var w rewrite
+	for _, x := range table {
+		if x.name == "name-value" {
+			w = x
+		}
+	}
+	r := rand.New(rand.NewSource(1))
+	for i := 0; i < 400; i++ {
+		x := &change{f: from.Clone(), r: r}
+		if w.tree(x) {
+			tidy(x.f)
+			if x.f.String() == want {
+				return
+			}
+		}
+	}
+	t.Errorf("name-value never made\n%s\nof\n%s", want, from)
+}
+
+// A value read from a far table is near once it has a variable, and a byte read into one is often held as an int.
+func TestNameValueDeclaresAPlainLocalForAFarByte(t *testing.T) {
+	const tables = "extern unsigned char __far g_00430000[];\nint fn_00401000(int a) { "
+	from := parsed(t, tables+"if (g_00430000[a] > a) { return g_00430000[a]; } return 0; }")
+	var w rewrite
+	for _, x := range table {
+		if x.name == "name-value" {
+			w = x
+		}
+	}
+	r, got := rand.New(rand.NewSource(1)), map[string]bool{}
+	for i := 0; i < 600; i++ {
+		x := &change{f: from.Clone(), r: r}
+		if w.tree(x) {
+			tidy(x.f)
+			got[x.f.String()] = true
+		}
+	}
+	for _, typ := range []string{"unsigned char", "int"} {
+		want := parsed(t, tables+typ+" v0; v0 = g_00430000[a]; if (v0 > a) { return v0; } return 0; }").String()
+		if !got[want] {
+			t.Errorf("name-value never made\n%s", want)
+		}
+	}
+	for s := range got {
+		if strings.Contains(s, "__far v0") {
+			t.Fatalf("a local was declared far:\n%s", s)
+		}
+	}
+}
+
+func TestTwoParametersBecomeOnePairPassedByValue(t *testing.T) {
+	f := parsed(t, "extern void fn_00402000(int, int, int); void f(int a, int b, int c) { fn_00402000(a, b, c); }")
+	seen := map[string]bool{}
+	for seed := int64(0); seed < 40; seed++ {
+		x := &change{f: f.Clone(), r: rand.New(rand.NewSource(seed))}
+		if passPair(x) {
+			seen[x.f.String()] = true
+		}
+	}
+	for got := range seen {
+		if strings.Contains(got, "fn_00402000(int, Pair)") && strings.Contains(got, "Pair b)") && strings.Contains(got, "fn_00402000(a, b);") {
+			return
+		}
+	}
+	t.Fatalf("never made: %v", seen)
 }

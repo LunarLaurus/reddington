@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"reddington/internal/adapters/x86/gate"
+	"reddington/internal/adapters/x86/lift"
 )
 
 func TestDraftWritesAListThatSearchTakes(t *testing.T) {
@@ -62,5 +63,41 @@ func TestDraftWritesAListThatSearchTakes(t *testing.T) {
 		if c := run(few, &stdout, &stderr, copyStub{}); c != 3 {
 			t.Errorf("without %s: exit %d, want 3", args[without], c)
 		}
+	}
+}
+
+func TestDraftWithNoCompilerSaysWhichDialectItUsed(t *testing.T) {
+	dir, _ := seedsFixture(t)
+	t.Chdir(dir)
+	args := []string{"draft", "--target", "T.EXE", "--table", "functions.csv", "--flags", "/O2", "--out", "plain"}
+	var stdout, stderr bytes.Buffer
+	if c := run(args, &stdout, &stderr, copyStub{}); c != 0 {
+		t.Fatalf("exit %d: %s", c, stderr.String())
+	}
+	const note = "draft: no --compiler, so the drafts are in the generic dialect"
+	if !strings.Contains(stderr.String(), note) {
+		t.Errorf("no note:\n%s", stderr.String())
+	}
+	stderr.Reset()
+	args[len(args)-1] = "named"
+	if c := run(append(args, "--compiler", "msvc-7.1"), &stdout, &stderr, copyStub{}); c != 0 {
+		t.Fatalf("exit %d: %s", c, stderr.String())
+	}
+	if strings.Contains(stderr.String(), note) {
+		t.Errorf("a note although the compiler is named:\n%s", stderr.String())
+	}
+}
+
+// /Zp1 is Microsoft's switch. Borland packs by bytes by default and refuses it.
+func TestAPackedDraftGetsNoMicrosoftSwitchForBorland(t *testing.T) {
+	const flags = "-3 -O1"
+	if got := packingSwitch(lift.DialectFor("borland-4.52"), flags); got != flags {
+		t.Errorf("borland: %q", got)
+	}
+	if got := packingSwitch(lift.DialectFor("msvc-7.1"), "/O2"); got != "/O2 /Zp1" {
+		t.Errorf("msvc: %q", got)
+	}
+	if got := packingSwitch(lift.DialectFor(""), "/O2 /Zp4"); got != "/O2 /Zp4" {
+		t.Errorf("a switch already given: %q", got)
 	}
 }

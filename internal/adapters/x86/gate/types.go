@@ -72,6 +72,10 @@ type Config struct {
 	// changes a verdict.
 	Suggestions *Suggestions
 
+	// Listing, when set, receives both sides of the comparison as instructions (32-bit targets only). It never changes a
+	// verdict, and it is for one Check at a time.
+	Listing *Listing
+
 	// lines asks the compiler for line numbers, which do not change the code. Only a search does.
 	lines bool
 }

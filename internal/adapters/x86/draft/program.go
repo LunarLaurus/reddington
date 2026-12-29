@@ -49,6 +49,7 @@ type inst struct {
 	rep  byte   // 0xf3 for rep, 0xf2 for repne
 
 	inline *compareInLine // set when it stands for a comparison written in line
+	half   bool           // a shift that halves a signed value, rounding toward zero
 }
 
 // flow is a function's control flow graph.
@@ -114,6 +115,9 @@ func NewProgram(img Image, starts []uint32, imports map[uint32]string, fastcall 
 			p.flows[a] = f
 		}
 		p.calls[a] = &shape{pops: -1, stub: p.stubAt(a)}
+		if known, ok := p.stubShape(a); ok {
+			p.calls[a] = known
+		}
 	}
 	for _, o := range options {
 		o(p)
@@ -524,6 +528,11 @@ func (p *Program) takes(entry uint32, f *flow, r int) bool {
 				written = true
 				break
 			}
+			// A member that a library exports takes its object in ecx: a call of one while ecx is still as it came
+			// passes this function's own object on.
+			if r == ecx && x.Op == x86asm.CALL && p.callsMember(x) {
+				return true
+			}
 			if reads.has(r) {
 				return true
 			}
@@ -537,6 +546,16 @@ func (p *Program) takes(entry uint32, f *flow, r int) bool {
 		}
 	}
 	return false
+}
+
+// callsMember reports whether x calls, through its slot, an imported member function that is not static.
+func (p *Program) callsMember(x *inst) bool {
+	m, ok := x.Args[0].(x86asm.Mem)
+	if !ok || m.Base != 0 || m.Index != 0 {
+		return false
+	}
+	_, member := parseMember(p.imports[uint32(m.Disp)]) //nolint:gosec // G115: an address
+	return member
 }
 
 // stackArguments counts the stack arguments a function reads, by following the stack pointer.

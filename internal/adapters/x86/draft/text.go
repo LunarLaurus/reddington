@@ -1072,9 +1072,15 @@ func (p *Program) Draft(entry uint32) ([]*csrc.File, error) {
 			}
 			continue
 		}
-		if t := f.String(); !seen[t] {
-			seen[t] = true
-			out = append(out, f)
+		ways := []*csrc.File{f}
+		if n, ok := p.newExpressions(entry, f); ok {
+			ways = []*csrc.File{n, f}
+		}
+		for _, f := range ways {
+			if t := f.String(); !seen[t] {
+				seen[t] = true
+				out = append(out, f)
+			}
 		}
 	}
 	if len(out) > 0 {

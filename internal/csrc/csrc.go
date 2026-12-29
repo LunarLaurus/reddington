@@ -25,6 +25,7 @@ const (
 	Binary           // Text is the operator, assignments and the comma included; Kids are both operands
 	Cond             // Kids are the condition and both values
 	Sizeof           // Text is what stands between the parentheses
+	New              // Text is the class, Kids the constructor's arguments
 )
 
 // Expr is one expression.
@@ -115,6 +116,8 @@ type File struct {
 	// Words is set by a reader of machine code that saw a register's low half stepped with "inc cx". Visual C++ does that to a
 	// field of a local structure, never to a plain short.
 	Words bool
+	// Known are the type names of the headers that the source includes, as ParseWith was given them.
+	Known []string
 }
 
 // N, Num, Bin and Un make the common expressions.
@@ -191,7 +194,7 @@ func CloneList(l []*Stmt) []*Stmt {
 
 // Clone copies a file.
 func (f *File) Clone() *File {
-	c := &File{Lead: append([]string(nil), f.Lead...), Words: f.Words}
+	c := &File{Lead: append([]string(nil), f.Lead...), Words: f.Words, Known: f.Known}
 	for _, it := range f.Items {
 		n := *it
 		n.Members = append([]Var(nil), it.Members...)
@@ -225,7 +228,7 @@ func (e *Expr) prec() int {
 		return precedence[e.Text]
 	case Cond:
 		return precCond
-	case Unary, Cast:
+	case Unary, Cast, New:
 		return precUnary
 	case Call, Index, Dot, Arrow, Post:
 		return precPostfix
@@ -290,6 +293,15 @@ func (e *Expr) write(b *strings.Builder) {
 			k = "(" + k + ")"
 		}
 		b.WriteString(k)
+	case New:
+		b.WriteString("new " + e.Text + "(")
+		for i, k := range e.Kids {
+			if i > 0 {
+				b.WriteString(", ")
+			}
+			e.sub(b, k, precAssign)
+		}
+		b.WriteString(")")
 	case Post:
 		e.sub(b, e.Kids[0], precPostfix)
 		b.WriteString(e.Text)

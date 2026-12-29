@@ -47,6 +47,11 @@ with `.reddington/written.sha256`.
 | find handwritten functions and write their assembler sources | `asm` |
 | turn a draft that is close into a match (the permuter) | `search` |
 | gather the near misses of all searches, find the missing rewrite | `nearmiss`, then `search --shake` or `--depth` |
+| keep the best of many attempts at a function: a match, or strictly nearer than the one kept | `keep` |
+| see which open sources now match, and which come nearest | `score` |
+| see where a source's instructions differ from the target's | `diff` |
+| add the exception clean-up routines that come with matched parents | `cleanups` |
+| write a draft again with fewer gotos, doing the same | `unjump` |
 | reuse the matches of another release or program | `port` |
 | use another project's decompiled C, even if it does not build | `adopt`, then `port` and `search` |
 | prove a whole list | `regress` |

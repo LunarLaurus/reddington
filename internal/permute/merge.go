@@ -92,11 +92,20 @@ func merge(base, a, b string) (string, bool) {
 	return strings.Join(append(out, old[at:]...), "\n"), true
 }
 
+// knownOf is the type names of the headers a file's source includes: none for a file that is not there.
+func knownOf(f *csrc.File) []string {
+	if f == nil {
+		return nil
+	}
+	return f.Known
+}
+
 // together adds to the nearest spelling what brought others nearer than the spelling they were made from. In a long function
 // most changes have nothing to do with each other, and one batch finds several.
 func together(nearest entry, better []entry) []entry {
 	var out []entry
 	now := nearest.text
+	known := knownOf(nearest.file)
 	for _, e := range better {
 		if e.text == nearest.text || e.from == "" {
 			continue
@@ -105,7 +114,7 @@ func together(nearest entry, better []entry) []entry {
 		if !ok || t == now {
 			continue
 		}
-		f, err := csrc.Parse(t)
+		f, err := csrc.ParseWith(t, known)
 		if err != nil {
 			continue
 		}

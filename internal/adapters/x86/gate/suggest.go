@@ -28,6 +28,23 @@ func (s *Suggestions) add(name string, address uint32) {
 	s.addr[name] = address
 }
 
+// Each calls f, in name order, for every name the references give one address for. It is a read: nothing is resolved.
+func (s *Suggestions) Each(f func(name string, address uint32)) {
+	if s == nil {
+		return
+	}
+	names := make([]string, 0, len(s.addr))
+	for name := range s.addr {
+		if !s.conflict[name] {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	for _, name := range names {
+		f(name, s.addr[name])
+	}
+}
+
 // Lines returns one line for each name, in name order: the address, or that the references disagree.
 func (s *Suggestions) Lines() []string {
 	if s == nil {

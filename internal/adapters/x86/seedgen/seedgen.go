@@ -25,6 +25,9 @@ type Candidate struct {
 	// Extra are more functions the source holds, each with its own header line (the exit function of a start-up
 	// function). A driver keeps the source only when every one of them is the target's too. Nil for most readers.
 	Extra []ctors.Header
+	// Symbol is the name the function has in the object when the source cannot say it, such as a destructor the compiler
+	// writes. Empty for most candidates.
+	Symbol string
 }
 
 // For reads code, the whole function at va in img, with the seed reader, then the wrapper reader, then the constructor
@@ -91,6 +94,17 @@ func read(code []byte, va uint32, img *pe.Image, sets []string) (kind string, ca
 		var out []Candidate
 		for _, c := range ctors.DeletingCandidates(d, sets) {
 			out = append(out, Candidate{Form: c.Form, Flags: c.Flags, Render: c.Render})
+		}
+		return "dtor", out, true
+	}
+	if d, why := ctors.ReadPlainDtor(code, va); why == "" {
+		var out []Candidate
+		for _, c := range ctors.PlainDtorCandidates(d, va, sets) {
+			symbol := ""
+			if !d.Written {
+				symbol = c.Symbol()
+			}
+			out = append(out, Candidate{Form: c.Form, Flags: c.Flags, Render: c.Render, Symbols: c.Symbols(), Symbol: symbol})
 		}
 		return "dtor", out, true
 	}

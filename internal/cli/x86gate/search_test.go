@@ -133,6 +133,83 @@ func TestSearchTakesItsShard(t *testing.T) {
 	}
 }
 
+// headerStub is a compiler that needs the project's header in its working directory, as the real one does for an include.
+type headerStub struct{ copyStub }
+
+func (s headerStub) Run(ctx context.Context, name string, args []string) ([]byte, error) {
+	if _, err := os.Stat(filepath.Join("include", "k.h")); err != nil {
+		return []byte("candidate.cpp(3) : fatal error C1083: cannot open include file: 'k.h'\n"), errors.New("exit status 2")
+	}
+	return s.copyStub.Run(ctx, name, args)
+}
+
+// headerFixture is searchFixture with a draft whose parameter has a type that only a header names. The type stands
+// between a star and a name, so the source alone does not say that it is one.
+func headerFixture(t *testing.T) []string {
+	t.Helper()
+	args := searchFixture(t)
+	files := map[string]string{
+		"include/k.h": "class Port;\n",
+		"src/c_00401010.cpp": "// 0x00401010 OPEN flags=/O2 size=4\n// OPEN: byte 1 differs.\n#include \"k.h\"\n" +
+			"struct S1 { int unk0; int unk4; int f8; };\n\nint fn_00401010(S1 *a, Port *port)\n{\n    return a->f8;\n}\n",
+	}
+	for name, text := range files {
+		if err := os.MkdirAll(filepath.Dir(name), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(name, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return args
+}
+
+func TestSearchReadsASourceThatUsesTheProjectsHeaders(t *testing.T) {
+	args := headerFixture(t)
+	var stdout, stderr bytes.Buffer
+	if c := run(append(args, "--include-dir", "include"), &stdout, &stderr, headerStub{}); c != 0 {
+		t.Fatalf("exit %d: %s%s", c, stdout.String(), stderr.String())
+	}
+	if want := "c_00401010 0x00401010 4 SAME"; !strings.Contains(stdout.String(), want) {
+		t.Errorf("no %q in\n%s", want, stdout.String())
+	}
+	got, err := os.ReadFile("out/accepted/c_00401010.cpp")
+	if err != nil || !strings.Contains(string(got), "Port *port") || !strings.Contains(string(got), "#include \"k.h\"") {
+		t.Errorf("accepted source (%v):\n%s", err, got)
+	}
+	if _, err := os.Stat("out/work"); err == nil {
+		t.Error("the scratch folder was left behind")
+	}
+}
+
+func TestSearchWithoutTheHeadersDoesNotReadTheirTypes(t *testing.T) {
+	args := headerFixture(t)
+	var stdout, stderr bytes.Buffer
+	run(args, &stdout, &stderr, headerStub{})
+	if !strings.Contains(stdout.String(), "c_00401010 0x00401010 4 REFUSED source not understood") {
+		t.Errorf("stdout:\n%s\nstderr:\n%s", stdout.String(), stderr.String())
+	}
+}
+
+// A search that keeps the meaning of a draft makes no change that could alter it, and still takes the junk out of the
+// nearest spelling: "+ 0" is no change a programmer wrote.
+func TestSearchThatKeepsTheMeaningTakesOutWhatItLeavesBehind(t *testing.T) {
+	args := searchFixture(t)
+	draft := "// 0x00401010 OPEN flags=/O2 size=4\n// OPEN: byte 1 differs.\nstruct S1 { int unk0; int unk4; int f8; };\n\n" +
+		"int fn_00401010(S1 *a)\n{\n    return a->f8 + 0;\n}\n"
+	if err := os.WriteFile("src/c_00401010.cpp", []byte(draft), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	if c := run(append(args, "--keep-meaning"), &stdout, &stderr, copyStub{}); c != 0 {
+		t.Fatalf("exit %d: %s%s", c, stdout.String(), stderr.String())
+	}
+	got, err := os.ReadFile("out/accepted/c_00401010.cpp")
+	if err != nil || strings.Contains(string(got), "+ 0") || !strings.Contains(string(got), "a->f8;") {
+		t.Errorf("accepted source (%v):\n%s\nstdout:\n%s", err, got, stdout.String())
+	}
+}
+
 // aloneStub takes spellings together but not the one that the gate compiles at the end.
 type aloneStub struct{ copyStub }
 

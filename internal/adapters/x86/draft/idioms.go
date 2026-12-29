@@ -28,6 +28,7 @@ func (f *flow) idioms() {
 		at = append(at, b)
 	}
 	sort.Slice(at, func(i, j int) bool { return at[i] < at[j] })
+	f.halves(at, pred)
 	for _, sign := range at {
 		result, ok := signs(body(f.blocks[sign]))
 		if !ok {
@@ -47,6 +48,29 @@ func (f *flow) idioms() {
 				f.strcmp(from[1], from[0], sign, result)
 			}
 		}
+	}
+}
+
+// halves reads "sar r,1; jns on; adc r,0", which Borland's and Watcom's compilers write for a signed division by two.
+func (f *flow) halves(at []uint32, pred map[uint32][]uint32) {
+	for _, b := range at {
+		code := f.blocks[b]
+		n := len(code)
+		if n < 2 || code[n-1].Op != x86asm.JNS || code[n-2].Op != x86asm.SAR || !holds(code[n-2], 1) {
+			continue
+		}
+		on, fix := code[n-1].to, code[n-1].next
+		add := body(f.blocks[fix])
+		if len(add) != 1 || add[0].Op != x86asm.ADC || add[0].Args[0] != code[n-2].Args[0] || !holds(add[0], 0) ||
+			len(pred[fix]) != 1 || len(f.next[fix]) != 1 || f.next[fix][0] != on {
+			continue
+		}
+		halved := *code[n-2] // a copy: the program keeps one instruction for each address
+		halved.half, halved.next = true, on
+		f.blocks[b] = append(code[:n-2:n-2], &halved)
+		f.next[b] = []uint32{on}
+		delete(f.blocks, fix)
+		delete(f.next, fix)
 	}
 }
 

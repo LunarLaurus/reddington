@@ -103,6 +103,20 @@ func (d Distance) Packed() int {
 	return c(d.Order)<<50 | c(d.Size)<<40 | c(d.Slots)<<30 | c(d.RegsLocal)<<20 | c(d.RegsEval)<<10 | c(d.Bytes)
 }
 
+// Nearer reports whether d is strictly nearer the target than o: the first field, in the order of the tuple, that
+// differs decides. The fields are compared as they are and not as Packed caps them, so two distances that Packed folds
+// together are still told apart.
+func (d Distance) Nearer(o Distance) bool {
+	a := [...]int{d.Order, d.Size, d.Slots, d.RegsLocal, d.RegsEval, d.Bytes}
+	b := [...]int{o.Order, o.Size, o.Slots, o.RegsLocal, o.RegsEval, o.Bytes}
+	for i := range a {
+		if a[i] != b[i] {
+			return a[i] < b[i]
+		}
+	}
+	return false
+}
+
 // String is the part of the DISTANCE line after the keyword.
 func (d Distance) String() string {
 	return fmt.Sprintf("order=%d size=%d slots=%d regs_local=%d regs_eval=%d bytes=%d",

@@ -218,6 +218,56 @@ func returnValue(c *change) bool {
 	return true
 }
 
+// returnObject: a function that returns nothing returns its object, or one of its parameters. A constructor, an assignment
+// and a function that fills what it is handed all leave it in eax, and a decompiler types them void.
+func returnObject(c *change) bool {
+	fn := c.f.Func
+	if fn.Ret != "void" {
+		return false
+	}
+	var names []string
+	class, member, isMember := strings.Cut(fn.Name, "::")
+	if isMember && class != "" {
+		names = append(names, "this")
+	}
+	for _, p := range fn.Params {
+		if strings.HasSuffix(p.Type, "*") || plain(p.Type) {
+			names = append(names, p.Name)
+		}
+	}
+	if len(names) == 0 {
+		return false
+	}
+	name := names[0] // the object first: it is what is returned most
+	if c.one(3) {
+		name = names[c.r.Intn(len(names))]
+	}
+	value := &csrc.Expr{Op: csrc.Cast, Text: "int", Kids: []*csrc.Expr{csrc.N(name)}}
+	for _, p := range c.places() {
+		if s := p.stmt(); s.Kind == csrc.Return {
+			if s.E != nil {
+				return false
+			}
+			s.E = value.Clone()
+		}
+	}
+	if l := last(fn.Body); l == nil || l.Kind != csrc.Return {
+		fn.Body = append(fn.Body, &csrc.Stmt{Kind: csrc.Return, E: value})
+	}
+	fn.Ret = "int"
+	if isMember {
+		for _, it := range c.f.Items {
+			for j := range it.Members {
+				if m := &it.Members[j]; strings.HasPrefix(m.Raw, "void ") && strings.Contains(m.Raw, " "+member+"(") {
+					m.Raw = "int " + strings.TrimPrefix(m.Raw, "void ")
+				}
+			}
+		}
+	}
+	c.dropOwnPrototype()
+	return true
+}
+
 // acts reports whether working an expression out does something.
 func acts(e *csrc.Expr) bool {
 	if e.Op == csrc.Call || e.Op == csrc.Post || e.Assigns() || e.Op == csrc.Unary && (e.Text == "++" || e.Text == "--") {

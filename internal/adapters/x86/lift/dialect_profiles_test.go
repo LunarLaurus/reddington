@@ -98,8 +98,8 @@ func TestEveryCatalogProfileHasItsPinnedDialect(t *testing.T) {
 }
 
 // The gate asks the dialect for line numbers and for batches of spellings, where it once asked the family: every
-// profile a compiler can run with has them when it is a Visual C++ profile, and no other does, the 16-bit and 386
-// Microsoft C profiles included, which are not known to take either.
+// profile a compiler can run with has both when it is a Visual C++ profile, a Borland C++ one has line numbers only, and
+// no other has either, the 16-bit and 386 Microsoft C profiles included, which are not known to take them.
 func TestLineInfoAndBatchesBelongToTheVisualCPlusPlusProfilesThatRun(t *testing.T) {
 	for _, p := range family.Profiles {
 		if !p.Runnable {
@@ -107,8 +107,11 @@ func TestLineInfoAndBatchesBelongToTheVisualCPlusPlusProfilesThatRun(t *testing.
 		}
 		d := DialectFor(p.ID)
 		wantLine := ""
-		if p.Family == "msvc" {
+		switch p.Family {
+		case "msvc":
 			wantLine = "/Zd"
+		case "borland":
+			wantLine = "-y"
 		}
 		if d.LineInfo != wantLine || d.Batches != (p.Family == "msvc") {
 			t.Errorf("%s (family %s): line info %q, batches %v", p.ID, p.Family, d.LineInfo, d.Batches)

@@ -160,8 +160,13 @@ func runRounds(args []string, stdout, stderr io.Writer, runner gate.Runner) int 
 			if err := os.WriteFile(src, []byte(cand.Render(e.row.Address, e.row.Size)), 0o644); err != nil { //nolint:gosec // G306: a candidate source
 				return usageError(stderr, "rounds: "+err.Error())
 			}
-			list.WriteString(gate.FunctionRow(gate.Function{Name: name, Source: src, Address: e.row.Address,
-				Size: e.row.Size, Flags: cand.Flags}, gate.RowFlags))
+			// A candidate the source cannot name, such as a destructor the compiler writes, brings its symbol with it.
+			columns := gate.RowFlags
+			if cand.Symbol != "" {
+				columns |= gate.RowSymbol
+			}
+			list.WriteString(gate.FunctionRow(gate.Function{Name: name, Symbol: cand.Symbol, Source: src, Address: e.row.Address,
+				Size: e.row.Size, Flags: cand.Flags}, columns))
 			for _, h := range cand.Extra {
 				list.WriteString(gate.FunctionRow(gate.Function{Name: fmt.Sprintf("%s%08x", prefix, h.Address),
 					Source: src, Address: h.Address, Size: h.Size, Flags: cand.Flags}, gate.RowFlags))

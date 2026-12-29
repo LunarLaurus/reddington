@@ -36,6 +36,11 @@ func Check(ctx context.Context, cfg Config, run Runner) (Verdict, error) {
 	}
 	syms := cfg.resolverFor(img)
 	v, err := compare(obj, cfg.Function, img, targetBytes, cfg.MaxMasked, syms)
+	if cfg.Listing != nil {
+		if f, serr := Select(obj, cfg.Function); serr == nil {
+			cfg.Listing.fill(targetBytes, f.Bytes, f.Mask, img.Contains)
+		}
+	}
 	if err != nil || v.Same || !cfg.MovedBlocks {
 		return v, err
 	}

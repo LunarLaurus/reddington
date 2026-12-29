@@ -73,6 +73,16 @@ func run(args []string, stdout, stderr io.Writer, runner gate.Runner) int {
 			return runPort(args[1:], stdout, stderr, runner)
 		case "search":
 			return runSearch(args[1:], stdout, stderr, runner)
+		case "unjump":
+			return runUnjump(args[1:], stdout, stderr)
+		case "cleanups":
+			return runCleanups(args[1:], stdout, stderr, runner)
+		case "keep":
+			return runKeep(args[1:], stdout, stderr, runner)
+		case "score":
+			return runScore(args[1:], stdout, stderr, runner)
+		case "diff":
+			return runDiff(args[1:], stdout, stderr, runner)
 		case "open":
 			return runOpen(args[1:], stdout, stderr)
 		case "typeinfo":

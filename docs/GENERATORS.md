@@ -84,14 +84,18 @@ the project's `verify_command` allows masked bytes (`--max-masked` above 0).
 | `name-value` | a value gets a variable |
 | `copy-tail` | the code a `goto` leads to stands in its place |
 | `goto-to-if` | `if (a) goto L; x; L:` -> `if (!a) { x; }` |
+| `arms-to-ternary` | two ways that differ in one value -> the statements once, with `c ? a : b` |
 | `join-conditions` | two `if` with one outcome -> `\|\|` or `&&` |
 | `split-condition` | the other way round |
 | `flip-if` | an `if` with its arms exchanged |
+| `flip-conditional` | `c ? a : b` -> `!c ? b : a` or `c == 0 ? b : a` |
 | `arm-return` | a last `if`'s arm says a bare `return;`, or stops saying it |
 | `tail-out` | with an arm that leaves, the other arm's last statement moves behind the `if` |
 | `unwrap-else` | an `else` behind an arm that leaves, taken away or added |
 | `share-tail` | the last statement of both arms moves behind the `if`, or back |
+| `count-down` | a loop that only counts to a bound counts the bound down instead (`if (v > 0) do ... while (--v)`) |
 | `change-type` | another type for a local, parameter, member or result |
+| `param-width` | another whole-number type for a parameter, a member function's too. It moves which spare slot holds a local; callers in other files must follow |
 | `return-directly` | `v = 1; goto out;` -> `return 1;` |
 | `return-shared` | the other way round |
 | `return-truth` | `return x;` -> `return x != 0;` |
@@ -108,11 +112,24 @@ the project's `verify_command` allows masked bytes (`--max-masked` above 0).
 | `drop-statement` | a statement goes |
 | `bit-fields` | masks and shifts of a flag word -> bit-fields |
 | `flag-word` | the other way round |
+| `gather-locals` | two or three plain locals become the members of one local structure, which fixes their stack slots next to each other |
+| `scope-block` | a declaration and the statements that use it move into a block of their own, so that later locals may share their stack slots |
+| `pair-local` | one plain local becomes a member of a two-word structure whose other word is unused, so that it takes a wider place on the stack |
 | `empty-branch` | an `if` that does nothing goes |
 | `argument-type` | a parameter of a function that is called gets another plain type |
+| `pass-pair` | two arguments side by side become one structure of two words, passed by value |
+| `while-break` | a loop that runs for ever and first tests whether to leave becomes a `while` |
+| `offset-to-index` | `*(short *)(x + 6)` -> `((short *)x)[3]` |
+| `unused-local` | a local set to 0 and never read is declared first, which reserves a frame slot (Borland C++) |
+| `callee-convention` | a called function becomes `__stdcall`, or stops being so |
 | `wide-argument` | two arguments that are the halves of one 64-bit value become one `__int64` |
 | `own-parameter` | a local that nothing sets, and whose address is taken, is the parameter itself |
+| `copy-parameter` | the function walks a local copy of a parameter (`q = p;`), so the parameter is loaded where the copy is declared, in front of a loop's guard |
+| `copy-before-loop` | a loop walks a copy of a pointer declared in front of it, and the pointer is left as it was |
+| `move-declaration` | a local with a first value is declared earlier or later among its neighbours |
+| `helper <name>` | a rewrite that keeps the meaning is applied inside an inline function or a class member written in the same file |
 | `return-value` | a function that returns nothing returns 0 or 1, or the other way round |
+| `return-object` | a function that returns nothing returns its object or a parameter, as constructors do |
 | `choose-value` | `((a != 3) - 1 & -4) + 6` as `a != 3 ? 6 : 2` |
 | `test-copy` | `while (p) { q = p; ... }` as `while ((q = p) != 0) { ... }` |
 | `read-stored` | a value that was stored is read back from memory |
@@ -122,10 +139,23 @@ the project's `verify_command` allows masked bytes (`--max-masked` above 0).
 | `walk-list` | a walk to the end of a list whose first test the compiler made apart |
 | `step-walk` | a walk through memory whose first test the compiler made apart |
 | `move-case` | a case of a `switch` goes to another place in it |
+| `move-global` | a global is declared at another place among the globals |
+| `declared-type` | a declaration in front of the function says another type: a member keeps its width, a callee takes or returns another plain type |
+| `struct-tail` | the unused last field of a local structure is taken off, so that the frame has the room it really has |
+| `sink-case-tail` | the statement behind a `switch` is said at the end of every case (keeps the meaning) |
+| `lift-case-tail` | the statement that every case ends with is said once behind the `switch` (keeps the meaning) |
+| `case-exit` | `break` in a case -> the `goto` or `return` that stands behind the `switch`, and back (keeps the meaning) |
+| `guard-loop` | `while (c) {` <-> `while (1) { if (!c) break;`, which leaves the test at the top of the loop (keeps the meaning) |
 | `fill-loop` | `memset(p, 0, n * 4)` as a loop |
 | `step-inside` | `v = x; x += 1; f(v);` -> `f(x++);` |
 | `assign-inside` | `v = e; if (v == 0)` <-> `if ((v = e) == 0)` |
 | `fold-tail` | a tail that an arm repeats goes |
+| `goto-to-else` | an arm that ends in a `goto` over the code behind it gets that code as its `else` |
+| `join-tail` | a jump back into an arm of an `if`, to a tail both ways end with, becomes an `else` |
+| `jumps-to-blocks` | every jump that can is written as an `if`, `else` or loop in one change |
+| `goto-to-break` | a `goto` to what stands behind its `switch` or loop -> `break` |
+| `if-to-goto` | `if (a) { x; }` -> `if (!a) goto L; x; L:` |
+| `cross-jump` | two places that end alike -> one of them jumps to the other |
 
 `merge-copies` is left out of the list: it makes many changes at once, so its choices have no end. `search` has it.
 

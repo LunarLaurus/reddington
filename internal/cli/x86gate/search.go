@@ -42,6 +42,7 @@ func runSearch(args []string, stdout, stderr io.Writer, runner gate.Runner) int 
 	also := c.set.List(settings.X86Also)
 	furthest := c.set.Int(settings.X86Furthest)
 	depth := c.set.Int(settings.X86Depth)
+	keepMeaning := c.set.Bool(settings.X86KeepMeaning)
 	seed := c.set.Int(settings.X86Seed)
 	shake := c.set.Int(settings.X86Shake)
 	near := c.set.Int(settings.X86Close)
@@ -61,8 +62,6 @@ func runSearch(args []string, stdout, stderr io.Writer, runner gate.Runner) int 
 		return fail(fmt.Errorf("--depth and --shake exclude each other, whether --shake is given as a flag or as " +
 			"REDDINGTON_X86GATE_SHAKE: --depth tries every change in order, in place of the random search that " +
 			"--shake carries on after; give one of them, or --shake 0"))
-	case len(*c.includeDirs) > 0:
-		return fail(fmt.Errorf("a source that includes the project's headers is not supported"))
 	case *c.maxMasked != 0:
 		return fail(fmt.Errorf("only --max-masked 0 is searched for"))
 	case *tries < 1 || *furthest < 0:
@@ -70,7 +69,8 @@ func runSearch(args []string, stdout, stderr io.Writer, runner gate.Runner) int 
 	case *shake < 0 || *near < 0:
 		return fail(fmt.Errorf("--shake and --close must be 0 or more"))
 	}
-	o := permute.Options{Seed: int64(*seed), Tries: *tries, Furthest: float64(*furthest), Shake: *shake, Close: float64(*near), Loose: loose}
+	o := permute.Options{Seed: int64(*seed), Tries: *tries, Furthest: float64(*furthest), Shake: *shake, Close: float64(*near), Loose: loose,
+		KeepMeaning: *keepMeaning}
 	*c.fromNames = true
 	cfg, fns, err := c.load(stderr)
 	if err != nil {
@@ -80,9 +80,22 @@ func runSearch(args []string, stdout, stderr io.Writer, runner gate.Runner) int 
 	if err != nil {
 		return fail(err)
 	}
-	// The sources are read before the working directory changes.
+	// The sources and headers are read before the working directory changes.
 	work := draftsOf(fns)
+	headers, err := readHeaders(*c.includeDirs)
+	if err != nil {
+		return fail(err)
+	}
+	for _, w := range work {
+		w.known = headers.types
+		if w.other != nil {
+			w.other.known = headers.types
+		}
+	}
 	if gate.Segmented(cfg.Target) {
+		if len(*c.includeDirs) > 0 {
+			return fail(fmt.Errorf("a source that includes the project's headers is not supported for a 16-bit program"))
+		}
 		return search16(cfg, work, runner, *out, *tries, float64(*furthest), int64(*seed), *also, part, parts, stdout, stderr)
 	}
 	back, err := enterWork(&cfg, *out, "accepted", "nearest")
@@ -90,6 +103,9 @@ func runSearch(args []string, stdout, stderr io.Writer, runner gate.Runner) int 
 		return fail(err)
 	}
 	defer back()
+	if err := headers.copyHere(); err != nil {
+		return fail(err)
+	}
 	v, err := gate.NewVariants(cfg, runner)
 	if err != nil {
 		return fail(err)
@@ -199,20 +215,25 @@ type drafts struct {
 	fn     gate.Function
 	texts  []string
 	faults []string
-	other  *drafts // the drafts in the other language, which compile differently
+	known  []string // the type names of the project's headers
+	other  *drafts  // the drafts in the other language, which compile differently
 }
 
 // files reads the drafts of one function, when its turn comes: a list can hold tens of thousands of them.
 func (w *drafts) files() []*csrc.File {
 	var out []*csrc.File
 	for _, t := range w.texts {
-		f, err := csrc.Parse(t)
+		f, err := csrc.ParseWith(t, w.known)
 		if err != nil {
 			w.faults = append(w.faults, err.Error())
 			continue
 		}
 		f.Lead = nil // the header and the notes are written again
 		out = append(out, f)
+		// A draft with gotos also starts from its spelling without them, which does the same.
+		if g := permute.Unjump(f); permute.Jumps(g) < permute.Jumps(f) {
+			out = append(out, g)
+		}
 	}
 	return out
 }
@@ -300,6 +321,7 @@ type searched struct {
 	rewrites             map[string]permute.Record
 	first, best          float64
 	tried                int
+	renamed              bool // a parameter has another type than the draft's, so the pinned symbol no longer holds
 }
 
 // searchBoth searches the drafts of each language until one is equal, and gives the nearer result with the drafts it
@@ -392,6 +414,11 @@ func searchOne(cfg gate.Config, v *gate.Variants, w *drafts, starts map[uint32]b
 	if err != nil {
 		return searched{}, err
 	}
+	if o.KeepMeaning && !res.Found && res.Source != "" {
+		if res, err = simplified(res, compile); err != nil {
+			return searched{}, err
+		}
+	}
 	s := searched{word: "DIFFERENT", rewrites: res.Rewrites, flags: fn.Flags, first: res.First, best: res.Best, tried: res.Tried, left: res.Left, detail: "no equal spelling found"}
 	if res.Source == "" {
 		s.detail = "no draft compiles"
@@ -401,8 +428,13 @@ func searchOne(cfg gate.Config, v *gate.Variants, w *drafts, starts map[uint32]b
 		s.detail = why
 	}
 	text := res.Source
+	// A parameter declared with another type gives a member or C++ function another decorated name, which the draft's pinned
+	// one no longer names. The judgement is then by the address alone.
+	if otherParams(files, text, w.known) && strings.HasPrefix(fn.Symbol, "?") {
+		fn.Symbol, s.renamed = "", true
+	}
 	if res.Found {
-		f, err := csrc.Parse(text)
+		f, err := csrc.ParseWith(text, w.known)
 		if err != nil {
 			return searched{}, err
 		}
@@ -469,6 +501,9 @@ func searchOne(cfg gate.Config, v *gate.Variants, w *drafts, starts map[uint32]b
 	case res.Found:
 		s.detail = "the search took it for equal, the gate did not: " + verdict.Reason
 	}
+	if s.renamed && s.word != "DIFFERENT" {
+		s.detail += "; a parameter type changed, so its symbol and any caller must follow"
+	}
 	s.source = sourceHeader(fn, state) + note + text
 	return s, nil
 }
@@ -481,6 +516,26 @@ func notSearched(res permute.Result, o permute.Options, depth int) string {
 		return ""
 	}
 	return fmt.Sprintf("not searched: the nearest draft is %.1f from the target, beyond --furthest %g", res.First, o.Furthest)
+}
+
+// simplified takes the junk out of the nearest spelling, and keeps the result when it is no further from the target.
+func simplified(res permute.Result, compile permute.Compile) (permute.Result, error) {
+	f, err := csrc.Parse(res.Source)
+	if err != nil {
+		return res, nil // a nearest spelling the reader cannot take back stays as it is
+	}
+	g, changed := permute.Simplify(f)
+	if !changed {
+		return res, nil
+	}
+	done, err := compile([]string{g.String()})
+	if err != nil {
+		return res, err
+	}
+	if len(done) == 1 && done[0].Code.Distance() <= res.Best {
+		res.Source, res.Best = g.String(), done[0].Code.Distance()
+	}
+	return res, nil
 }
 
 // errorIn is the first line of a compiler's output that tells of an error.
@@ -598,4 +653,25 @@ func enterWork(cfg *gate.Config, out string, folders ...string) (func(), error) 
 		_ = os.Chdir(back)
 		_ = os.RemoveAll(filepath.Join(dir, "work"))
 	}, nil
+}
+
+// otherParams says whether the parameter types of text are those of none of the drafts.
+func otherParams(drafts []*csrc.File, text string, known []string) bool {
+	params := func(f *csrc.File) string {
+		var types []string
+		for _, p := range f.Func.Params {
+			types = append(types, p.Type)
+		}
+		return strings.Join(types, ",")
+	}
+	found, err := csrc.ParseWith(text, known)
+	if err != nil {
+		return false
+	}
+	for _, d := range drafts {
+		if params(d) == params(found) {
+			return false
+		}
+	}
+	return len(drafts) > 0
 }

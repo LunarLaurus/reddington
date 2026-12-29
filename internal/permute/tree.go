@@ -342,7 +342,7 @@ func tidy(f *csrc.File) {
 				if s.Kind == csrc.Label && targets[s.Label] || s.Kind == csrc.Case {
 					dead = false
 				}
-				if s.Kind == csrc.Decl && !used[s.Label] || s.Kind == csrc.Label && !targets[s.Label] ||
+				if s.Kind == csrc.Decl && !used[s.Label] && (s.Label != unusedName || s.E == nil) || s.Kind == csrc.Label && !targets[s.Label] ||
 					dead && s.Kind != csrc.Decl && !holdsLabel(s, targets) {
 					done = false
 					continue

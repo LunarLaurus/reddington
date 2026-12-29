@@ -30,6 +30,8 @@ func runSimilar(args []string, stdout, stderr io.Writer) int {
 	out := set.String(settings.X86Out)
 	keep := set.Int(settings.X86Keep)
 	libs := set.List(settings.X86Lib)
+	least := set.Int(settings.X86Runs)
+	graft := set.String(settings.X86Graft)
 	if err := set.Parse(args); err != nil {
 		return usageError(stderr, "similar: "+err.Error())
 	}
@@ -43,6 +45,23 @@ func runSimilar(args []string, stdout, stderr io.Writer) int {
 	img, err := pe.Parse(data)
 	if err != nil {
 		return usageError(stderr, "similar: "+err.Error())
+	}
+	if *least > 0 {
+		if *list == "" {
+			return usageError(stderr, "similar: --runs needs --functions")
+		}
+		if *graft != "" {
+			if err := os.MkdirAll(*graft, 0o750); err != nil {
+				return usageError(stderr, "similar: "+err.Error())
+			}
+		}
+		if err := runRuns(img, *list, *out, *graft, *least, stdout); err != nil {
+			return usageError(stderr, "similar: "+err.Error())
+		}
+		return 0
+	}
+	if *graft != "" && *least == 0 {
+		return usageError(stderr, "similar: --graft needs --runs")
 	}
 	raw, err := os.ReadFile(*table)
 	if err != nil {

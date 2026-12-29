@@ -40,8 +40,15 @@ func (f *File) TypeOf(e *Expr) string {
 				return f.Func.Ret
 			}
 			for _, it := range f.Items {
-				if it.Kind == Proto && it.V.Name == callee.Text && it.Ret != "void" {
-					return it.Ret
+				if it.Kind == Proto && it.V.Name == callee.Text {
+					// the calling convention is written with the type, and is no part of it
+					ret := it.Ret
+					for _, convention := range []string{" __stdcall", " __cdecl", " __fastcall"} {
+						ret = strings.TrimSuffix(ret, convention)
+					}
+					if ret != "void" {
+						return ret
+					}
 				}
 			}
 		}

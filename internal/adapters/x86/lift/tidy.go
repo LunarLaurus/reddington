@@ -24,7 +24,7 @@ func (d Dialect) tidy(text string) string {
 		text = arguments(text)
 	}
 	if d.Blocks {
-		text = blocks(text)
+		text = plainTests(blocks(plainTests(text)))
 	}
 	return text
 }
@@ -86,10 +86,41 @@ func blocks(text string) string {
 	return strings.Join(lines, "\n")
 }
 
+var (
+	zeroTest = regexp.MustCompile(`\((char|short)\)(\w+) (!=|==) \((char|short)\)0\b`)
+	notNot   = regexp.MustCompile(`!\((\w+)\)|!\((!\w+)\)`)
+	oneNot   = regexp.MustCompile(`^!(\w+)$`)
+)
+
+// plainTests writes a test of a variable against zero, cast to the variable's own type, as the plain test.
+func plainTests(text string) string {
+	out := zeroTest.ReplaceAllStringFunc(text, func(found string) string {
+		m := zeroTest.FindStringSubmatch(found)
+		kind, name := m[1], m[2]
+		if m[4] != kind || !regexp.MustCompile(`\b`+kind+` `+name+`\b`).MatchString(text) {
+			return found
+		}
+		if m[3] == "==" {
+			return "!" + name
+		}
+		return name
+	})
+	return notNot.ReplaceAllStringFunc(out, func(found string) string {
+		m := notNot.FindStringSubmatch(found)
+		if m[1] != "" {
+			return "!" + m[1]
+		}
+		return found[len("!(!") : len(found)-1]
+	})
+}
+
 // negate writes the opposite of a condition, without doubling a "!(...)".
 func negate(cond string) string {
 	if rest, ok := strings.CutPrefix(cond, "!("); ok && strings.HasSuffix(rest, ")") && balanced(rest[:len(rest)-1]) {
 		return rest[:len(rest)-1]
+	}
+	if m := oneNot.FindStringSubmatch(cond); m != nil {
+		return m[1]
 	}
 	return "!(" + cond + ")"
 }

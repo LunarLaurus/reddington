@@ -30,6 +30,9 @@ func (l *lifter) step(x *inst) {
 		return
 	}
 	l.skip = 0
+	if l.exceptionFrame(x) {
+		return
+	}
 	if x.inline != nil {
 		l.compareInLine(x)
 		return
@@ -114,6 +117,12 @@ func (l *lifter) step(x *inst) {
 		l.write(x, v)
 		l.result(x, v)
 	case x86asm.SHL, x86asm.SHR, x86asm.SAR:
+		if x.half {
+			v := bin("/", l.read1(x, 0, sizeOf(x, 0)), number(2, 4))
+			l.write(x, v)
+			l.st.flags = nil
+			return
+		}
 		size := sizeOf(x, 0)
 		a := l.read1(x, 0, size)
 		var by *value
@@ -288,6 +297,11 @@ func (l *lifter) push(x *inst) {
 		}
 		c = cell{v: v}
 	}
+	// The incoming ecx pushed straight before a call is an argument of it, not room for a local.
+	handed := c.v != nil && c.v.kind == saved && c.v.num == ecx && l.p.callAt(x.next)
+	if handed {
+		c = cell{v: l.get(ecx, 4, false)}
+	}
 	st.esp -= 4
 	st.stack[st.esp] = c
 	if c.v != nil && c.v.kind == saved && c.v.num == ecx && st.esp >= -8 && l.frame == 0 {
@@ -299,9 +313,13 @@ func (l *lifter) push(x *inst) {
 	// Straight after "push ebp; mov ebp,esp" a push of ecx makes room for a local, whatever ecx holds.
 	base := st.regs[ebp].v
 	framed := x.at == l.entry+3 && base != nil && base.kind == frame && base.num == -4
-	if l.frame == 0 && isRegister(x.Args[0], ecx) && (framed || l.room && x.at == l.entry) {
+	// So does one that ends the prologue of a function with an exception frame: the record is twelve bytes and the
+	// local lies under it.
+	chained := l.stateSlot < 0 && st.esp == l.stateSlot-12
+	if l.frame == 0 && !handed && isRegister(x.Args[0], ecx) && (framed || chained || l.room && x.at == l.entry) {
 		l.frame, l.reserved = -st.esp, x.at
-		if _, ok := l.loc(st.esp); !ok && c.v != nil && c.v.kind != saved {
+		// After an exception frame the push only makes room: the compiler stores what it keeps there again.
+		if _, ok := l.loc(st.esp); !ok && !chained && c.v != nil && c.v.kind != saved {
 			w := l.slot(st.esp, 4)
 			join(w.typ, c.v.typ)
 			l.emit(&stmt{kind: assignTo, to: w, v: l.use(c.v)})
@@ -1079,7 +1097,38 @@ func (l *lifter) owed(at uint32) int {
 					need = sh.stack
 				}
 			}
+			// An imported member says in its name how many arguments it takes.
+			if n, ok := l.memberNeed(y); ok {
+				need = n
+			}
 			return max(0, need-pushes)
+		}
+	}
+	return 0
+}
+
+// memberNeed is the number of arguments of the imported member function that x calls through its slot.
+func (l *lifter) memberNeed(x *inst) (int, bool) {
+	m, ok := x.Args[0].(x86asm.Mem)
+	if !ok || m.Base != 0 || m.Index != 0 {
+		return 0, false
+	}
+	found, ok := parseMember(l.p.imports[uint32(m.Disp)]) //nolint:gosec // G115: an address
+	if !ok {
+		return 0, false
+	}
+	return len(found.params), true
+}
+
+// owedMember is owed when the next call is of an imported member, whose name says how many arguments it takes; a
+// call that only shares its cleanup with a later one says nothing.
+func (l *lifter) owedMember(at uint32) int {
+	for y := l.p.inst(at); y != nil && !y.last() && conditions[y.Op] == ""; y = l.p.inst(y.next) {
+		if y.Op == x86asm.CALL {
+			if _, ok := l.memberNeed(y); ok {
+				return l.owed(at)
+			}
+			return 0
 		}
 	}
 	return 0
@@ -1125,7 +1174,8 @@ func (l *lifter) indirect(x *inst) {
 	}
 	n := l.cleanup(x)
 	if n < 0 {
-		n = l.waiting()
+		// Arguments pushed early for a member that follows are not this call's.
+		n = max(0, l.waiting()-l.owedMember(x.next))
 		c.std = n > 0 && !runtimeLibrary(c.name) // several calls' arguments can be cleaned up at once
 	}
 	n = min(n, l.waiting())
@@ -1152,7 +1202,7 @@ func (l *lifter) indirect(x *inst) {
 func (l *lifter) callMember(x *inst, key string, c *callee) {
 	object := l.st.regs[ecx].v
 	n := len(c.member.params)
-	if object == nil || n > l.waiting() {
+	if object == nil || object.kind == saved || n > l.waiting() {
 		refuse("a member of an imported class without its object or arguments")
 	}
 	args := append([]*value{l.use(object)}, l.pushed(n)...)

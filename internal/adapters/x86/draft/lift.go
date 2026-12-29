@@ -36,10 +36,11 @@ func (l *lifter) gap(name, format string, args ...any) *value {
 var ErrUnknown = errors.New("the function's code cannot be followed")
 
 type lifter struct {
-	p     *Program
-	entry uint32
-	f     *flow
-	o     Options
+	stateSlot int // where an exception frame keeps its state; 1 when there is no frame
+	p         *Program
+	entry     uint32
+	f         *flow
+	o         Options
 
 	nreg, nstack int
 	method       bool
@@ -174,6 +175,7 @@ func (l *lifter) start() {
 	l.reserved = 0
 	l.fp = nil
 	l.st, l.out = &state{stack: map[int]cell{}}, nil
+	l.stateSlot = 1
 	l.signs = map[int64]bool{}
 	for i := 0; i < l.nreg; i++ {
 		l.st.regs[ecx+i].v = l.params[i]

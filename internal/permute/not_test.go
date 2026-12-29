@@ -14,7 +14,7 @@ func TestFlippingArmsOfAJointConditionNegatesBothSides(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, e := range allChanges(entry{text: draft.String(), file: draft}, map[string]bool{}) {
+	for _, e := range allChanges(entry{text: draft.String(), file: draft}, map[string]bool{}, false) {
 		f := e.file
 		if strings.Contains(f.String(), "if ((a >= 22) && (a <= 25)) {\n        h();") {
 			return

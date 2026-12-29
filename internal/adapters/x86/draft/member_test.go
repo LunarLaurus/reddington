@@ -63,13 +63,14 @@ func TestAnArgumentOfAnotherTypeIsCastToIt(t *testing.T) {
 	}
 }
 
-// The object must be something the function made: its own incoming ecx says nothing of the class.
-func TestAMemberCalledOnTheIncomingECXIsRefused(t *testing.T) {
+// A function that calls a member while ecx is as it came passes its own object on: it is a method, and the object is
+// cast to the class the member's name gives.
+func TestAMemberCalledOnTheIncomingECXIsCalledOnTheFunctionsObject(t *testing.T) {
 	// push 3; call [0x41010c]; ret
 	code := []byte{0x6a, 0x03, 0xff, 0x15, 0x0c, 0x01, 0x41, 0x00, 0xc3}
-	_, err := memberProgram("?Add@CThing@@QAEHH@Z", map[uint32][]byte{0: code}).Draft(0x401000)
-	if err == nil || !strings.Contains(err.Error(), "imported class") {
-		t.Fatalf("got %v", err)
+	got := whole(t, memberProgram("?Add@CThing@@QAEHH@Z", map[uint32][]byte{0: code}))
+	if !strings.Contains(got, "(class CThing *)") || !strings.Contains(got, "->Add(3)") {
+		t.Fatal(got)
 	}
 }
 

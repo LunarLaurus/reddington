@@ -618,8 +618,9 @@ sign, kept only when the multiplier is the compiler's own for the divisor it nam
   Microsoft C++ name (`?Add@CThing@@QAEHH@Z`) is written as a call on its object: the class is declared
   `class __declspec(dllimport) CThing { public: int Add(int); };` and the call is `((class CThing *)p1)->Add(3)`. Only
   members with a plain class name and parameters and a result of the basic types, pointers and references are read; any
-  other imported name is called as a free function, as before. A member that the function calls on its own incoming
-  `ecx`, or with more arguments than it pushed, makes the function refused.
+  other imported name is called as a free function, as before. A function that calls a member while `ecx` is as it
+  came is drafted as a method that passes its own object on. A member called with more arguments than the function pushed
+  makes it refused.
 - **Unwind funclets.** A Visual C++ program's exception data names the cleanup funclets of each function, and the compiler
   writes a funclet as part of its function, so no source of its own compiles to it. `draft` reads that data (the same chain
   as `open --find-parents`) and leaves out a function it proves to be a funclet. `refused.csv` calls it
@@ -653,6 +654,12 @@ reddington-x86gate search --target <exe> --functions drafts.toml --compiler-dir 
 - **Input.** A function list whose sources are the drafts. Several entries with one address are drafts of the same function.
   A draft holds one function in plain C or C++ (`internal/csrc`); one that is not understood is `REFUSED`, with
   the line. `--table` names further function starts, so that a jump to another function is not followed.
+- **Headers.** A source that includes the project's headers takes `--include-dir DIR` (repeatable, the same rule as
+  for the gate). `search` copies those directories into its working folder, reads the type names they declare
+  (`class`, `struct`, `union`, `enum`, `typedef`) so that the source parses, and keeps the source's own `#include`
+  lines. The parser also reads a static local, an object built with arguments (`T x(a, b);`), `new`, `delete`, a
+  number such as `1e-100`, an inline helper in front of the function, and a class with member functions defined in
+  it: each is kept as written and no rewrite looks inside it. A directory outside the tree is refused.
 - **Output.** `accepted/` holds a source for each function that the whole gate called `SAME` (or `SAME-MOVED`, with
   `--moved-blocks`), simplified as far as it stays equal. `nearest/` holds the nearest spelling of the others, a better start
   for the next attempt. `search.csv` has a row per function. `rewrites.csv` says how often each rewrite was tried, came nearer and
@@ -661,6 +668,14 @@ reddington-x86gate search --target <exe> --functions drafts.toml --compiler-dir 
 - **The verdict is the gate's.** Only `--max-masked 0` is allowed. The rewrites need not keep the draft's meaning, unlike those
   of a ROM project: a function whose every byte and every address equal the target's means what the
   target means.
+- **`--keep-meaning`.** For a draft that is kept although it is not equal. The search makes only the rewrites that
+  cannot change what the function does (`mirror-cmp`, `compound`, `join-conditions`, `split-condition`, `flip-if`,
+  `flip-conditional`, `unwrap-else`, `shift-form`, `regroup`, `conditional-value`, `value-condition`, `sink-case-tail`,
+  `lift-case-tail`, `case-exit`, `guard-loop`, `gather-locals`, `pair-local`), in the random search, in the shake and
+  under `--depth`. Of the passes that undo what a decompiler writes, only the one that splits joined tests runs. When no equal spelling is found, it takes `x + 0`, `0 + x`, `x - 0`, `x * 1`
+  and `0 * 0` out of the nearest spelling, if that spelling is then no further from the target. A `+ 0` on a floating
+  point value is not a no-op for `-0.0`; the gate still judges every byte of what is accepted, but a kept draft is not
+  proved to mean what the target means.
 - **It repeats.** The same drafts, `--seed` and compiler give the same result, unless a compile ran into the time limit.
 - **It aims.** Visual C++ says which line each instruction comes from (`/Zd`, which does not change the code). Three changes in four go to
   the statements whose instructions the target does not have, and to their neighbours.
@@ -706,7 +721,10 @@ that is equal, or nearly so, below ordinary sets of standard headers, and keep t
 The distance counts what only one side has: 3 for each instruction with its registers left out, 1 for each pair of such
 neighbours, and a quarter and an eighth for the same with their registers. One value in another register renames many
 instructions, so registers weigh little until the rest is right. An address counts as "some address", because which one it must be
-is the gate's to check. 0 means the same instructions in the same order.
+is the gate's to check. When the instructions agree, the distance still tells apart where the blocks lie: a sixteenth
+for each pair of neighbouring instructions that the target does not have next to each other, at most one half, so that
+it never outweighs one instruction that differs. 0 means the same instructions, in the same order, laid out the same
+way. The gate's verdict does not use this: it judges the bytes.
 
 Some habits of a compiler are not spellings of a value. Borland writes a jump to the next instruction for a return with
 dead code behind it, so when the nearest spelling still differs, `search` tries it with that ending on each return and on
@@ -722,6 +740,91 @@ compiled as written under its own switches and under each `--also` set; the set 
 the function is searched under (and the one its header names), and the functions are taken in the order of that
 distance, so the ones a search can finish come first. A function whose source cannot be read comes last. The C reader takes `__far`, `__near` and
 `__huge` as part of a type and keeps a `static __inline` helper function beside the function as it is written.
+
+
+## `keep`, `score` and `diff`: work on attempts at open functions
+
+Drafts, search results and hand work give many sources for one function. Three commands keep the best of them, show
+where the open ones stand, and show what still differs. All three read the function from a function list: pass the open
+list that `open` writes, `--functions .reddington/open.toml` (the default is the matched list,
+`.reddington/functions.toml`, which holds no open function). The first line of a source, `// 0x00401000 OPEN flags=-3 size=10`, names the function by
+its address, and the list entry with that address gives the symbol and the gap to the next function. The compared extent
+is the header's `size=`, checked against the gap as for every open function. The header's `flags=` gives the switches,
+and the switch override file (`--flags-file`) outranks it, as in single-function mode. A source whose first line is no
+header, or names an address the list lacks, is reported and left alone. Every source is gated where it is, and nothing
+is written before the gate has answered.
+
+`keep --candidate PATH` takes a source or a folder of sources (repeat the flag for several). For each function that has
+candidates it gates them all, and the source the list keeps for the function (the entry's `source`), `--jobs` at a
+time. The best candidate is the one that matches, or else the one with the smallest `DISTANCE`, compared field by field
+in the order of the tuple; a tie goes to the first path. It is written over the kept source only when
+
+- it is `SAME` with nothing masked, or
+- the kept source also measures, and the candidate is strictly nearer, or
+- nothing is kept and at least a tenth of the target's bytes are right. The target's bytes are the gap to the next
+  function for an open function, so a stub that declares a short size cannot pass.
+
+Sources are compared by `DISTANCE` over one size only. An open function takes its size from each source's own `size=`,
+so two sources may be measured over different stretches of the target, and the shorter stretch is the easier one. The
+kept source sets the size; with none kept, the largest size a candidate declares does. A candidate that declares another
+size is named on the line and is not compared. A match is the gate's own answer at its own size and is not held to this.
+
+A kept source headed `MATCH` is never replaced and never compiled. A kept source that does not compile, is refused, has
+no readable header, or holds more than one function (a whole-file module: `keep` rewrites a whole file) stays as it
+is, with the reason on the line: a person decides about it.
+
+The written header says `MATCH` only when the gate said `SAME` for that candidate, whatever the candidate's own header
+said, and the file is gated once more after it is written; if that does not say `SAME`, the file is put back. A source
+that does not match gets `// OPEN: <--note>` (else the kept source's note, else "does not match yet.") and the
+`// DISTANCE` line of the measurement under its header. The rest of the source is the candidate's, byte for byte. The
+gate does not read the `size=` field of a `// DISTANCE` line as a declared size. A `--note` of more than one line, or
+with `flags=`, `size=` or `behind=` in it, is refused, as the gate would refuse the source it made.
+
+One line is printed for each function, `KEPT ...` or `STAYS ...`, and one for each source that could not be read,
+then a count. The exit status is 0 when the run finished and 3 for a bad argument.
+
+`keep --add-symbols` fills a gap in the symbol map while it keeps. A source whose every byte is right can differ only
+because the map lacks a name. The address the target's reference implies says which name to look up, and by itself adds
+nothing: the reference would prove itself. An entry is added only when the name's address is proven without the source
+being checked, and the two agree:
+
+- a library given with `--lib` places a function of that name at exactly one function start (the starts of `--table`,
+  `tables/functions.csv`, and of the function list); or
+- another source of the list defines the name, and that source is `SAME` with nothing masked at its listed address.
+
+Names of the program's import table need no entry, as the gate resolves them itself. Data names have no proof here and
+stay suggestions. A name proven at another address than the source refers to is printed with both addresses, and the
+source stays `DIFFERENT`. An entry is written only when the source that needed it is kept as a `MATCH`, with its proof
+in a comment above it, and an `ADDED` line is printed. It needs `--symbols` with a TOML map and cannot be used with
+`--symbols-sha256`. `search` does not take the option: run `keep --add-symbols` over what it leaves in `nearest`.
+
+`score --candidate PATH` gates every source whose first line says `OPEN` and lists them nearest first, the ones that
+now say `SAME` before the rest. A source that cannot be gated is a row of its own (`ERROR`, `REFUSED`,
+`COMPILE-FAILED`) and never ends the run. It writes nothing. Run it after a new release of Reddington, a new compiler
+or a change to a shared header.
+
+`diff --candidate FILE` prints the gate's own line for one source and, when it does not match, the target's
+instructions (`-`) beside the source's (`+`). Registers are as they are, call targets and addresses read `A`, and a
+jump is shown by its offset in the function. A number that is not an address is shown as it is, so a constant that
+differs stays visible. It reads the instructions of 32-bit targets only and refuses a 16-bit one. The output is a
+disassembly of the program: read it, do not commit it. Exit 0: `SAME`. Exit 1: `DIFFERENT`. Exit 2: the source does
+not compile or is refused. Exit 3: bad arguments.
+
+## `unjump`: a draft with fewer gotos
+
+`unjump --candidate PATH` (a source or a folder; repeat for several) writes each source again with fewer `goto`s and the same control flow, under its own
+leading comments, and prints how many it held before and after. A file with nothing to take out is left alone. It
+compiles nothing: gate the files afterwards, as the compiler may lay the new spelling out otherwise. `search` also
+starts from this spelling of a draft that has gotos.
+
+## `cleanups`: the routines that come with a parent
+
+`cleanups --candidate src` reads, for each source, the unwind table of its function in the target, and gates every
+clean-up routine and frame handler that none of those sources heads yet, as `<symbol>|cleanup:N`. Those that say `SAME`
+with nothing masked get a `MATCH` header behind the parent's block of comments, after a blank line, with a `SYMBOL:`
+line each, so that the function list and `regress` take each as a function of its own. No addresses are typed. Only a source
+headed `MATCH` is read. Visual C++ frames only. The source must be headed with a function the list has. Name the whole source folder, so that a routine
+headed in another file is not headed twice.
 
 ## `nearmiss`: gather the near misses
 

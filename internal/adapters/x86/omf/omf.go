@@ -38,6 +38,7 @@ const (
 	recBAKPAT  = 0xB2
 	recLCOMDEF = 0xB8
 	recCEXTDEF = 0xBC
+	recLINNUM  = 0x94
 	recCOMDAT  = 0xC2
 	recNBKPAT  = 0xC8
 	recLibHdr  = 0xF0
@@ -254,6 +255,9 @@ func (p *parser) record(typ byte, b []byte) error {
 		p.ledata(r, big)
 	case recLIDATA &^ 1:
 		p.lidata(r, big)
+	case recLINNUM &^ 1:
+		p.linnum(r, big)
+		return nil // a line table only guides a search: one that cannot be read is left out, not an error
 	case recFIXUPP &^ 1:
 		p.fixupp(r, big)
 	case recMODEND &^ 1:
@@ -277,6 +281,30 @@ func (p *parser) record(typ byte, b []byte) error {
 		return fmt.Errorf("%w: %v", ErrCorrupt, r.err)
 	}
 	return nil
+}
+
+// linnum reads the line numbers of a segment: the group and the segment they belong to, then pairs of a line and the
+// offset its code begins at. Line 0 marks the end of a function's code and names no line.
+func (p *parser) linnum(r *rec, big bool) {
+	r.index() // group
+	seg := r.index()
+	if r.err != nil || seg < 1 || seg >= len(p.segdefs) || p.segdefs[seg] < 0 {
+		return
+	}
+	s := p.obj.Segments[p.segdefs[seg]]
+	width := 2
+	if big {
+		width = 4
+	}
+	for r.more() {
+		line, offset := r.uN(2), r.uN(width)
+		if r.err != nil {
+			return
+		}
+		if line > 0 {
+			s.Lines = append(s.Lines, object.Line{Offset: offset, Line: int(line)})
+		}
+	}
 }
 
 func (p *parser) lname(i int) string {

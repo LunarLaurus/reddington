@@ -28,12 +28,12 @@ func keyOf(m Measure, text string) string {
 }
 
 // allChanges lists every spelling one rewrite away from e. The rewrites take turns, so that a list cut short holds some
-// of each.
-func allChanges(e entry, seen map[string]bool) []entry {
+// of each. With keep it leaves out the rewrites that may change what the function does.
+func allChanges(e entry, seen map[string]bool, keep bool) []entry {
 	var lists [][]entry
 	most := 0
 	for _, w := range table {
-		if w.tree == nil || w.long {
+		if w.tree == nil || w.long || keep && !keepsMeaning(w.name) {
 			continue
 		}
 		l := changes(e.file, w, seen)
@@ -119,7 +119,7 @@ func shake(o Options, start, drafts []entry, seen map[string]bool, run func([]en
 		if n := len(put); n > 0 && f.done[nearest.key] > 0 { // what came up has had its turn
 			list, put = put[n-1], put[:n-1]
 		} else if e, ok := f.next(nearest.far + o.Loose); ok {
-			list = append(spelled(o, e, seen), allChanges(e, seen)...)
+			list = append(spelled(o, e, seen), allChanges(e, seen, o.KeepMeaning)...)
 		} else {
 			break
 		}
@@ -265,7 +265,7 @@ func ByDepth(o Options, drafts []*csrc.File, compile Compile, beam, depth int) (
 		level = nil
 		if step < depth {
 			for _, e := range pool {
-				level = append(level, allChanges(e, seen)...)
+				level = append(level, allChanges(e, seen, o.KeepMeaning)...)
 			}
 		}
 	}

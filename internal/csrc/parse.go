@@ -12,7 +12,7 @@ type token struct {
 	kind       byte // 'n' a name, '0' a literal, 'p' punctuation, 0 the end
 }
 
-var tokenRE = regexp.MustCompile(`^(?:([A-Za-z_]\w*)|(0[xX][0-9a-fA-F]+[uUlL]*|\d+\.\d*(?:[eE][-+]?\d+)?[fFlL]?|\.\d+[fFlL]?|\d+[uUlL]*|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')|(<<=|>>=|->\*|\.\.\.|->|\+\+|--|<<|>>|<=|>=|==|!=|&&|\|\||[-+*/%&|^]=|::|[-+*/%&|^~!<>=?:;,.(){}\[\]]))`)
+var tokenRE = regexp.MustCompile(`^(?:([A-Za-z_]\w*)|(0[xX][0-9a-fA-F]+[uUlL]*|\d+\.\d*(?:[eE][-+]?\d+)?[fFlL]?|\.\d+[fFlL]?|\d+[eE][-+]?\d+[fFlL]?|\d+[uUlL]*|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')|(<<=|>>=|->\*|\.\.\.|->|\+\+|--|<<|>>|<=|>=|==|!=|&&|\|\||[-+*/%&|^]=|::|[-+*/%&|^~!<>=?:;,.(){}\[\]]))`)
 
 // types are the words a type can start with. A file adds the names it declares.
 var types = map[string]bool{"void": true, "char": true, "short": true, "int": true, "long": true, "float": true, "double": true,
@@ -40,7 +40,10 @@ func (p *parser) fail(format string, args ...any) {
 }
 
 // Parse reads a source file that holds exactly one function.
-func Parse(src string) (f *File, err error) {
+func Parse(src string) (*File, error) { return ParseWith(src, nil) }
+
+// ParseWith is Parse for a source that includes headers: known are the type names those headers define.
+func ParseWith(src string, known []string) (f *File, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			f = nil
@@ -56,7 +59,10 @@ func Parse(src string) (f *File, err error) {
 	for k := range types {
 		p.types[k] = true
 	}
-	f = &File{}
+	for _, k := range known {
+		p.types[k] = true
+	}
+	f = &File{Known: known}
 	f.Lead = p.lex()
 	p.headerTypes()
 	for p.cur().kind != 0 {
@@ -123,15 +129,27 @@ func (p *parser) lex() []string {
 	return lead
 }
 
+// castsPointer reports "(Name *)" and "(Name **)" at token i: nothing but a type stands so in an expression.
+func (p *parser) castsPointer(i int) bool {
+	if i == 0 || p.toks[i-1].text != "(" {
+		return false
+	}
+	j := i + 1
+	for j < len(p.toks) && p.toks[j].text == "*" {
+		j++
+	}
+	return j > i+1 && j < len(p.toks) && p.toks[j].text == ")"
+}
+
 // headerTypes finds the types that an included header defines, which nothing in the file declares: a name with another name
-// right behind it, and the common ones a pointer is declared with.
+// right behind it, one that a pointer is cast to, and the common ones a pointer is declared with.
 func (p *parser) headerTypes() {
 	for i := 0; i+1 < len(p.toks); i++ {
 		a, b := p.toks[i], p.toks[i+1]
 		if a.kind != 'n' || p.types[a.text] || storage[a.text] || conventions[a.text] || statementWords[a.text] {
 			continue
 		}
-		if b.kind == 'n' && !statementWords[b.text] || headerPointers[a.text] {
+		if b.kind == 'n' && !statementWords[b.text] || headerPointers[a.text] || p.castsPointer(i) {
 			p.types[a.text] = true
 		}
 	}
@@ -223,7 +241,8 @@ func (p *parser) item(f *File) {
 		p.fail("a declaration without an end")
 	}
 	switch first := p.cur().text; {
-	case body > 0 && p.toks[body-1].text == ")" && p.inlineHelper(start, body):
+	// An inline helper of the function asked for is kept as written.
+	case body > 0 && p.toks[body-1].text == ")" && (p.inlineHelper(start, body) || p.helper(end)):
 		f.Items = append(f.Items, &Item{Kind: Raw, Text: p.src[p.toks[start].start:p.toks[end].end]})
 	case body > 0 && p.toks[body-1].text == ")":
 		if f.Func != nil {
@@ -237,7 +256,11 @@ func (p *parser) item(f *File) {
 			p.at += 4 // struct __declspec(dllimport) Name
 		}
 		p.types[p.cur().text] = true
-		f.Items = append(f.Items, p.structure(start, body, end))
+		if p.methods(body, end) { // its members are not data alone: kept as written
+			f.Items = append(f.Items, &Item{Kind: Raw, Text: p.src[p.toks[start].start:p.toks[end].end]})
+		} else {
+			f.Items = append(f.Items, p.structure(start, body, end))
+		}
 	case (first == "struct" || first == "class" || first == "union") && end == p.at+2:
 		p.types[p.toks[end-1].text] = true
 		f.Items = append(f.Items, &Item{Kind: Raw, Text: p.src[p.toks[start].start:p.toks[end].end]})
@@ -265,6 +288,35 @@ func (p *parser) inlineHelper(start, body int) bool {
 		inline = inline || t.text == "__inline"
 	}
 	return static && inline
+}
+
+// helper says whether the function that begins here and ends at end is a C++ "inline" one with another function body
+// behind it. The C spelling __inline is a helper only when it is static too (inlineHelper).
+func (p *parser) helper(end int) bool {
+	inline := false
+	for i := p.at; storage[p.toks[i].text]; i++ {
+		inline = inline || p.toks[i].text == "inline"
+	}
+	if !inline {
+		return false
+	}
+	for i := end + 1; i+1 < len(p.toks); i++ {
+		if p.toks[i].text == ")" && p.toks[i+1].text == "{" {
+			return true
+		}
+	}
+	return false
+}
+
+// methods says whether the structure between body and end holds a function with its body: a brace behind the parameters,
+// or behind the `const` that follows them.
+func (p *parser) methods(body, end int) bool {
+	for i := body + 1; i+1 < end; i++ {
+		if (p.toks[i].text == ")" || p.toks[i].text == "const") && p.toks[i+1].text == "{" {
+			return true
+		}
+	}
+	return false
 }
 
 // plain is a global or a prototype; whatever does not have that shape is kept as written.
@@ -607,7 +659,17 @@ func (p *parser) statement() []*Stmt {
 				return one(&Stmt{Kind: Break})
 			}
 			return one(&Stmt{Kind: Continue})
-		case "static", "extern", "register", "try", "throw", "class", "typedef", "__asm", "_asm", "asm":
+		case "static":
+			if p.isType(p.peek(1)) {
+				p.at++
+				out := p.declaration()
+				for _, d := range out {
+					d.Type = "static " + d.Type
+				}
+				return out
+			}
+			p.fail("%q inside the function", t.text)
+		case "extern", "register", "try", "throw", "class", "typedef", "__asm", "_asm", "asm":
 			p.fail("%q inside the function", t.text)
 		}
 		if p.isType(t) && p.peek(1).text != "::" && p.peek(1).text != "(" && !usesAValue(p.peek(1).text) {
@@ -680,6 +742,21 @@ func (p *parser) declaration() []*Stmt {
 			}
 			s.Suffix = p.src[p.toks[from].start:p.toks[p.at-1].end]
 		}
+		if p.is("(") { // T x(a, b): the arguments of a constructor, kept as written
+			from := p.at
+			p.at++
+			for depth := 1; depth > 0; p.at++ {
+				switch {
+				case p.cur().kind == 0:
+					p.fail("a declaration without an end")
+				case p.is("("):
+					depth++
+				case p.is(")"):
+					depth--
+				}
+			}
+			s.Suffix += p.src[p.toks[from].start:p.toks[p.at-1].end]
+		}
 		if p.accept("=") {
 			if p.is("{") {
 				p.fail("an initialiser list")
@@ -745,6 +822,21 @@ func (p *parser) unary() *Expr {
 			}
 		}
 	}
+	if t.kind == 'n' && t.text == "new" && p.peek(2).text == "(" {
+		p.at++
+		e := &Expr{Op: New, Text: p.cur().text}
+		p.at++
+		p.want("(")
+		for p.cur().text != ")" {
+			e.Kids = append(e.Kids, p.expr(precAssign))
+			if p.cur().text != "," {
+				break
+			}
+			p.at++
+		}
+		p.want(")")
+		return e
+	}
 	return p.postfix()
 }
 
@@ -770,7 +862,39 @@ func (p *parser) postfix() *Expr {
 		}
 		e = &Expr{Op: Sizeof, Text: p.src[p.toks[from].start:p.toks[p.at-1].end]}
 		p.at++
-	case t.text == "new" || t.text == "delete" || t.text == "operator" || t.text == "throw":
+	case t.text == "new":
+		// new T, new T(a) and new T[n] are kept as written: no rewrite looks inside one
+		p.at++
+		if p.isType(p.cur()) {
+			p.typeName(false)
+		} else {
+			p.name() // a class that only a header declares
+		}
+		for p.is("(") || p.is("[") {
+			for depth := 0; ; {
+				switch {
+				case p.cur().kind == 0:
+					p.fail("a new expression without an end")
+				case p.is("(") || p.is("["):
+					depth++
+				case p.is(")") || p.is("]"):
+					depth--
+				}
+				p.at++
+				if depth == 0 {
+					break
+				}
+			}
+		}
+		e = N(p.src[t.start:p.toks[p.at-1].end])
+	case t.text == "delete":
+		p.at++
+		if p.accept("[") {
+			p.want("]")
+		}
+		p.unary()
+		e = N(p.src[t.start:p.toks[p.at-1].end])
+	case t.text == "operator" || t.text == "throw":
 		p.fail("%q in an expression", t.text)
 	case t.kind == 'n':
 		e = N(p.name())

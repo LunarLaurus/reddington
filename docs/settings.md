@@ -331,8 +331,10 @@ changed on the way, but anyone on the network can read them. project.repo always
 | scaffold.publisher | --publisher | REDDINGTON_SCAFFOLD_PUBLISHER | empty | string | the game's publisher |
 | scaffold.rights | --rights | REDDINGTON_SCAFFOLD_RIGHTS | empty | string | who holds the rights, for the disclaimer (default: the publisher) |
 | scaffold.title | --title | flag only: a per-run argument | empty | string | the game's name |
+| x86gate.add_symbols | --add-symbols | flag only: it writes a file of the project | empty | boolean | keep: add to --symbols the names a library (--lib) or another matched source proves, where the target agrees |
 | x86gate.also | --also | flag only: it depends on the program | empty | list | search: another switch set some of the program's files were built with; a function is searched under the one its drafts come nearest with; repeat for several |
 | x86gate.callees | --callees | flag only: a per-run mode | empty | boolean | libmatch: also name the functions below the 8-byte floor that a named library function calls |
+| x86gate.candidate | --candidate | flag only: a per-run argument | empty | list | keep, score, diff, cleanups, unjump: a source, or a folder of sources, each headed with the function it describes; repeat for several |
 | x86gate.candidates | --candidates | flag only: a per-run output path | tables/candidates.csv | string | the table of candidates |
 | x86gate.check | --check | flag only: a per-run mode | empty | boolean | write nothing; exit 1 when the files are not current |
 | x86gate.check_kind | --check-kind | flag only: a per-run argument | empty | string | libmatch --check: keep only the rows of the table whose kind column is this, such as function |
@@ -362,6 +364,7 @@ changed on the way, but anyone on the network can read them. project.repo always
 | x86gate.functions_sha256 | --functions-sha256 | flag only: a pin: it belongs to the command that verifies | empty | string | pinned SHA-256 of the function list; a different file is refused |
 | x86gate.furthest | --furthest | REDDINGTON_X86GATE_FURTHEST | 45 | integer | search: the largest distance from the target a draft is worth searching from |
 | x86gate.ghidra | --ghidra | REDDINGTON_X86GATE_GHIDRA | ghidra_functions.txt for map, none for scaffold | string | the function start list exported from Ghidra |
+| x86gate.graft | --graft | flag only: a per-run output folder | empty | string | similar --runs: write into this folder, for each open function, the sources of its donors under its name |
 | x86gate.header | --header | flag only: a per-run argument | empty | string | open: a file with the comment that opens the list (default: a line naming this command) |
 | x86gate.import_lib | --import-lib | flag only: it selects what the gate resolves against | empty | list | an import library (such as LIBW.LIB) that names a 16-bit program's calls into other modules; repeat for several |
 | x86gate.include_dir | --include-dir | flag only: it selects what the gate compiles against | empty | list | a project include directory, relative to the working tree and inside it; repeat for several |
@@ -371,6 +374,7 @@ changed on the way, but anyone on the network can read them. project.repo always
 | x86gate.json | --json | flag only: a per-run mode | empty | boolean | write a machine-readable report instead of one line per function |
 | x86gate.keep | --keep | REDDINGTON_X86GATE_KEEP | 3 | integer | how many matched functions to list per function |
 | x86gate.keep_marks | --keep-marks | flag only: a per-run mode | empty | boolean | open: take the lease = with-parent marks from the file on disk instead of reading the program, so a check needs no program |
+| x86gate.keep_meaning | --keep-meaning | flag only: a per-run mode | empty | boolean | search: use only the rewrites that cannot change what a function does, and take out what a search leaves behind (x + 0, x * 1), so that the nearest spelling can be kept as a draft; the gate still judges every byte |
 | x86gate.label | --label | flag only: a per-run argument | run-time library | string | libmatch: what the library is called in the summary line, such as MFC |
 | x86gate.last | --last | flag only: a per-run argument | empty | string | open: a file of addresses (0x... first on a line, or a CSV with an address column) to list after all others |
 | x86gate.last_note | --last-note | flag only: a per-run argument | empty | string | open: a file with the comment to put above the first of the --last entries; {count} and {bytes} are filled in |
@@ -381,6 +385,7 @@ changed on the way, but anyone on the network can read them. project.repo always
 | x86gate.max_rounds | --max-rounds | REDDINGTON_X86GATE_MAX_ROUNDS | 32 | integer | the most candidates of each function to try |
 | x86gate.min_score | --min-score | REDDINGTON_X86GATE_MIN_SCORE | 60 | integer | basedon: the least score, in percent, of the matched function a draft is written from |
 | x86gate.moved_blocks | --moved-blocks | flag only: a gate strictness: the environment must not loosen a verdict | empty | boolean | compare a function that is not SAME again, following blocks a tool moved after linking; an equal one is SAME-MOVED, never SAME, and exits 4 |
+| x86gate.note | --note | flag only: a per-run argument | empty | string | keep: what still differs, written on the OPEN line of a source that does not match |
 | x86gate.obj_format | --obj-format | flag only: it selects what the gate compares | empty | string | omf (Borland, the default) or coff (MSVC); a --compiler profile implies it |
 | x86gate.out | --out | flag only: a per-run output path | empty | string | where the subcommand writes its output (a file or a new folder, see docs/X86-GATE.md) |
 | x86gate.record | --record | flag only: a per-run argument | .reddington/scaffold.toml | string | open: the scaffold record to read prefix and code_end from, when the flags are not given |
@@ -391,6 +396,7 @@ changed on the way, but anyone on the network can read them. project.repo always
 | x86gate.rtl | --rtl | flag only: a per-run argument | empty | string | optional tables/rtl_symbols.csv: address,name of the run-time library's functions |
 | x86gate.run | --run | flag only: a per-run argument | empty | list | nearmiss: the folder a search wrote; repeat for several |
 | x86gate.runner | --runner | flag only: it selects how the gate compiles | native | string | native or wine |
+| x86gate.runs | --runs | flag only: a per-run mode | 0 | integer | similar: list the stretches of at least this many instructions that open functions share with others |
 | x86gate.scores | --scores | flag only: a per-run output path | empty | string | also record each function's score in this table (tables/scores.csv), and the hand-written sign of each assembly source in asm.csv beside it |
 | x86gate.seed | --seed | flag only: a per-run argument | 1 | integer | search: starts the random choices; the same seed and drafts give the same result |
 | x86gate.segment | --segment | flag only: a per-run argument | 0 | integer | the number of the code segment to search |

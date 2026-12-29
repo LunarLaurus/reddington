@@ -30,6 +30,7 @@ type Code struct {
 	names                           map[string]int // what uses which address
 	cases                           map[string]int // where each value of a switch goes, by the instruction it finds there
 	ways                            map[string]int // where each conditional jump goes, by the instruction it finds there
+	layout                          map[string]int // which instruction lies behind which, block ends included
 	order                           []placed
 }
 
@@ -52,7 +53,7 @@ const marker = 0x7fff0000
 
 func newCode() *Code {
 	return &Code{exact: map[string]int{}, blind: map[string]int{}, pairs: map[string]int{}, blindPairs: map[string]int{},
-		names: map[string]int{}, ways: map[string]int{}, cases: map[string]int{}}
+		names: map[string]int{}, ways: map[string]int{}, cases: map[string]int{}, layout: map[string]int{}}
 }
 
 func (c *Code) add(exact, blind string, ends bool) {
@@ -237,6 +238,7 @@ func ObjectCode(f object.Function) *Code {
 		at += in.Len
 	}
 	c.direct(steps)
+	c.lay(steps)
 	for at := 0; at < len(code); at++ {
 		if s, ok := steps[uint32(at)]; ok && s.op == x86asm.JMP && !s.jump { //nolint:gosec // G115: inside a function
 			c.arms(objectTable(f, at, int(s.next)-at, steps), steps)
@@ -350,6 +352,21 @@ func (c *Code) direct(steps map[uint32]step) {
 	}
 }
 
+// lay notes which instruction lies behind which, in address order. Two functions can run the same instructions in the same
+// order along every path and still differ, because their blocks are placed differently: only this tells them apart.
+func (c *Code) lay(steps map[uint32]step) {
+	at := make([]uint32, 0, len(steps))
+	for a, s := range steps {
+		if s.op != x86asm.NOP && s.op != x86asm.INT {
+			at = append(at, a)
+		}
+	}
+	slices.Sort(at)
+	for i := 1; i < len(at); i++ {
+		c.layout[steps[at[i-1]].text+"\n"+steps[at[i]].text]++
+	}
+}
+
 // TargetCode reads the instructions of the target's function at address, following its jumps to wherever they lead. start
 // says which addresses are known to be other functions.
 func TargetCode(img Image, address uint32, start func(uint32) bool) *Code {
@@ -431,6 +448,7 @@ func TargetCode(img Image, address uint32, start func(uint32) bool) *Code {
 		}
 	}
 	c.direct(steps)
+	c.lay(steps)
 	for _, t := range tables {
 		c.arms(t, steps)
 	}
@@ -575,9 +593,22 @@ type Against struct {
 // Same implements permute.Measure.
 func (a Against) Same() bool { return a.Code.SameInstructions(a.Target) }
 
-// Distance implements permute.Measure.
+// layoutStep is what one pair of neighbouring instructions that the target does not have next to each other adds to the
+// distance, and mostLayout the most that where the blocks lie can add: always less than one instruction that differs, and
+// less than the tie that `port` tests for.
+const (
+	layoutStep = 0.0625
+	mostLayout = 0.5
+)
+
+// Distance implements permute.Measure. When the instructions agree it still tells layouts apart, by a part of a step: a
+// search that stands at 0 with other bytes would otherwise have nothing to follow.
 func (a Against) Distance() float64 {
-	return a.Code.Distance(a.Target) + 0.25*math.Abs(float64(a.Gap))
+	d := a.Code.Distance(a.Target)
+	if d == 0 {
+		d = math.Min(layoutStep*float64(difference(a.Code.layout, a.Target.layout)), mostLayout)
+	}
+	return d + 0.25*math.Abs(float64(a.Gap))
 }
 
 // Wrong implements permute.Measure.

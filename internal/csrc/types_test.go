@@ -76,3 +76,9 @@ func TestAnElementOfAnArrayOfPointersIsAPointer(t *testing.T) {
 		t.Errorf("needless casts:\n%s", got)
 	}
 }
+
+func TestAClassFromAHeaderIsATypeInACast(t *testing.T) {
+	if _, err := Parse("#include <w.h>\nvoid fn_00401000(int a)\n{\n  ((CThing *)(*(CThing **)(a + 4)))->Go();\n}\n"); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -87,7 +87,7 @@ func TestABorlandDestructorIsTheDtorKindToo(t *testing.T) {
 	if !ok || kind != "dtor" || len(cands) != 1 {
 		t.Fatalf("For = %q, %d candidates, %v", kind, len(cands), ok)
 	}
-	if src := cands[0].Render(0x401000, len(code)); !strings.Contains(src, "--*g_00401040;\n        fn_00401050(p, 0);") {
+	if src := cands[0].Render(0x401000, len(code)); !strings.Contains(src, "struct C_00401000 : B_00401050 {") {
 		t.Errorf("source:\n%s", src)
 	}
 }

@@ -181,6 +181,8 @@ func HeaderState(source []byte) string {
 var headerSizeToken = regexp.MustCompile(`(?:^|[^A-Za-z0-9_])size=`)
 
 // headerBlock returns the "//" lines at the top of a source: blank lines before it are skipped, a blank or code line ends it.
+// A "// DISTANCE" line is the gate's own measurement of the source, written by keep; it holds a size= field of its own
+// that declares nothing, so it is not part of what the header says.
 func headerBlock(source []byte) []string {
 	var block []string
 	started := false
@@ -193,6 +195,9 @@ func headerBlock(source []byte) []string {
 			break
 		}
 		started = true
+		if strings.HasPrefix(line, "// DISTANCE ") {
+			continue
+		}
 		block = append(block, line)
 	}
 	return block
@@ -250,4 +255,23 @@ func HeaderSize(source []byte) (size int, found bool, err error) {
 		return 0, false, fmt.Errorf("source header size=%q is not a decimal number from 1 to %d", value, MaxFunctionSize)
 	}
 	return n, true, nil
+}
+
+// FirstHeader reads the first line of a source, which must be a function header ("// 0x0044081d OPEN ..." or the
+// 16-bit "// 2:59cc MATCH ..."): the address it names, in the form Function.Address uses, and its state word, MATCH or
+// OPEN. ok is false when the first non-blank line is anything else.
+func FirstHeader(source []byte) (address uint32, state string, ok bool) {
+	for _, line := range strings.Split(string(source), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		m := headerLine.FindStringSubmatch(line)
+		if m == nil {
+			return 0, "", false
+		}
+		address, ok = headerAddress(m)
+		return address, m[4], ok
+	}
+	return 0, "", false
 }

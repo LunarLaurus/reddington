@@ -98,6 +98,9 @@ func runDraft(args []string, stdout, stderr io.Writer) int {
 	parents := ehparent.Find(img, starts, owners) // the unwind funclets, from the program's exception data
 	starts, parts := draft.Functions(img, starts)
 	dialect := lift.DialectFor(*compiler)
+	if *compiler == "" {
+		_, _ = fmt.Fprintln(stderr, "draft: no --compiler, so the drafts are in the generic dialect; name it, for example --compiler borland-4.52")
+	}
 	var options []draft.Option
 	if dialect.StackThis {
 		options = append(options, draft.StackThis())
@@ -135,8 +138,8 @@ func runDraft(args []string, stdout, stderr io.Writer) int {
 		}
 		drafted++
 		flags := (*switches)[0]
-		if files[0].Packed() && !strings.Contains(flags, "/Zp") {
-			flags += " /Zp1" // the source packed its structure; the drafts spell out every gap, so nothing else moves
+		if files[0].Packed() {
+			flags = packingSwitch(dialect, flags)
 		}
 		var code []byte
 		if read, err := img.ReadAt(r.Address, int(r.Size)); err == nil {
@@ -314,4 +317,13 @@ func withStructure(files []*csrc.File) []string {
 		}
 	}
 	return out
+}
+
+// packingSwitch adds what a packed structure needs. The drafts spell out every gap, so nothing else moves. Borland packs by
+// bytes unless told otherwise.
+func packingSwitch(dialect lift.Dialect, flags string) string {
+	if strings.HasPrefix(dialect.Name, "borland") || strings.Contains(flags, "/Zp") {
+		return flags
+	}
+	return flags + " /Zp1"
 }

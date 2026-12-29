@@ -3,6 +3,7 @@ package permute
 import (
 	mathbits "math/bits"
 	"math/rand"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -11,15 +12,23 @@ import (
 )
 
 // Mutate returns a copy of f with one random rewrite, and the rewrite's name, or nil when none applied.
-func Mutate(f *csrc.File, r *rand.Rand) (*csrc.File, string) { return mutate(f, nil, r) }
+func Mutate(f *csrc.File, r *rand.Rand) (*csrc.File, string) { return mutate(f, nil, r, false) }
 
-// mutate is Mutate that prefers the places with the most heat.
-func mutate(f *csrc.File, heat []float64, r *rand.Rand) (*csrc.File, string) {
-	for try := 0; try < 12; try++ {
+// mutate is Mutate that prefers the places with the most heat. With keep it makes no rewrite that may change what the
+// function does.
+func mutate(f *csrc.File, heat []float64, r *rand.Rand, keep bool) (*csrc.File, string) {
+	tries := 12
+	if keep {
+		tries = 60 // most picks fall on a rewrite that is left out
+	}
+	for try := 0; try < tries; try++ {
 		n := r.Intn(totalWeight)
 		for _, w := range table {
 			if n -= w.weight; n >= 0 {
 				continue
+			}
+			if keep && !keepsMeaning(w.name) {
+				break
 			}
 			c := &change{f: f.Clone(), r: r}
 			c.aim(heat)
@@ -389,6 +398,9 @@ func splitVariable(c *change) bool {
 	return true
 }
 
+// reachRE finds the words of a type that say where an object is, not what it holds.
+var reachRE = regexp.MustCompile(`\s*\b(__far|__near|__huge|__based\(__segname\("\w+"\)\)|const)`)
+
 // nameValue: an expression gets a variable, in front of the statement that uses it.
 func nameValue(c *change) bool {
 	s, ok := c.pickSlot(func(s slot) bool {
@@ -419,6 +431,12 @@ func nameValue(c *change) bool {
 	if ty == "void" || strings.Contains(ty, "(") {
 		return false
 	}
+	if !strings.Contains(ty, "*") { // how the table is reached says nothing about a variable that holds one of its values
+		ty = strings.TrimSpace(reachRE.ReplaceAllString(ty, ""))
+	}
+	if strings.HasSuffix(ty, "char") && c.one(2) {
+		ty = "int"
+	}
 	*s.at = csrc.N(n)
 	if c.one(2) { // and where the same value is read later in the same list
 		for i := s.in.at; i < len(*s.in.list); i++ {
@@ -430,9 +448,28 @@ func nameValue(c *change) bool {
 			}
 		}
 	}
+	if c.one(2) { // and under the statement: what a condition reads, its arms often read again
+		st := s.in.stmt()
+		for _, l := range []*[]*csrc.Stmt{&st.Body, &st.Else} {
+			replaceRead(l, e, n)
+		}
+	}
 	s.in.insert(0, assign(n, e))
 	c.declare(ty, n)
 	return true
+}
+
+// replaceRead puts the variable n wherever the statements of l, or those inside them, read e.
+func replaceRead(l *[]*csrc.Stmt, e *csrc.Expr, n string) {
+	for i, st := range *l {
+		for _, t := range slots(place{l, i}) {
+			if !t.stored && (*t.at).Equal(e) {
+				*t.at = csrc.N(n)
+			}
+		}
+		replaceRead(&st.Body, e, n)
+		replaceRead(&st.Else, e, n)
+	}
 }
 
 func swapStatements(c *change) bool {
@@ -462,10 +499,10 @@ func swapStatements(c *change) bool {
 
 // swapDeclarations: two locals are declared in the other order. One with a first value may only pass its neighbour, and only
 // when neither value reads the other variable.
-func swapDeclarations(c *change) bool {
-	type pair struct{ a, b place }
+// declarationSwaps lists every two declarations that may change places.
+func declarationSwaps(c *change) [][2]place {
 	var plain []place
-	var pairs []pair
+	var pairs [][2]place
 	for _, p := range c.places() {
 		s, n := p.stmt(), p.next()
 		if s.Kind != csrc.Decl {
@@ -475,19 +512,30 @@ func swapDeclarations(c *change) bool {
 			plain = append(plain, p)
 		}
 		if n != nil && n.Kind == csrc.Decl && (s.E != nil || n.E != nil) && (s.E == nil || !uses(s.E, n.Label)) && (n.E == nil || !uses(n.E, s.Label)) {
-			pairs = append(pairs, pair{p, place{p.list, p.at + 1}})
+			pairs = append(pairs, [2]place{p, {p.list, p.at + 1}})
 		}
 	}
 	for i, a := range plain {
 		for _, b := range plain[i+1:] {
-			pairs = append(pairs, pair{a, b})
+			pairs = append(pairs, [2]place{a, b})
 		}
 	}
+	return pairs
+}
+
+// swapped swaps the two declarations.
+func swapped(p [2]place) {
+	a, b := p[0], p[1]
+	(*a.list)[a.at], (*b.list)[b.at] = (*b.list)[b.at], (*a.list)[a.at]
+}
+
+func swapDeclarations(c *change) bool {
+	pairs := declarationSwaps(c)
 	if len(pairs) == 0 {
 		return false
 	}
 	p := pairs[c.r.Intn(len(pairs))]
-	(*p.a.list)[p.a.at], (*p.b.list)[p.b.at] = (*p.b.list)[p.b.at], (*p.a.list)[p.a.at]
+	swapped(p)
 	return true
 }
 
@@ -715,6 +763,22 @@ func tailOut(c *change) bool {
 	return true
 }
 
+// flipConditional: the arms of a ?: exchanged. MSVC 6 keeps the order the arms are written in, so `c ? a : b` and
+// `c == 0 ? b : a` can differ in size. A condition that is not a comparison also gets the `== 0` form.
+func flipConditional(c *change) bool {
+	s, ok := c.pickSlot(func(s slot) bool { return (*s.at).Op == csrc.Cond })
+	if !ok {
+		return false
+	}
+	e := *s.at
+	cond := not(e.Kids[0])
+	if cond.Op == csrc.Unary && cond.Text == "!" && c.one(2) {
+		cond = csrc.Bin("==", e.Kids[0], csrc.Num("0"))
+	}
+	*s.at = &csrc.Expr{Op: csrc.Cond, Kids: []*csrc.Expr{cond, e.Kids[2], e.Kids[1]}}
+	return true
+}
+
 // unwrapElse: an else behind an arm that leaves needs no else; or the code behind such an arm gets one.
 func unwrapElse(c *change) bool {
 	p, ok := c.pick(c.places(), func(p place) bool { return p.stmt().Kind == csrc.If && leaves(last(p.stmt().Body)) })
@@ -754,8 +818,9 @@ func shareTail(c *change) bool {
 		p.insert(1, a)
 		return true
 	}
-	if n := p.next(); n != nil && (n.Kind == csrc.Simple || n.Kind == csrc.Return) {
-		s.Body, s.Else = append(s.Body, n), append(s.Else, n.Clone())
+	if n := p.next(); n != nil && (n.Kind == csrc.Simple || n.Kind == csrc.Return || n.Kind == csrc.If && len(n.Else) == 0) {
+		other := n.Clone() // each arm ends by itself, a guarded statement too
+		s.Body, s.Else = append(s.Body, n), append(s.Else, other)
 		place{p.list, p.at + 1}.replace(1)
 		return true
 	}
@@ -800,7 +865,11 @@ func number(n int64) *csrc.Expr {
 	return csrc.Num(strconv.FormatInt(n, 10))
 }
 
-var plainTypes = []string{"int", "unsigned int", "char", "unsigned char", "short", "unsigned short"}
+var plainTypes = []string{"int", "unsigned int", "char", "unsigned char", "short", "unsigned short", "long", "unsigned long"}
+
+// systemSigns are the type names of the system headers, each with the built-in type of its size and the other sign. A
+// draft keeps them from a decompiler or a prototype, and the sign they chose may not be the program's.
+var systemSigns = map[string]string{"DWORD": "long", "LONG": "unsigned long", "WORD": "int", "UINT": "int", "BYTE": "char"}
 
 func plain(ty string) bool {
 	for _, t := range plainTypes {
@@ -808,10 +877,14 @@ func plain(ty string) bool {
 			return true
 		}
 	}
-	return false
+	_, system := systemSigns[ty]
+	return system
 }
 
 func otherSign(ty string) string {
+	if other, ok := systemSigns[ty]; ok {
+		return other
+	}
 	if strings.HasPrefix(ty, "unsigned ") {
 		return strings.TrimPrefix(ty, "unsigned ")
 	}
@@ -1853,5 +1926,34 @@ func splitMask(c *change) bool {
 		}
 	}
 	*at = all
+	return true
+}
+
+// moveGlobal declares a global at another place among the globals: the Microsoft compilers take the operand of the one
+// declared first, so the order decides which value of a commutative expression is loaded.
+func moveGlobal(c *change) bool {
+	var at []int
+	for i, it := range c.f.Items {
+		if it.Kind == csrc.Global || it.Kind == csrc.Raw && strings.HasPrefix(it.Text, "extern ") && !strings.Contains(it.Text, "(") {
+			at = append(at, i)
+		}
+	}
+	if len(at) < 2 {
+		return false
+	}
+	from, to := c.r.Intn(len(at)), c.r.Intn(len(at)-1)
+	if to >= from {
+		to++
+	}
+	held := make([]*csrc.Item, len(at))
+	for i, n := range at {
+		held[i] = c.f.Items[n]
+	}
+	moved := held[from]
+	held = append(held[:from], held[from+1:]...)
+	held = append(held[:to], append([]*csrc.Item{moved}, held[to:]...)...)
+	for i, n := range at {
+		c.f.Items[n] = held[i]
+	}
 	return true
 }

@@ -60,6 +60,9 @@ type Options struct {
 	Loose float64
 	// Also spells a compiler's own variants of a source, which the exhaustive searches try on what they reach.
 	Also func(string) []string
+	// KeepMeaning makes every change with a rewrite that cannot change what the function does (the ones keepsMeaning
+	// names). The search is then narrower, and what it leaves as the nearest spelling can be kept as a draft.
+	KeepMeaning bool
 }
 
 // Result is what a search found.
@@ -219,7 +222,7 @@ func Search(o Options, drafts []*csrc.File, compile Compile) (Result, error) {
 			}
 			if c.Code.Same() && c.Fixed != nil {
 				for _, t := range c.Fixed() {
-					if f, err := csrc.Parse(t); err == nil && !seen[t] {
+					if f, err := csrc.ParseWith(t, knownOf(e.file)); err == nil && !seen[t] {
 						seen[t] = true
 						fixed = append(fixed, entry{text: t, file: f, from: e.from, was: e.was, by: e.by, path: e.path, made: e.key, lost: e.lost})
 					}
@@ -237,6 +240,10 @@ func Search(o Options, drafts []*csrc.File, compile Compile) (Result, error) {
 			}
 		}
 		sort.SliceStable(better, func(i, j int) bool { return better[i].was-better[i].far > better[j].was-better[j].far })
+		// Among equals the order is by lot. Kept in order of arrival, the first spellings at a distance would fill the pool
+		// for good, and a walk along that distance, which is where most of a search spends its time, would end after
+		// their children.
+		r.Shuffle(len(pool), func(i, j int) { pool[i], pool[j] = pool[j], pool[i] })
 		sort.SliceStable(pool, func(i, j int) bool { return pool[i].far < pool[j].far })
 		if len(pool) > keep {
 			pool = pool[:keep]
@@ -268,11 +275,28 @@ func Search(o Options, drafts []*csrc.File, compile Compile) (Result, error) {
 			tidy(c.f)
 			first = add(first, c.f)
 		}
-		// A compiler that keeps separate tests apart needs every one split, which random choices reach only slowly.
-		c = &change{f: d.Clone(), r: rand.New(rand.NewSource(o.Seed))} //nolint:gosec // G404: as above
-		if splitEveryOr(c) {
-			tidy(c.f)
-			first = add(first, c.f)
+		// Then what no random choice reaches soon: each pass alone, and all of them together.
+		all := d.Clone()
+		together := 0
+		passes := seedPasses
+		if o.KeepMeaning {
+			passes = passes[:1] // the others were not shown to keep what a function does
+		}
+		for _, pass := range passes {
+			c = &change{f: d.Clone(), r: rand.New(rand.NewSource(o.Seed))} //nolint:gosec // G404: as above
+			if pass(c) {
+				tidy(c.f)
+				first = add(first, c.f)
+			}
+			c = &change{f: all, r: rand.New(rand.NewSource(o.Seed))} //nolint:gosec // G404: as above
+			if pass(c) {
+				together++
+				all = c.f
+			}
+		}
+		if together > 1 {
+			tidy(all)
+			first = add(first, all)
 		}
 	}
 	for len(first) > 0 {
@@ -293,6 +317,38 @@ func Search(o Options, drafts []*csrc.File, compile Compile) (Result, error) {
 		return res, nil
 	}
 	res.First = pool[0].far
+	// The order of declarations sets where the compiler puts the locals. Chance seldom makes the few swaps that fit a frame,
+	// and there are few enough to make each of them: from the nearest spelling, for as long as one comes nearer.
+	for {
+		base := pool[0]
+		var sweep []entry
+		for i := range declarationSwaps(&change{f: base.file}) {
+			f := base.file.Clone()
+			swapped(declarationSwaps(&change{f: f})[i])
+			if t := f.String(); !seen[t] && len(t) <= longest {
+				seen[t] = true
+				by := []string{"reorder-decls"}
+				sweep = append(sweep, entry{text: t, file: f, was: base.far, by: by, path: append(slices.Clone(base.path), by...)})
+			}
+		}
+		for len(sweep) > 0 {
+			n := min(o.Batch, len(sweep))
+			text, err := run(sweep[:n])
+			if errors.Is(err, ErrStop) {
+				break
+			}
+			if err != nil {
+				return res, err
+			}
+			if text != "" {
+				return found(text)
+			}
+			sweep = sweep[n:]
+		}
+		if pool[0].far >= base.far {
+			break
+		}
+	}
 	// What came nearer can lead nowhere: a statement that was dropped does not come back. Half way through its patience the
 	// search therefore starts again from the drafts, with the nearest spelling put aside.
 	origin, nearest := append([]entry(nil), pool...), pool[0]
@@ -314,7 +370,14 @@ func Search(o Options, drafts []*csrc.File, compile Compile) (Result, error) {
 			f, hot := from.file, from.heat
 			var by []string
 			for {
-				if g, name := mutate(f, hot, r); name != "" {
+				g, name := (*csrc.File)(nil), ""
+				if r.Intn(8) == 0 {
+					g, name = mutateHelper(f, r)
+				}
+				if name == "" {
+					g, name = mutate(f, hot, r, o.KeepMeaning)
+				}
+				if name != "" {
 					f, hot = g, nil // the places have moved
 					by = append(by, name)
 				}

@@ -24,11 +24,24 @@ func commandHelp() map[string]struct {
 	}
 	gated := func(run func() int) func() { return func() { run() } }
 	return map[string]entry{
-		"adopt":    {"Take another project's decompiled C into this one, even when it does not build.", discard(runAdopt)},
-		"asm":      {"Find handwritten functions and write their assembler sources.", discard(runAsm)},
-		"basedon":  {"Write drafts from the closest matched source, to be searched.", discard(runBasedon)},
-		"census":   {"Count what is left to match, by shape.", discard(runCensus)},
-		"draft":    {"Write a first source for functions that have none.", discard(runDraft)},
+		"adopt":   {"Take another project's decompiled C into this one, even when it does not build.", discard(runAdopt)},
+		"asm":     {"Find handwritten functions and write their assembler sources.", discard(runAsm)},
+		"basedon": {"Write drafts from the closest matched source, to be searched.", discard(runBasedon)},
+		"census":  {"Count what is left to match, by shape.", discard(runCensus)},
+		"unjump":  {"Write sources again with fewer gotos, doing the same.", discard(runUnjump)},
+		"cleanups": {"Add the exception clean-up routines of matched parents.", gated(func() int {
+			return runCleanups(nil, io.Discard, io.Discard, nil)
+		})},
+		"diff": {"Show a source's instructions beside the target's.", gated(func() int {
+			return runDiff(nil, io.Discard, io.Discard, nil)
+		})},
+		"draft": {"Write a first source for functions that have none.", discard(runDraft)},
+		"keep": {"Keep the nearest attempt at every function.", gated(func() int {
+			return runKeep(nil, io.Discard, io.Discard, nil)
+		})},
+		"score": {"List the open sources, nearest first.", gated(func() int {
+			return runScore(nil, io.Discard, io.Discard, nil)
+		})},
 		"libmap":   {"Name the library functions of a 16-bit program.", discard(runLibmatch)},
 		"libmatch": {"Name library functions, which nobody needs to write.", discard(runLibmatch)},
 		"map":      {"List the functions of a program and name what they call.", discard(runMap)},
