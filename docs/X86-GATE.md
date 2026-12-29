@@ -489,7 +489,8 @@ list; `.reddington/flags` applies to the single-function mode only. It prints on
 ww_0044081d 0x0044081d 6 SAME 6 bytes at 0x0044081d (resolved 1, masked 0)
 ```
 
-A `DIFFERENT` line ends with the function's `; DISTANCE order=N size=N slots=N regs_local=N regs_eval=N bytes=N`,
+A `DIFFERENT` line ends with the function's
+`; DISTANCE order=N size=N slots=N regs_local=N regs_eval=N bytes=N`,
 the same counts single-function mode prints, so a whole list is scored in one run. `--json` gives it as `distance`
 (empty for any other verdict) and keeps it out of `detail`. The gate table (`--csv`) carries no distance.
 
@@ -517,6 +518,36 @@ its object checked` to standard error.
 `first_diff` (the position inside the function of the first difference, or null) and `detail`), `summary` (the counts;
 `same_moved` and `same_moved_unexpected` appear only when they are not 0) and `exit_code`. The order of the keys is
 fixed. It holds names, addresses, sizes, verdicts, counts and positions, never target bytes.
+
+### The score table
+
+`search` and landing rank a `DIFFERENT` function by the six fields of its DISTANCE, in their order. `regress --scores
+tables/scores.csv` also records what is wrong with each function, lane by lane, and each lane weighs points. A page
+shows the points of each lane and their total; nothing is ranked by the total.
+
+| Column | One wrong | Points |
+|---|---|---|
+| `order` | an instruction only one side has (a different one in the same place counts twice) | 100 |
+| `size` | a byte of difference in length | 20 |
+| `slots` | a local or parameter at another place in the frame | 10 |
+| `regs_local` | an aligned instruction with another register that keeps a local | 5 |
+| `regs_eval` | an aligned instruction with another register of an expression | 3 |
+| `aligned_bytes` | a differing byte that no fixup covers, inside an aligned instruction or after the last one | 1 |
+| `references` | a reference to something other than what the program refers to | 1 |
+| `data` | a data table that differs | 1 |
+| `body` | a function the compiler wrote that differs | 1 |
+| `masked` | a masked byte over the limit | 1 |
+| `no_ret` | no `ret` at the end of a function shorter than its gap | 1 |
+| `bases` | functions of one source put a zero-filled segment at different addresses | 1 |
+
+`inserted`, `deleted` and `moved` are parts of `order`: instructions only the candidate has, only the target has, and
+the same masked instruction missing in one place and extra in another. `bytes` is the count the ranking uses, over every
+position. A `DIFFERENT` function never totals 0.
+
+A row holds a hash of the source it was compiled from, and `asm.csv` beside the table says whether the target's bytes
+of each assembly source show that a person wrote them. A function that did not compile, was refused or was not found
+has no row, and neither does a `SAME-MOVED` one. A run replaces the rows of the functions it looked at and keeps the others. `function-list --open --write
+--out FILE` lists the `OPEN` functions, so that `regress` can score them. The tables hold names and figures only.
 
 ## `stitch`: write the compiled bytes into a copy of the image
 

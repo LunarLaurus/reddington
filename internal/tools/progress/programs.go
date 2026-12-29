@@ -3,8 +3,8 @@ package progress
 import (
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -21,7 +21,6 @@ type Modules map[string]any
 var (
 	counted  = []string{"game", "third-party", "launcher"} // kinds that get progress; a system file is listed, never counted
 	optional = []string{"third-party", "launcher"}         // counted on their own and in the second total, never in the game's
-	anyHead  = regexp.MustCompile(`^//\s*(0x[0-9a-fA-F]{8}|[0-9]{1,4}:[0-9a-fA-F]{1,4})\s+(MATCH|OPEN)\b(?:\s+flags=(.*?))?(?:\s+size=(\d+))?\s*$`)
 )
 
 // LoadModules reads the module file, or returns nil when the project has none.
@@ -79,14 +78,42 @@ type headerRef struct {
 	state   string
 	size    int
 	hasSize bool
+	path    string
+	asm     bool
 }
 
-// moduleHeaders gives (address, state, size) of every header line in the files `pattern` names below root; an address is
-// `0x...` or, in a 16-bit program, `segment:offset`.
+// parseAny reads a header line of a 32-bit or a 16-bit program.
+func parseAny(line string) (headerRef, bool) {
+	if h := headers.Parse(line); h != nil {
+		address := strings.Fields(strings.TrimPrefix(strings.TrimSpace(line), "//"))[0]
+		return headerRef{address: address, state: h.State, size: h.Size, hasSize: h.HasSize}, true
+	}
+	if h := headers.ParseSegmented(line); h != nil {
+		return headerRef{address: h.Address, state: h.State, size: h.Size, hasSize: h.HasSize}, true
+	}
+	return headerRef{}, false
+}
+
+// asmPattern names the assembly sources that go with the sources `pattern` names: those of the same name in the same
+// folder or in a folder below it, as src/simantw/asm beside src/simantw/*.c.
+func asmPattern(pattern string) string {
+	p := filepath.ToSlash(pattern)
+	return path.Join(path.Dir(p), "**", strings.TrimSuffix(path.Base(p), path.Ext(p))+".asm")
+}
+
+// moduleHeaders gives every header line in the files `pattern` names below root, and in the assembly sources beside them;
+// an address is `0x...` or, in a 16-bit program, `segment:offset`.
 func moduleHeaders(root, pattern string) ([]headerRef, error) {
-	files, err := filepath.Glob(filepath.Join(root, filepath.FromSlash(pattern)))
+	files, err := headers.Glob(root, pattern)
 	if err != nil {
 		return nil, err
+	}
+	if headers.IsSource(pattern) {
+		asm, err := headers.Glob(root, asmPattern(pattern))
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, asm...)
 	}
 	sort.Strings(files)
 	var out []headerRef
@@ -95,13 +122,13 @@ func moduleHeaders(root, pattern string) ([]headerRef, error) {
 		if err != nil {
 			return nil, err
 		}
+		asm := strings.EqualFold(filepath.Ext(f), ".asm")
 		for _, line := range headers.Lines(text) {
-			if m := anyHead.FindStringSubmatch(strings.TrimSpace(line)); m != nil {
-				h := headerRef{address: m[1], state: m[2]}
-				if m[4] != "" {
-					h.size, _ = strconv.Atoi(m[4])
-					h.hasSize = true
-				}
+			if asm {
+				line = headers.FromAsm(line)
+			}
+			if h, ok := parseAny(line); ok {
+				h.path, h.asm = f, asm
 				out = append(out, h)
 			}
 		}
@@ -283,14 +310,25 @@ func (p *Project) programRow(root string, m map[string]any) (Obj, error) {
 		}
 	}
 	var done []headerRef
+	open := 0
+	var claims []claim
 	for _, h := range hs {
-		if h.state == "MATCH" {
+		switch {
+		case h.state == "MATCH" && !h.asm: // assembly is counted apart
 			done = append(done, h)
+		case h.state == "OPEN" && !h.asm:
+			open++
 		}
+		claims = append(claims, claim{address: h.address, state: h.state, path: h.path, asm: h.asm})
 	}
 	row.Set("matched", len(done))
 	row.Set("matched_bytes", sumSizes(done))
-	row.Set("open", len(hs)-len(done))
+	row.Set("open", open)
+	states, err := p.programStates(root, m, claims)
+	if err != nil {
+		return nil, err
+	}
+	row = append(row, KV{"states", states})
 	if gate := str(m["gate"]); gate != "" {
 		if st, err := os.Stat(filepath.Join(root, gate)); err == nil && !st.IsDir() {
 			run, table, err := gateTable(filepath.Join(root, gate))

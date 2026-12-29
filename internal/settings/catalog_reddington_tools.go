@@ -73,6 +73,9 @@ var (
 	// ToolsModule makes function-list write the list of a 16-bit program.
 	ToolsModule = define(Spec{Key: "tools.module", Command: "reddington-tools", Flag: "module", FlagOnly: "a per-run argument",
 		Help: "function-list: write the list of this program of .reddington/modules.toml (SIMANTW.EXE), from its sources, as segment:offset sorted by segment and offset; the default list is functions_NAME.toml"})
+	// ToolsOpen makes function-list list the open functions.
+	ToolsOpen = define(Spec{Key: "tools.open", Command: "reddington-tools", Flag: "open", Kind: KindBool, FlagOnly: "a per-run mode",
+		Help: "function-list: list the OPEN functions in place of the matched ones, for regress to score; needs --out"})
 	// ToolsCompiler is the compiler profile the list's banner names.
 	ToolsCompiler = define(Spec{Key: "tools.compiler", Command: "reddington-tools", Flag: "compiler", FlagOnly: "a per-run argument",
 		Help: "function-list --module: the compiler profile the banner names (default: compiler of the module)"})

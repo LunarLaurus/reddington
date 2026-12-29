@@ -22,6 +22,20 @@
        its -na paragraph; main.js fills it. What the section shows when it has data is in its -data element. -->
   <section id="summary" aria-label="Overall progress"></section>
 
+  <section id="states-section">
+    <h2>How the functions stand</h2>
+    <p id="states-na" class="note na" hidden></p>
+    <div id="states-data">
+      <p class="note">A score counts how far a partial function is from the program: 0 is a match, and it has no upper limit. A stub
+        is declared in its source. Assembly counts apart when the program's bytes show that a person wrote it; without that sign it is open. "Types unknown" marks a source that stands in for types nobody
+        knows yet, whatever its state.</p>
+      <table id="states">
+        <thead><tr><th scope="col">Program</th><th scope="col" class="num">Functions</th><th scope="col" class="num">Matched</th><th scope="col" class="num">Partial</th><th scope="col" class="num">Open, not scored</th><th scope="col" class="num">Stub</th><th scope="col" class="num">Assembly, signed by hand</th><th scope="col" class="num">Of those open: assembly with no sign</th><th scope="col" class="num">Not attempted</th><th scope="col" class="num">Types unknown</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+
   <section id="programs-section">
     <h2>The game's programs</h2>
     <p id="programs-na" class="note na" hidden></p>

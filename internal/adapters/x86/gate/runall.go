@@ -75,6 +75,7 @@ func agreeZeroBases(results []Result) {
 		for seg := range r.Verdict.ZeroBases {
 			if found := bases[key{r.Function.Source, seg}]; len(found) > 1 {
 				results[i].Verdict.Same = false
+				results[i].Verdict.Distance = &Distance{Bases: 1} // the bytes are equal and the gate still refuses
 				results[i].Verdict.Reason = fmt.Sprintf("the functions of %s put segment %s at %d different addresses (%s)",
 					r.Function.Source, seg, len(found), describeAddresses(found))
 				break

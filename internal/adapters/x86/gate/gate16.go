@@ -96,6 +96,10 @@ func check16(ctx context.Context, cfg Config, run Runner) (Verdict, error) {
 	v := c.run(f, target, cfg.Function, cfg.MaxMasked)
 	if !v.Same {
 		d := c.distance(f, target, cfg.Function.Size)
+		d.Masked = max(c.msk-cfg.MaxMasked, 0)
+		if d.Total() == 0 {
+			d.References = 1 // every other refusal of a 16-bit function is of what a site refers to
+		}
 		v.Distance = &d
 	}
 	return v, nil
@@ -664,7 +668,43 @@ func (c *compare16) distance(f object.Function, target []byte, size int) Distanc
 			}
 		}
 	}
-	return Measure16(code, covered, target, relocated)
+	return measureWith(code, covered, target, relocated, nil, 16, c.wrongReferences(f, target))
+}
+
+// wrongReferences counts, for the score only, the fixups of an instruction that the gate's own check of a fixup refuses
+// where the aligned instruction stands in the program. It decides no verdict.
+func (c *compare16) wrongReferences(f object.Function, target []byte) referenceCheck {
+	return func(candPos, targetPos, n int) (wrong int) {
+		for _, fx := range f.Fixups {
+			at := int(fx.Offset)
+			if at < candPos || at >= candPos+n || at+fx.Width > len(f.Bytes) || fx.Symbol == "" {
+				continue
+			}
+			// The check reads the program at the fixup's own offset, so it is given the program shifted to match.
+			shift := targetPos - candPos
+			if at+shift < 0 || at+shift+fx.Width > len(target) {
+				continue
+			}
+			shifted := make([]byte, max(len(f.Bytes), len(target))+fx.Width)
+			for i := range shifted {
+				if i+shift >= 0 && i+shift < len(target) {
+					shifted[i] = target[i+shift]
+				}
+			}
+			trial := *c
+			trial.off, trial.farSeg, trial.bssBase, trial.farUses = c.off+shift, map[int]int{}, map[int]int{}, nil
+			var why string
+			if nearCall(fx, f.Bytes, shifted) {
+				why = trial.translatedCall(fx, f.Bytes, shifted)
+			} else {
+				why = trial.fixup(fx, f.Bytes, shifted, notThroughDS)
+			}
+			if why != "" {
+				wrong++
+			}
+		}
+		return wrong
+	}
 }
 
 // Segmented reports whether the target is a 16-bit program, whose functions have segment:offset addresses.

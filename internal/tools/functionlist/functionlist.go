@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -52,6 +53,16 @@ func (e *Error) Error() string { return e.Message }
 // Collect reads every MATCH header under src, in address order. prefix is the project's file prefix (the `tl` of
 // tl_00401000.cpp). A MATCH with no size or no flags is an error.
 func Collect(src, prefix string, rule SymbolRule) ([]Item, error) {
+	return collect(src, prefix, rule, "MATCH", nil)
+}
+
+// CollectOpen lists the OPEN functions in the same way, for the gate to score. A header with no size takes the size
+// sizes gives its address; a function whose size or switches are not known cannot be listed and is left out.
+func CollectOpen(src, prefix string, rule SymbolRule, sizes map[uint32]int) ([]Item, error) {
+	return collect(src, prefix, rule, "OPEN", sizes)
+}
+
+func collect(src, prefix string, rule SymbolRule, state string, sizes map[uint32]int) ([]Item, error) {
 	entries, err := headers.Scan(src)
 	if err != nil {
 		return nil, err
@@ -72,8 +83,18 @@ func Collect(src, prefix string, rule SymbolRule) ([]Item, error) {
 			continue
 		}
 		h := e.Header
-		if h == nil || h.State != "MATCH" {
+		if h == nil || h.State != state {
 			continue
+		}
+		if state == "OPEN" {
+			open := *h
+			if !open.HasSize {
+				open.Size, open.HasSize = sizes[h.VA], sizes[h.VA] > 0
+			}
+			if !open.HasSize || open.Flags == "" {
+				continue
+			}
+			h = &open
 		}
 		base := filepath.Base(e.Path)
 		if !h.HasSize {
@@ -96,6 +117,7 @@ func Collect(src, prefix string, rule SymbolRule) ([]Item, error) {
 		if err != nil {
 			return nil, err
 		}
+		given := givenSymbol(text, h.VA)
 		inSource := strings.Contains(text, symbol)
 		switch rule {
 		case SymbolUnlessMissingFromMulti:
@@ -107,10 +129,31 @@ func Collect(src, prefix string, rule SymbolRule) ([]Item, error) {
 				symbol = ""
 			}
 		}
+		if given != "" {
+			symbol = given
+		}
 		items = append(items, Item{name, "src/" + filepath.ToSlash(rel), h.VA, h.Size, h.Flags, symbol})
 	}
 	sort.SliceStable(items, func(i, j int) bool { return items[i].VA < items[j].VA })
 	return items, nil
+}
+
+// symbolLine is a line that names the compiler's symbol of the function under the header above it, for a function the
+// source cannot name, such as a destructor the compiler writes. Both spellings the projects use are read.
+var symbolLine = regexp.MustCompile(`^// (?:SYMBOL: |symbol=)([@$?A-Za-z0-9_|:<>-]+)$`)
+
+// givenSymbol is the symbol named below the header of the function at va and before the next header, or "".
+func givenSymbol(text string, va uint32) (symbol string) {
+	mine := false
+	for _, line := range headers.Lines(text) {
+		if h := headers.Parse(line); h != nil {
+			mine = h.VA == va
+		}
+		if m := symbolLine.FindStringSubmatch(strings.TrimRight(line, " \t")); m != nil && mine {
+			symbol = m[1]
+		}
+	}
+	return symbol
 }
 
 // Build renders the list as TOML text. The output is deterministic.

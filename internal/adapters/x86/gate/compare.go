@@ -165,8 +165,9 @@ func compareFunction(obj *object.Object, f object.Function, fn Function, img ima
 	if trimmed, ok := withoutPadding(f, fn.Size); ok {
 		f = trimmed
 	}
-	measured := Measure(f.Bytes, f.Mask, target, img.Contains)
+	measured := measureWith(f.Bytes, f.Mask, target, nil, img.Contains, 32, wrongReferences(f, fn.Address, target, syms))
 	miss := func(v Verdict) (Verdict, error) {
+		measured.floor()
 		v.Distance = &measured
 		return v, nil
 	}
@@ -185,6 +186,7 @@ func compareFunction(obj *object.Object, f object.Function, fn Function, img ima
 	if fn.Gap > fn.Size && !endsInRet(f.Bytes) && !endsInRetBeforeOwnData(obj, f) {
 		// A declared size short of the gap must be the function's real end: a candidate that equals only the first bytes of
 		// a longer function stops before its ret.
+		measured.NoRet = 1
 		return miss(Verdict{Reason: fmt.Sprintf("the function does not end in ret at size %d", fn.Size)})
 	}
 	// Resolve the fixups whose symbol the map knows: the bytes they cover are checked against the value the linker would
@@ -242,6 +244,7 @@ func compareFunction(obj *object.Object, f object.Function, fn Function, img ima
 				resolvedByte[int(fx.Offset)+k] = true
 			}
 			if outcome == selfBad {
+				measured.Data = 1
 				if fixupFault == "" {
 					faultAt, fixupFault = int(fx.Offset), detail
 				}
@@ -274,6 +277,7 @@ func compareFunction(obj *object.Object, f object.Function, fn Function, img ima
 			if fixupFault == "" {
 				if detail := verifyInline(obj, fx.Symbol, addr, img, syms, inline); detail != "" {
 					faultAt, fixupFault = at, detail
+					measured.Body = 1
 				}
 			}
 		}
@@ -302,9 +306,13 @@ func compareFunction(obj *object.Object, f object.Function, fn Function, img ima
 		}
 	}
 	if fixupFault != "" {
+		if measured.Data+measured.Body == 0 {
+			measured.References = max(measured.References, 1)
+		}
 		return miss(Verdict{Resolved: resolved, SelfSegment: selfSegment, DataBytes: dataBytes, Masked: masked, FirstDiff: &faultAt, Reason: fixupFault})
 	}
 	if masked > maxMasked {
+		measured.Masked = masked - maxMasked
 		return miss(Verdict{Resolved: resolved, SelfSegment: selfSegment, DataBytes: dataBytes, Masked: masked,
 			Reason: fmt.Sprintf("%d masked bytes exceed the limit of %d", masked, maxMasked) + maskedNote(firstMask) +
 				inline.unresolvedNote()})
@@ -347,6 +355,30 @@ func fixupValue(fx object.Fixup, code []byte, address, addr uint32) uint32 {
 		v -= address + fx.Offset + 4
 	}
 	return v
+}
+
+// wrongReferences counts, for the score only, the fixups of an instruction whose symbol is known and whose value the
+// program does not hold where the aligned instruction stands. It decides no verdict.
+func wrongReferences(f object.Function, address uint32, target []byte, syms symbolResolver) referenceCheck {
+	return func(candPos, targetPos, n int) (wrong int) {
+		for _, fx := range f.Fixups {
+			at := int(fx.Offset)
+			if at < candPos || at >= candPos+n || fx.Width != 4 || at+4 > len(f.Bytes) || fx.Symbol == "" {
+				continue
+			}
+			addr, known := syms.resolve(fx.Symbol)
+			there := targetPos + at - candPos
+			if !known || there+4 > len(target) {
+				continue
+			}
+			// The instruction stands shift bytes later in the program, which moves what a relative field must hold.
+			shift := uint32(targetPos - candPos) //nolint:gosec // G115: two positions inside one function
+			if binary.LittleEndian.Uint32(target[there:]) != fixupValue(fx, f.Bytes, address+shift, addr) {
+				wrong++
+			}
+		}
+		return wrong
+	}
 }
 
 // withoutPadding cuts the object's function to size when everything after size is alignment padding: the declared bytes

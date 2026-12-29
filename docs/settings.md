@@ -235,6 +235,7 @@ changed on the way, but anyone on the network can read them. project.repo always
 | tools.main_line | --main-line | flag only: a per-run argument | empty | string | progress: carve, the default (take out the run-time library functions the tables name, the scaffold's way) or union (count over the function starts of Ghidra and the tables together); default: main_line in .reddington/scaffold.toml |
 | tools.message | --message | flag only: a per-run argument | chore: update progress data | string | publish-pages: the commit message |
 | tools.module | --module | flag only: a per-run argument | empty | string | function-list: write the list of this program of .reddington/modules.toml (SIMANTW.EXE), from its sources, as segment:offset sorted by segment and offset; the default list is functions_NAME.toml |
+| tools.open | --open | flag only: a per-run mode | empty | boolean | function-list: list the OPEN functions in place of the matched ones, for regress to score; needs --out |
 | tools.out | --out | flag only: a per-run output path | empty | string | function-list: the list (default: .reddington/functions.toml in the repository) |
 | tools.output | --output | flag only: a per-run output path | empty | string | progress: write the public progress report (JSON) here; nothing is written when there are problems |
 | tools.pages_repo | --repo | flag only: a per-run argument | empty | string | publish-pages: the source repository, whose origin and git identity are used (default: the current one) |
@@ -360,6 +361,7 @@ changed on the way, but anyone on the network can read them. project.repo always
 | x86gate.rtl | --rtl | flag only: a per-run argument | empty | string | optional tables/rtl_symbols.csv: address,name of the run-time library's functions |
 | x86gate.run | --run | flag only: a per-run argument | empty | list | nearmiss: the folder a search wrote; repeat for several |
 | x86gate.runner | --runner | flag only: it selects how the gate compiles | native | string | native or wine |
+| x86gate.scores | --scores | flag only: a per-run output path | empty | string | also record each function's score in this table (tables/scores.csv), and the hand-written sign of each assembly source in asm.csv beside it |
 | x86gate.seed | --seed | flag only: a per-run argument | 1 | integer | search: starts the random choices; the same seed and drafts give the same result |
 | x86gate.segment | --segment | flag only: a per-run argument | 0 | integer | the number of the code segment to search |
 | x86gate.shake | --shake | REDDINGTON_X86GATE_SHAKE | 3000 | integer | search: when random changes have given up on a near miss, how many spellings in a row may bring no progress while every change is made in order; 0 leaves that out. Part of the random search, so a value above 0 from the flag or from this variable is refused together with --depth; the default is not |

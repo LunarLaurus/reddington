@@ -29,7 +29,9 @@ func (n near16) Distance() float64 {
 	if d == nil {
 		return 0
 	}
-	return float64(100*d.Order+20*d.Size+8*d.Slots+4*d.RegsLocal+2*d.RegsEval) + float64(d.Bytes)/10
+	// What the verdict refuses beside them weighs less than one byte.
+	return float64(100*d.Order+20*d.Size+8*d.Slots+4*d.RegsLocal+2*d.RegsEval) + float64(d.Bytes)/10 +
+		float64(min(d.Refused(), 99))/1000
 }
 
 // Wrong is not known: a 16-bit verdict does not say where the differences are.

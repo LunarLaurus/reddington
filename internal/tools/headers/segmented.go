@@ -18,11 +18,11 @@ type SegHeader struct {
 	HasSize         bool
 }
 
-var segHeaderLine = regexp.MustCompile(`^//\s*([0-9]{1,4}):([0-9a-fA-F]{1,4})\s+(MATCH|OPEN)\b(?:\s+flags=(.*?))?(?:\s+size=(\d+))?\s*$`)
+var segHeaderLine = regexp.MustCompile(`^//\s*([0-9]{1,4}):([0-9a-fA-F]{1,4})\s+(MATCH|OPEN|STUB)\b(?:\s+flags=(.*?))?(?:\s+size=(\d+))?\s*$`)
 
 // ParseSegmented parses one header line of a 16-bit program, or returns nil when the line is not one.
 func ParseSegmented(line string) *SegHeader {
-	m := segHeaderLine.FindStringSubmatch(strings.TrimSpace(line))
+	m := segHeaderLine.FindStringSubmatch(bare(line))
 	if m == nil {
 		return nil
 	}

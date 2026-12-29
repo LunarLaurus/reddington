@@ -29,6 +29,60 @@ type Distance struct {
 	RegsEval int
 	// Bytes counts positions whose byte differs and is not covered by a fixup: the coarsest measure, kept to break ties.
 	Bytes int
+
+	// The fields below take no part in Packed and are not on the DISTANCE line. Inserted and Deleted are the two halves
+	// of Order: instructions only the candidate has and only the target has. Moved counts the pairs among them that are
+	// the same masked instruction, missing in one place and extra in another.
+	Inserted, Deleted, Moved int
+	// AlignedBytes is Bytes counted inside aligned instructions and after the last decoded one only, so that one inserted
+	// instruction does not count every byte after it. It is what Lanes shows; ranking keeps Bytes.
+	AlignedBytes int
+	// What the verdict refuses and the six ranked fields do not see: a reference to something else, a data table, a
+	// function the compiler wrote, masked bytes over the limit, no ret at the end, and functions of one source that put a
+	// zero-filled segment at different addresses.
+	References, Data, Body, Masked, NoRet, Bases int
+}
+
+// Lane is one kind of wrong of a Distance, and what one of them weighs.
+type Lane struct {
+	Name          string
+	Count, Points int
+}
+
+// LaneNames are the names of Lanes, in their order.
+var LaneNames = []string{"order", "size", "slots", "regs_local", "regs_eval", "bytes", "references", "data", "body",
+	"masked", "no_ret", "bases"}
+
+// lanePoints are the points per wrong of each of LaneNames. They are for display: nothing is ranked by their sum.
+var lanePoints = []int{100, 20, 10, 5, 3, 1, 1, 1, 1, 1, 1, 1}
+
+// Lanes are the counts a page shows, the six ranked ones first; bytes is AlignedBytes.
+func (d Distance) Lanes() []Lane {
+	counts := []int{d.Order, d.Size, d.Slots, d.RegsLocal, d.RegsEval, d.AlignedBytes, d.References, d.Data, d.Body,
+		d.Masked, d.NoRet, d.Bases}
+	out := make([]Lane, len(counts))
+	for i, n := range counts {
+		out[i] = Lane{LaneNames[i], n, lanePoints[i]}
+	}
+	return out
+}
+
+// Total is the sum of the lanes' points.
+func (d Distance) Total() (total int) {
+	for _, l := range d.Lanes() {
+		total += l.Count * l.Points
+	}
+	return total
+}
+
+// Refused counts what the verdict refuses and the six ranked fields do not see. It ranks below them.
+func (d Distance) Refused() int { return d.References + d.Data + d.Body + d.Masked + d.NoRet + d.Bases }
+
+// floor gives a DIFFERENT function that no lane counts one differing byte, so that it never shows a total of 0.
+func (d *Distance) floor() {
+	if d.Total() == 0 {
+		d.AlignedBytes = max(d.Bytes, 1)
+	}
 }
 
 // maxComponent caps a component when the tuple is packed into one score.
@@ -90,6 +144,8 @@ type decoded struct {
 	token string
 	regs  []string
 	slot  *slotKey
+	// pos and n are where the instruction stands in its function and how long it is.
+	pos, n int
 }
 
 // decode reads 32-bit instructions until the bytes end or stop decoding. covered says whether a byte is covered by a
@@ -101,7 +157,9 @@ func decode(code []byte, covered []bool, inImage func(uint32) bool, mode int) (o
 		if err != nil || inst.Len < 1 {
 			break
 		}
-		out = append(out, describe(inst, fixupField(code, covered, pos, inst.Len, hasImmediate(inst)), inImage, mode))
+		d := describe(inst, fixupField(code, covered, pos, inst.Len, hasImmediate(inst)), inImage, mode)
+		d.pos, d.n = pos, inst.Len
+		out = append(out, d)
 		pos += inst.Len
 	}
 	return out
@@ -260,14 +318,14 @@ const maxAlignCells = 16 << 20
 // sides as 32-bit code and stops at the first byte it cannot decode, so jump tables and constants after the code cost
 // only byte differences.
 func Measure(cand []byte, candCovered []bool, target []byte, inImage func(uint32) bool) Distance {
-	return measure(cand, candCovered, target, nil, inImage, 32)
+	return measureWith(cand, candCovered, target, nil, inImage, 32, nil)
 }
 
 // Measure16 is Measure for 16-bit code. A 16-bit program has no table of addresses in the image, so an operand that is an
 // address by its form (a direct operand, or a displacement too large for one byte) is masked on both sides. targetCovered
 // marks the target bytes the program's loader relocates.
 func Measure16(cand []byte, candCovered []bool, target []byte, targetCovered []bool) Distance {
-	return measure(cand, candCovered, target, targetCovered, nil, 16)
+	return measureWith(cand, candCovered, target, targetCovered, nil, 16, nil)
 }
 
 // isAddress16 reports whether a 16-bit memory operand's displacement is an address rather than a small member offset.
@@ -275,20 +333,57 @@ func isAddress16(m x86asm.Mem) bool {
 	return m.Base == 0 && m.Index == 0 || m.Disp < -128 || m.Disp > 127
 }
 
-func measure(cand []byte, candCovered []bool, target []byte, targetCovered []bool, inImage func(uint32) bool,
-	mode int) Distance {
+// referenceCheck counts the wrong references of the candidate instruction at candPos, n bytes long, where the aligned
+// instruction of the target stands at targetPos.
+type referenceCheck func(candPos, targetPos, n int) int
+
+func measureWith(cand []byte, candCovered []bool, target []byte, targetCovered []bool, inImage func(uint32) bool,
+	mode int, wrong referenceCheck) Distance {
 	cs := decode(cand, candCovered, inImage, mode)
 	ts := decode(target, targetCovered, inImage, mode)
 	d := Distance{Size: abs(len(cand) - len(target)), Slots: slotDifference(cs, ts)}
-	for i := 0; i < len(cand) && i < len(target); i++ {
-		if i < len(candCovered) && candCovered[i] {
-			continue
+	// differing counts the uncovered bytes that differ in n bytes from i of the candidate and j of the target.
+	differing := func(i, j, n int) (count int) {
+		for k := 0; k < n && i+k < len(cand) && j+k < len(target); k++ {
+			if (i+k >= len(candCovered) || !candCovered[i+k]) && cand[i+k] != target[j+k] {
+				count++
+			}
 		}
-		if cand[i] != target[i] {
-			d.Bytes++
+		return count
+	}
+	d.Bytes = differing(0, 0, len(cand))
+	matchedC, matchedT := make([]bool, len(cs)), make([]bool, len(ts))
+	aligned := false
+	d.Order, d.RegsLocal, d.RegsEval = alignedDifferences(cs, ts, func(i, j int) {
+		aligned, matchedC[i], matchedT[j] = true, true, true
+		d.AlignedBytes += differing(cs[i].pos, ts[j].pos, min(cs[i].n, ts[j].n))
+		if wrong != nil {
+			d.References += wrong(cs[i].pos, ts[j].pos, cs[i].n)
+		}
+	})
+	common := (len(cs) + len(ts) - d.Order) / 2
+	d.Inserted, d.Deleted = len(cs)-common, len(ts)-common
+	if !aligned {
+		// Nothing was paired: the sequences are too long to align, or share nothing.
+		d.AlignedBytes = d.Bytes
+		return d
+	}
+	missing := map[string]int{}
+	for j, t := range ts {
+		if !matchedT[j] {
+			missing[t.token]++
 		}
 	}
-	d.Order, d.RegsLocal, d.RegsEval = alignedDifferences(cs, ts)
+	for i, c := range cs {
+		if !matchedC[i] && missing[c.token] > 0 {
+			missing[c.token]--
+			d.Moved++
+		}
+	}
+	// What neither side decodes, a jump table or a constant after the code, is compared where it stands after the last
+	// instruction.
+	end := func(list []decoded) int { return list[len(list)-1].pos + list[len(list)-1].n }
+	d.AlignedBytes += differing(end(cs), end(ts), len(cand))
 	return d
 }
 
@@ -327,7 +422,7 @@ func slotDifference(a, b []decoded) int {
 // alignedDifferences aligns the two token sequences on their longest common subsequence. It returns the edit distance
 // (insertions plus deletions), and, over the aligned pairs, how many differ only in registers, split by whether a
 // callee-saved register is involved. When the sequences are too long to align the register counts are 0.
-func alignedDifferences(a, b []decoded) (order, regsLocal, regsEval int) {
+func alignedDifferences(a, b []decoded, pair func(i, j int)) (order, regsLocal, regsEval int) {
 	n, m := len(a), len(b)
 	if n == 0 || m == 0 {
 		return n + m, 0, 0
@@ -356,6 +451,7 @@ func alignedDifferences(a, b []decoded) (order, regsLocal, regsEval int) {
 	for i, j := 0, 0; i < n && j < m; {
 		switch {
 		case a[i].token == b[j].token:
+			pair(i, j)
 			local, eval := registerRow(a[i].regs, b[j].regs)
 			regsLocal += local
 			regsEval += eval

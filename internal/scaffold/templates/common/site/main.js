@@ -7,7 +7,7 @@
   var CELL = 4096;
   // The sections in the order of the page. Each has section#NAME-section, p#NAME-na for the N/A line and div#NAME-data
   // for what it shows; the summary is only section#summary, which always has figures.
-  var SECTIONS = ['summary', 'programs', 'parts', 'help', 'files', 'bands', 'history', 'map', 'flags', 'documents'];
+  var SECTIONS = ['summary', 'states', 'programs', 'parts', 'help', 'files', 'bands', 'history', 'map', 'flags', 'documents'];
 
   function el(tag, text, className) {
     var node = document.createElement(tag);
@@ -110,6 +110,69 @@
         percent(own ? 100 * s.matched_bytes / own : 0) + (s.library_bytes ? ' of its ' + number(own) + ' own bytes; ' +
         number(s.library_bytes) + ' are libraries)' : ')')];
     });
+  }
+
+  var STATE_COLUMNS = ['functions', 'matched', 'partial', 'open_unscored', 'stub', 'asm_signed', 'asm_stated',
+    'not_attempted', 'types_unknown'];
+
+  // The kinds of wrong a partial function's counts are of, in the report's order, and the points of one of each. The
+  // total ranks nothing.
+  var LANES = [['order', 100], ['size', 20], ['slots', 10], ['regs_local', 5], ['regs_eval', 3], ['bytes', 1],
+    ['references', 1], ['data', 1], ['body', 1], ['masked', 1], ['no_ret', 1], ['bases', 1]];
+
+  // One row for each program whose functions' states the report holds, as text cells: the name, then each count. A count
+  // nobody can know, for a program with no list of function starts, says so.
+  function stateRows(data) {
+    var rows = [];
+    function add(name, s) {
+      if (!s) { return; }
+      rows.push([name].concat(STATE_COLUMNS.map(function (key) { return missing(s[key]) ? 'N/A' : number(s[key]); })));
+    }
+    add('The program\'s own code', data.states);
+    ((data.programs && data.programs.rows) || []).forEach(function (r) {
+      if (r.counted && r.file !== data.programs.tables_program) { add(r.file, r.states); }
+    });
+    return rows;
+  }
+
+  function renderStates(data) {
+    var rows = stateRows(data);
+    if (!rows.length) {
+      unavailable('states', 'this report was written without them; reddington tools progress writes them');
+      return;
+    }
+    var body = document.querySelector('#states tbody');
+    rows.forEach(function (values) {
+      var row = el('tr');
+      values.forEach(function (v, i) { row.appendChild(el('td', v, i ? 'num' : null)); });
+      body.appendChild(row);
+    });
+  }
+
+  // What is wrong with a partial function: the points of each lane that has any, and the parts of the order lane.
+  function laneText(counts, parts) {
+    var found = [];
+    (counts || []).forEach(function (n, i) {
+      if (!n) { return; }
+      var text = LANES[i][0] + ' ' + number(n * LANES[i][1]);
+      if (i === 0 && parts) {
+        text += ' [' + number(parts[0]) + ' inserted, ' + number(parts[1]) + ' deleted, ' + number(parts[2]) + ' moved]';
+      }
+      found.push(text);
+    });
+    return found.length ? ' (' + found.join(', ') + ')' : '';
+  }
+
+  // What a function's row says of its state. A seventh element, [kind, score, types unknown, lanes, order parts], adds
+  // to the state.
+  function stateText(f) {
+    var extra = f[6] || [0, 0, 0];
+    var text = STATE[f[2]];
+    if (extra[0] === 3) { text = 'partial, score ' + number(extra[1]) + laneText(extra[3], extra[4]); }
+    if (extra[0] === 4) { text = 'stub'; }
+    if (extra[0] === 5) { text = 'assembly'; }
+    if (extra[0] === 6) { text = 'open, assembly with no sign'; }
+    return extra[2] ? text + ', types unknown' : text;
   }
 
   function renderSummary(data) {
@@ -225,7 +288,7 @@
   var wanted = '';
 
   function isHit(f) {
-    return wanted !== '' && (hex(f[0]).indexOf(wanted) >= 0 || (f[3] + ' ' + f[4]).toLowerCase().indexOf(wanted) >= 0);
+    return wanted !== '' && (hex(f[0]).indexOf(wanted) >= 0 || (f[3] + ' ' + (f[4] || '')).toLowerCase().indexOf(wanted) >= 0);
   }
 
   function openFile(file) {
@@ -240,7 +303,7 @@
       row.appendChild(el('td')).appendChild(el('code', hex(f[0])));
       row.appendChild(el('td', number(f[1]), 'num'));
       var state = row.appendChild(el('td'));
-      state.appendChild(f[5] ? link(STATE[f[2]], f[5]) : el('span', STATE[f[2]]));
+      state.appendChild(f[5] ? link(stateText(f), f[5]) : el('span', stateText(f)));
       var name = row.appendChild(el('td'));
       name.appendChild(el('code', f[3]));
       if (f[4] && f[3].indexOf(f[4] + '::') !== 0) { name.appendChild(el('span', 'class ' + f[4], 'note')); }
@@ -485,6 +548,7 @@
   // Draws every section of the page from a report.
   function render(data) {
     renderSummary(data);
+    renderStates(data);
     renderPrograms(data);
     renderParts(data);
     renderHelp(data);
@@ -497,7 +561,7 @@
     renderMeta(data);
   }
 
-  var api = {headline: headline, programRows: programRows, segmentRows: segmentRows, render: render, SECTIONS: SECTIONS};
+  var api = {headline: headline, stateRows: stateRows, stateText: stateText, programRows: programRows, segmentRows: segmentRows, render: render, SECTIONS: SECTIONS};
   if (typeof module !== 'undefined' && module.exports) { module.exports = api; return; } // a test, not a browser
 
   fetch('progress.json')

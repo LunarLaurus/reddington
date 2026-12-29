@@ -144,7 +144,8 @@ func openShort(entries []entry, code *CodeMap) ([]entry, []string) {
 func intp(v int) *int { return &v }
 
 // summarise counts matches and compares them with the program's own code. Problems are listed, never raised.
-func (p *Project) summarise(entries []entry, ghidra []int, libraryStart int, code *CodeMap) Summary {
+func (p *Project) summarise(entries []entry, ghidra []int, libraryStart int, code *CodeMap,
+	extra ...map[int]bool) Summary {
 	starts := map[int]bool{}
 	for _, a := range ghidra {
 		starts[a] = true
@@ -208,6 +209,9 @@ func (p *Project) summarise(entries []entry, ghidra []int, libraryStart int, cod
 		}
 		seen[va] = e.Path
 		function, have := known[va]
+		if !have && code != nil && code.Candidates[va] {
+			continue // a start only weaker evidence found: a header may name one, and it is not counted
+		}
 		isLibrary := va >= libraryStart
 		if have {
 			isLibrary = function.Part == "runtime" || function.Part == "imports"
@@ -215,7 +219,7 @@ func (p *Project) summarise(entries []entry, ghidra []int, libraryStart int, cod
 		switch {
 		case isLibrary:
 			problems = append(problems, fmt.Sprintf("%s: 0x%08x is library code, not the program's own code", n, va))
-		case !starts[va]:
+		case !starts[va] && (len(extra) == 0 || !extra[0][va]):
 			where := "the Ghidra list"
 			if code != nil {
 				where = "tables/functions.csv"
@@ -243,7 +247,7 @@ func (p *Project) summarise(entries []entry, ghidra []int, libraryStart int, cod
 					failed[va] = true
 				}
 			}
-		} else if own {
+		} else if own && h.State == "OPEN" {
 			open++
 		}
 	}
@@ -367,7 +371,7 @@ func (p *Project) MainLine(entries []entry, ghidra []int, code *CodeMap) ([]entr
 			union = append(union, a)
 		}
 		sort.Ints(union)
-		return gated, p.summarise(gated, union, p.LibraryStart, nil)
+		return gated, p.summarise(gated, union, p.LibraryStart, nil, code.Candidates)
 	}
 	var gated []entry
 	for _, e := range entries {
@@ -387,7 +391,7 @@ func (p *Project) MainLine(entries []entry, ghidra []int, code *CodeMap) ([]entr
 			rest = append(rest, a)
 		}
 	}
-	summary := p.summarise(gated, rest, p.LibraryStart, nil)
+	summary := p.summarise(gated, rest, p.LibraryStart, nil, code.Candidates)
 	span, first := 0, -1
 	for _, a := range ghidra {
 		if a < p.LibraryStart && (first < 0 || a < first) {

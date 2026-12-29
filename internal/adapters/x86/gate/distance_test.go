@@ -19,7 +19,7 @@ func TestARegisterOnlyDifferenceInAnEvaluationRegisterIsOneEvalRow(t *testing.T)
 	cand := code(0x8b, 0x45, 0xfc, 0xc3) // mov eax,[ebp-4]
 	targ := code(0x8b, 0x55, 0xfc, 0xc3) // mov edx,[ebp-4]
 	d := Measure(cand, nil, targ, testImage)
-	want := Distance{RegsEval: 1, Bytes: 1}
+	want := Distance{RegsEval: 1, Bytes: 1, AlignedBytes: 1}
 	if d != want {
 		t.Fatalf("distance = %+v, want %+v", d, want)
 	}
@@ -29,7 +29,7 @@ func TestARegisterOnlyDifferenceInACalleeSavedRegisterIsOneLocalRow(t *testing.T
 	cand := code(0x8b, 0xd8, 0xc3) // mov ebx,eax
 	targ := code(0x8b, 0xf0, 0xc3) // mov esi,eax
 	d := Measure(cand, nil, targ, testImage)
-	want := Distance{RegsLocal: 1, Bytes: 1}
+	want := Distance{RegsLocal: 1, Bytes: 1, AlignedBytes: 1}
 	if d != want {
 		t.Fatalf("distance = %+v, want %+v", d, want)
 	}
@@ -39,7 +39,7 @@ func TestADifferentLocalSlotIsASlotDifferenceNotAnOrderDifference(t *testing.T) 
 	cand := code(0x8b, 0x45, 0xfc, 0xc3) // mov eax,[ebp-4]
 	targ := code(0x8b, 0x45, 0xf8, 0xc3) // mov eax,[ebp-8]
 	d := Measure(cand, nil, targ, testImage)
-	want := Distance{Slots: 2, Bytes: 1}
+	want := Distance{Slots: 2, Bytes: 1, AlignedBytes: 1}
 	if d != want {
 		t.Fatalf("distance = %+v, want %+v", d, want)
 	}

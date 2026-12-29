@@ -157,6 +157,7 @@ func runRegress(args []string, stdout, stderr io.Writer, runner gate.Runner) int
 	asJSON := c.set.Bool(settings.X86JSON)
 	table := c.set.String(settings.X86CSV)
 	inlineTable := c.set.String(settings.X86InlineCSV)
+	scoreTable := c.set.String(settings.X86Scores)
 	expectMoved := c.set.String(settings.X86ExpectMoved)
 	if err := parse(fs, args, c); err != nil {
 		return usageError(stderr, err.Error())
@@ -191,6 +192,11 @@ func runRegress(args []string, stdout, stderr io.Writer, runner gate.Runner) int
 	}
 	if *inlineTable != "" {
 		if err := writeInlineTable(*inlineTable, results, sum); err != nil {
+			return usageError(stderr, err.Error())
+		}
+	}
+	if *scoreTable != "" {
+		if err := writeScores(*scoreTable, cfg.Target, results); err != nil {
 			return usageError(stderr, err.Error())
 		}
 	}

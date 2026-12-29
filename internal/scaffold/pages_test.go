@@ -17,7 +17,7 @@ import (
 
 // sectionNames are the sections of the page, in the order of the page. Each has section#NAME-section, p#NAME-na for the
 // "N/A" line and div#NAME-data for what it shows; the summary is only section#summary.
-var sectionNames = []string{"summary", "programs", "parts", "help", "files", "bands", "history", "map", "flags", "documents"}
+var sectionNames = []string{"summary", "states", "programs", "parts", "help", "files", "bands", "history", "map", "flags", "documents"}
 
 // fakeBrowser runs the scaffolded site/main.js against a minimal document built from the ids in site/index.html, so a
 // call for an element the page does not have fails here, and prints what each section shows.
@@ -388,6 +388,8 @@ func TestEveryProjectsPageHasEverySectionAndSaysWhyOneIsEmpty(t *testing.T) {
 			if strings.Join(p.Names, " ") != strings.Join(sectionNames, " ") {
 				t.Fatalf("sections %v, want %v", p.Names, sectionNames)
 			}
+			// The states are only in a report that `reddington tools progress` wrote, and this one is the project's script's.
+			c.want["states"] = [2]string{"written without them", ""}
 			for _, name := range sectionNames {
 				wantSection(t, p, name, c.want[name][0], c.want[name][1] == "data")
 			}

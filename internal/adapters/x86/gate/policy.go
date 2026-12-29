@@ -120,6 +120,10 @@ func (t targetCode) handWritten(fn Function) bool {
 	return len(asmsrc.Genuine(fn.Address, code, t.bits)) > 0
 }
 
+// HandWritten reports whether the bytes of fn in the program at target show that a person wrote them in assembly, the
+// sign the gate asks for before it accepts assembly.
+func HandWritten(target string, fn Function) bool { return openTarget(target).handWritten(fn) }
+
 // isSourceFile reports whether name has the extension of a source that is not a header.
 func isSourceFile(name string) bool {
 	switch strings.ToLower(path.Ext(name)) {

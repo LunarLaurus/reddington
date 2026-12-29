@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reddington/internal/tools/scores"
 	"sort"
 	"strings"
 
@@ -215,6 +216,73 @@ type reportFunction struct {
 }
 
 func (f reportFunction) list() []any { return []any{f.va, f.size, f.state, f.name, f.owner, f.source} }
+
+// functionRow is one function's row on a source file of the report, and the list that holds it.
+type functionRow struct {
+	list, row []any
+	at        int
+}
+
+// functionRows are the function rows of every source file of the report.
+func functionRows(data Obj) (rows []functionRow) {
+	value, _ := data.Get("modules")
+	mods, _ := value.([]any)
+	for _, m := range mods {
+		mod, _ := m.(Obj)
+		found, _ := mod.Get("functions")
+		list, _ := found.([]any)
+		for i, f := range list {
+			if row, ok := f.([]any); ok {
+				rows = append(rows, functionRow{list, row, i})
+			}
+		}
+	}
+	return rows
+}
+
+// publishLimit is the largest file the project's publishing step takes (tools/publish_pages.py).
+const publishLimit = 1024 * 1024
+
+// dropEmptyTails shortens the function rows of a report that is too large to publish: the class and the source file that
+// end a row are left off where they are empty, which a page reads the same way.
+func dropEmptyTails(data Obj) {
+	for _, row := range functionRows(data) {
+		short := row.row
+		for len(short) > 4 && len(short) <= 6 && short[len(short)-1] == "" {
+			short = short[:len(short)-1]
+		}
+		row.list[row.at] = short
+	}
+}
+
+// addStates adds how the functions stand to a report: the counts of the program's own code, and on the rows of the
+// source files a seventh element, [kind, score, types unknown], for a function that has something to add to its state.
+// Everything already in the report stays as it was.
+func (p *Project) addStates(data Obj, all map[string]standing, program string, starts []string, own map[string]bool) Obj {
+	mine := map[string]standing{}
+	for key, s := range all {
+		if own == nil || own[key] {
+			mine[key] = s
+		}
+	}
+	for _, row := range functionRows(data) {
+		va, _ := row.row[0].(int)
+		s, ok := all[scores.Key(program, "0x"+hex8(va))]
+		if !ok || s.kind == kindNone && !s.types {
+			continue
+		}
+		types := 0
+		if s.types {
+			types = 1
+		}
+		extra := []any{s.kind, s.score, types}
+		if s.kind == kindPartial {
+			extra = append(extra, s.lanes, s.subs) // the lanes of gate.LaneNames, then the parts of order
+		}
+		row.list[row.at] = append(row.row, extra)
+	}
+	return append(data, KV{"states", tally(mine, starts)})
+}
 
 // reportModule is one source file of the original, with its functions.
 type reportModule struct {

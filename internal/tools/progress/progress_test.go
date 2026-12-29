@@ -6,8 +6,12 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
+
+	"reddington/internal/adapters/x86/gate"
+	"reddington/internal/tools/scores"
 )
 
 // copyTree copies a folder of the testdata into a fresh temporary one, outside any git checkout.
@@ -72,6 +76,9 @@ func TestTheSummaryTextAndJSONAreTheScripts(t *testing.T) {
 	}
 }
 
+// added are the figures the script never wrote: the states of the functions, as a key of the report and of each program.
+var added = regexp.MustCompile(`(?m)^"states": \{[^}]*\},\n|,"states":\{[^}]*\}`)
+
 func TestTheReportIsTheScriptsToTheByte(t *testing.T) {
 	root := copyTree(t, filepath.Join("testdata", "clean"))
 	out := filepath.Join(t.TempDir(), "site", "progress.json")
@@ -83,8 +90,52 @@ func TestTheReportIsTheScriptsToTheByte(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.ReplaceAll(string(data), "\r\n", "\n"); got != golden(t, "clean_report.json") {
+	if got := added.ReplaceAllString(strings.ReplaceAll(string(data), "\r\n", "\n"), ""); got != golden(t, "clean_report.json") {
 		t.Fatalf("the report differs from the script's:\n%s", got)
+	}
+}
+
+// A partial function carries its lanes into the report's row, and the report is still written.
+func TestTheReportHoldsTheLanesOfAPartialFunction(t *testing.T) {
+	root := copyTree(t, filepath.Join("testdata", "clean"))
+	source := []byte("// 0x00401040 OPEN flags=/O1 size=40\n")
+	if err := os.WriteFile(filepath.Join(root, "src", "zz_00401040.cpp"), source, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	row := scores.Row{Program: "ZZ.EXE", Address: "0x00401040", Distance: gate.Distance{Order: 1, Inserted: 1},
+		SourceHash: scores.SourceHash(source)}
+	if err := scores.Update(filepath.Join(root, "tables", "scores.csv"), nil, []scores.Row{row}); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(t.TempDir(), "progress.json")
+	if code, text, errText := run(t, Options{Root: root, Output: out, Commit: "c", Generated: "t"}); code != 0 {
+		t.Fatalf("exit %d %s\n%s", code, errText, text)
+	}
+	data, err := os.ReadFile(out) //nolint:gosec // G304: a file the test wrote
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "[3,100,0,[1],[1,0,0]]") {
+		t.Errorf("no lanes in the report:\n%s", data)
+	}
+}
+
+// A function refused only for what the six ranked lanes do not see is partial with a total above 0, never matched.
+func TestARefusalOutsideTheSixLanesIsNotAMatch(t *testing.T) {
+	source := filepath.Join(t.TempDir(), "a.c")
+	text := []byte("// 0x00401000 OPEN flags=/O2 size=8\n")
+	if err := os.WriteFile(source, text, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	key := scores.Key("G.EXE", "0x00401000")
+	book := scoreBook{rows: map[string]scores.Row{key: {Distance: gate.Distance{References: 1},
+		SourceHash: scores.SourceHash(text)}}}
+	all, err := book.standings("G.EXE", []claim{{"0x00401000", "OPEN", source, false}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := all[key]; s.matched || s.kind != kindPartial || s.score == 0 {
+		t.Errorf("%+v", s)
 	}
 }
 

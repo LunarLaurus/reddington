@@ -13,6 +13,7 @@ import (
 
 	"reddington/internal/settings"
 	"reddington/internal/tools/functionlist"
+	"reddington/internal/tools/progress"
 )
 
 const functionListUsage = "usage: reddington-tools function-list (--write | --check | --sha256) [--src src] [--out .reddington/functions.toml] [--prefix tl] [--symbol source|multi] [--module SIMANTW.EXE [--compiler msc-7.0] [--symbols-file orig/SIMANTW.SYM]]"
@@ -25,6 +26,7 @@ func runFunctionList(args []string, stdout, stderr io.Writer) int {
 	set := settings.New(flags, settings.ProcessEnv)
 	write := set.Bool(settings.ToolsWrite)
 	check := set.Bool(settings.ToolsCheck)
+	open := set.Bool(settings.ToolsOpen)
 	sum := set.Bool(settings.ToolsSHA256)
 	src := set.String(settings.ToolsSrc)
 	out := set.String(settings.ToolsOut)
@@ -45,6 +47,10 @@ func runFunctionList(args []string, stdout, stderr io.Writer) int {
 	}
 	if modes != 1 {
 		_, _ = fmt.Fprintln(stderr, "function-list: give exactly one of --write, --check and --sha256\n"+functionListUsage)
+		return 2
+	}
+	if *open && *out == "" {
+		_, _ = fmt.Fprintln(stderr, "function-list: --open needs --out, so that the list of matches stays as it is")
 		return 2
 	}
 	top := root()
@@ -69,7 +75,7 @@ func runFunctionList(args []string, stdout, stderr io.Writer) int {
 	}
 	var text string
 	if *module != "" {
-		t, code := segmentedText(top, *module, *compiler, *symbolsFile, stderr)
+		t, code := segmentedText(top, *module, *compiler, *symbolsFile, *open, stderr)
 		if code != 0 {
 			return code
 		}
@@ -88,7 +94,18 @@ func runFunctionList(args []string, stdout, stderr io.Writer) int {
 			}
 			*prefix = p
 		}
-		items, err := functionlist.Collect(*src, *prefix, rule)
+		var items []functionlist.Item
+		var err error
+		if *open {
+			sizes, serr := progress.Sizes(filepath.Join(top, "tables"))
+			if serr != nil {
+				_, _ = fmt.Fprintln(stderr, "function-list: "+serr.Error())
+				return 2
+			}
+			items, err = functionlist.CollectOpen(*src, *prefix, rule, sizes)
+		} else {
+			items, err = functionlist.Collect(*src, *prefix, rule)
+		}
 		if err != nil {
 			_, _ = fmt.Fprintln(stderr, "function-list: "+err.Error())
 			if functionlist.IsError(err) {
@@ -129,7 +146,7 @@ func runFunctionList(args []string, stdout, stderr io.Writer) int {
 
 // segmentedText renders the list of a 16-bit program: its sources and compiler come from its entry in .reddington/modules.toml,
 // and the flags override the compiler and the symbol file the banner names. The exit code is 0 when the text is there.
-func segmentedText(top, file, compiler, symbols string, stderr io.Writer) (string, int) {
+func segmentedText(top, file, compiler, symbols string, open bool, stderr io.Writer) (string, int) {
 	m, err := functionlist.FindModule(top, file)
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, "function-list: "+err.Error())
@@ -145,7 +162,11 @@ func segmentedText(top, file, compiler, symbols string, stderr io.Writer) (strin
 	if symbols == "" {
 		symbols = "orig/" + strings.TrimSuffix(m.File, filepath.Ext(m.File)) + ".SYM"
 	}
-	items, err := functionlist.CollectSegmented(top, m)
+	collect := functionlist.CollectSegmented
+	if open {
+		collect = functionlist.CollectSegmentedOpen
+	}
+	items, err := collect(top, m)
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, "function-list: "+err.Error())
 		if functionlist.IsError(err) {

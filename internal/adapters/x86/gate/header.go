@@ -7,9 +7,9 @@ import (
 	"strings"
 )
 
-// headerLine is a function header comment: "// 0x0044081d MATCH ..." or OPEN, at the start of its line. A function of a
+// headerLine is a function header comment: "// 0x0044081d MATCH ...", OPEN or STUB (checked as OPEN is), at the start of its line. A function of a
 // 16-bit program is named by segment:offset instead, as in "// 2:59cc MATCH".
-var headerLine = regexp.MustCompile(`^//\s*(?:0x([0-9a-fA-F]{8})|([0-9a-fA-F]{1,4}):([0-9a-fA-F]{4}))\s+(MATCH|OPEN)\b`)
+var headerLine = regexp.MustCompile(`^//\s*(?:0x([0-9a-fA-F]{8})|([0-9a-fA-F]{1,4}):([0-9a-fA-F]{4}))\s+(MATCH|OPEN|STUB)\b`)
 
 // headerAddress is the address a headerLine match names, in the form Function.Address uses: a 32-bit address, or
 // segment<<16 | offset.

@@ -50,6 +50,9 @@ type CodeMap struct {
 	// there is no list of them.
 	Fails    map[failKey]bool
 	HasFails bool
+	// Candidates are the starts of tables/candidates.csv, which only weaker evidence found: a header on one is not a
+	// problem.
+	Candidates map[int]bool
 	// Inline maps the address of an inline function the gate proves, none masked, to its size; nil when there is none.
 	Inline map[int]int
 }
@@ -258,6 +261,22 @@ func LoadTables(tables string, libraryStart, libraryEnd int) (*CodeMap, error) {
 				}
 				code.Fails[failKey{va, filepath.Base(r["file"])}] = true
 			}
+		}
+	}
+	candidates, err := rows(filepath.Join(tables, "candidates.csv"))
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range candidates {
+		if a := pick(r, "address", "start"); a != "" {
+			va, err := parseInt(a, 16)
+			if err != nil {
+				return nil, err
+			}
+			if code.Candidates == nil {
+				code.Candidates = map[int]bool{}
+			}
+			code.Candidates[va] = true
 		}
 	}
 	inlineRows, err := rows(filepath.Join(tables, "inline.csv"))

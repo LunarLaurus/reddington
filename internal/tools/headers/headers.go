@@ -17,7 +17,7 @@ import (
 type Header struct {
 	// VA is the function's address.
 	VA uint32
-	// State is MATCH or OPEN.
+	// State is MATCH, OPEN or STUB.
 	State string
 	// Flags are the compiler switches, empty when the line gives none.
 	Flags string
@@ -34,11 +34,28 @@ type Entry struct {
 	Header *Header
 }
 
-var headerLine = regexp.MustCompile(`^//\s*(0x[0-9a-fA-F]{8})\s+(MATCH|OPEN)\b(?:\s+flags=(.*?))?(?:\s+size=(\d+))?\s*$`)
+var headerLine = regexp.MustCompile(`^//\s*(0x[0-9a-fA-F]{8})\s+(MATCH|OPEN|STUB)\b(?:\s+flags=(.*?))?(?:\s+size=(\d+))?\s*$`)
+
+// behindToken is the gate's behind=N, which says how many bytes of the file's own code follow the function. It counts for
+// nothing here, and stands anywhere after the state.
+var behindToken = regexp.MustCompile(`\s+behind=\d+\b`)
+
+// bare is a header line without its surrounding blanks and its behind= token.
+func bare(line string) string { return behindToken.ReplaceAllString(strings.TrimSpace(line), "") }
+
+// FromAsm turns the `;` comment of an assembly source into the `//` form, so that the same parsers read its header. It
+// returns "" for a line that is not a `;` comment.
+func FromAsm(line string) string {
+	rest, ok := strings.CutPrefix(strings.TrimSpace(line), ";")
+	if !ok {
+		return ""
+	}
+	return "//" + rest
+}
 
 // Parse parses one header line, or returns nil when the line is not a header.
 func Parse(line string) *Header {
-	m := headerLine.FindStringSubmatch(strings.TrimSpace(line))
+	m := headerLine.FindStringSubmatch(bare(line))
 	if m == nil {
 		return nil
 	}
@@ -123,6 +140,28 @@ func Scan(src string) ([]Entry, error) {
 		}
 	}
 	return entries, nil
+}
+
+// ScanAsm reads every header line of every .asm file under src, in path order. A header there is a `;` comment. A file
+// with none gives no entry: not every assembly file of a project is a function's source.
+func ScanAsm(src string) ([]Entry, error) {
+	var entries []Entry
+	err := filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.EqualFold(filepath.Ext(path), ".asm") {
+			return err
+		}
+		text, err := ReadText(path)
+		if err != nil {
+			return err
+		}
+		for _, line := range Lines(text) {
+			if h := Parse(FromAsm(line)); h != nil {
+				entries = append(entries, Entry{path, h})
+			}
+		}
+		return nil
+	})
+	return entries, err
 }
 
 // ReadText reads a file as UTF-8, replacing bytes that are not valid.

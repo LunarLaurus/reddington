@@ -62,7 +62,17 @@ func FindModule(root, file string) (Module, error) {
 // it; a file with several functions names each by the file and its address and leaves the symbol out. A MATCH with no size or
 // no flags is an error.
 func CollectSegmented(root string, m Module) ([]SegItem, error) {
-	files, err := filepath.Glob(filepath.Join(root, filepath.FromSlash(m.Sources)))
+	return collectSegmented(root, m, "MATCH")
+}
+
+// CollectSegmentedOpen lists the OPEN functions in the same way, for the gate to score. One whose header gives no size or
+// no switches is left out.
+func CollectSegmentedOpen(root string, m Module) ([]SegItem, error) {
+	return collectSegmented(root, m, "OPEN")
+}
+
+func collectSegmented(root string, m Module, state string) ([]SegItem, error) {
+	files, err := headers.Glob(root, m.Sources)
 	if err != nil {
 		return nil, err
 	}
@@ -75,7 +85,7 @@ func CollectSegmented(root string, m Module) ([]SegItem, error) {
 		}
 		var matched []*headers.SegHeader
 		for _, line := range headers.Lines(text) {
-			if h := headers.ParseSegmented(line); h != nil && h.State == "MATCH" {
+			if h := headers.ParseSegmented(line); h != nil && h.State == state && (state == "MATCH" || h.HasSize && h.Flags != "") {
 				matched = append(matched, h)
 			}
 		}

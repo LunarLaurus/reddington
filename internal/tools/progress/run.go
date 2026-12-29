@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"reddington/internal/tools/headers"
+	"reddington/internal/tools/scores"
 )
 
 // Options say what to count and what to write. Empty fields take the project's defaults.
@@ -134,7 +135,7 @@ func Run(o Options, stdout, stderr io.Writer) int {
 	}
 	counted := modules.TableModule(tables, top)
 	if sources, _ := counted["sources"].(string); sources != "" { // the tables are one program's: count only its sources against them
-		files, err := filepath.Glob(filepath.Join(top, filepath.FromSlash(sources)))
+		files, err := headers.Glob(top, sources)
 		if err != nil {
 			return fail(err)
 		}
@@ -181,7 +182,7 @@ func Run(o Options, stdout, stderr io.Writer) int {
 		problems = append(problems, CheckTable(text, tableRows)...)
 	}
 	if o.Output != "" && len(problems) == 0 {
-		if err := project.writeReport(o, src, everything, entries, ghidra, code, modules, counted, site, tables); err != nil {
+		if err := project.writeReport(o, stderr, src, everything, entries, ghidra, code, modules, counted, site, tables); err != nil {
 			return fail(err)
 		}
 	}
@@ -209,7 +210,90 @@ func Run(o Options, stdout, stderr io.Writer) int {
 	return 0
 }
 
-func (p *Project) writeReport(o Options, src string, everything, entries []headers.Entry, ghidra []int, code *CodeMap, modules Modules,
+// stateReport adds the states of the main line's program to the report.
+func (p *Project) stateReport(data Obj, o Options, src, tables, program string, everything, entries []headers.Entry, ghidra []int,
+	code *CodeMap, counted map[string]any, site Obj) (Obj, error) {
+	if program == "" {
+		exe, _ := site.Get("exe")
+		program = str(exe)
+		if program == "" { // a project with no record and no module file: the score table says which program it is
+			book, err := loadScoreBook(tables)
+			if err != nil {
+				return nil, err
+			}
+			program = book.onlyProgram()
+		}
+		program = filepath.Base(program)
+	}
+	if code != nil {
+		entries, _, _ = p.OwnCode(everything, ghidra, code)
+	}
+	asm, err := headers.ScanAsm(src)
+	if err != nil {
+		return nil, err
+	}
+	if sources := str(counted["sources"]); sources != "" { // the assembly beside the sources of the tables' program
+		files, err := headers.Glob(o.Root, asmPattern(sources))
+		if err != nil {
+			return nil, err
+		}
+		mine := map[string]bool{}
+		for _, f := range files {
+			mine[filepath.Clean(f)] = true
+		}
+		var kept []headers.Entry
+		for _, e := range asm {
+			if mine[filepath.Clean(e.Path)] {
+				kept = append(kept, e)
+			}
+		}
+		asm = kept
+	}
+	var claims []claim
+	for _, group := range []struct {
+		entries []headers.Entry
+		asm     bool
+	}{{entries, false}, {asm, true}} {
+		for _, e := range group.entries {
+			if h := e.Header; h != nil {
+				claims = append(claims, claim{address: "0x" + hex8(int(h.VA)), state: h.State, path: e.Path, asm: group.asm})
+			}
+		}
+	}
+	book, err := loadScoreBook(tables)
+	if err != nil {
+		return nil, err
+	}
+	all, err := book.standings(program, claims)
+	if err != nil {
+		return nil, err
+	}
+	var starts []string
+	var own map[string]bool // nil: every claim is the program's own
+	if code != nil {
+		own = map[string]bool{}
+		for _, c := range claims {
+			own[scores.Key(program, c.address)] = true
+		}
+		for _, f := range code.Functions {
+			key := scores.Key(program, "0x"+hex8(f.VA))
+			if f.Part == "program" {
+				starts, own[key] = append(starts, key), true
+			} else {
+				delete(own, key) // a library function is counted with its library
+			}
+		}
+	} else {
+		for _, a := range ghidra {
+			if a < p.LibraryStart {
+				starts = append(starts, scores.Key(program, "0x"+hex8(a)))
+			}
+		}
+	}
+	return p.addStates(data, all, program, starts, own), nil
+}
+
+func (p *Project) writeReport(o Options, stderr io.Writer, src string, everything, entries []headers.Entry, ghidra []int, code *CodeMap, modules Modules,
 	counted map[string]any, site Obj, tables string) error {
 	commit := o.Commit
 	if commit == "" {
@@ -230,6 +314,10 @@ func (p *Project) writeReport(o Options, src string, everything, entries []heade
 		return err
 	}
 	data := p.Report(everything, ghidra, commit, generated, code, queue, site)
+	tablesProgram, _ := counted["file"].(string)
+	if data, err = p.stateReport(data, o, src, tables, tablesProgram, everything, entries, ghidra, code, counted, site); err != nil {
+		return err
+	}
 	sizes := map[int]int{}
 	for _, e := range entries {
 		if e.Header != nil && e.Header.HasSize && e.Header.Size != 0 {
@@ -243,7 +331,6 @@ func (p *Project) writeReport(o Options, src string, everything, entries []heade
 		return err
 	}
 	data = append(data, KV{"documents", docs})
-	tablesProgram, _ := counted["file"].(string)
 	programs, err := p.ProgramsReport(modules, o.Root, tablesProgram)
 	if err != nil {
 		return err
@@ -252,5 +339,14 @@ func (p *Project) writeReport(o Options, src string, everything, entries []heade
 	if err := os.MkdirAll(filepath.Dir(o.Output), 0o755); err != nil { //nolint:gosec // G301: a folder of the project
 		return err
 	}
-	return os.WriteFile(o.Output, []byte(Dump(data)), 0o644) //nolint:gosec // G306: a file to publish
+	text := Dump(data)
+	if len(text) > publishLimit {
+		dropEmptyTails(data)
+		text = Dump(data)
+		if len(text) > publishLimit {
+			_, _ = fmt.Fprintf(stderr, "progress: %s is %d bytes, over the %d that publishing takes\n", o.Output, len(text),
+				publishLimit)
+		}
+	}
+	return os.WriteFile(o.Output, []byte(text), 0o644) //nolint:gosec // G306: a file to publish
 }

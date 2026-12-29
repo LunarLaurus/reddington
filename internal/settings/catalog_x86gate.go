@@ -164,6 +164,9 @@ var (
 	// X86CSV writes the gate table.
 	X86CSV = define(Spec{Key: "x86gate.csv", Command: "reddington-x86gate", Flag: "csv", FlagOnly: "a per-run output path",
 		Help: "also write the gate table, for a repository's progress page"})
+	// X86Scores writes the score table.
+	X86Scores = define(Spec{Key: "x86gate.scores", Command: "reddington-x86gate", Flag: "scores", FlagOnly: "a per-run output path",
+		Help: "also record each function's score in this table (tables/scores.csv), and the hand-written sign of each assembly source in asm.csv beside it"})
 	// X86InlineCSV writes the inline functions table.
 	X86InlineCSV = define(Spec{Key: "x86gate.inline_csv", Command: "reddington-x86gate", Flag: "inline-csv", FlagOnly: "a per-run output path",
 		Help: "also write the inline functions the compiler wrote that SAME functions proved equal to the target"})

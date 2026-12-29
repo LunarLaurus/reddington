@@ -111,6 +111,7 @@ reddington-landing --batch <rounds output> --release-tag v1.2.3 ...   # land fle
 reddington-release verify --file release.json --root-key root.pub --release-key release.pub   # check a signed release
 reddington-tools progress --status STATUS.md       # a project's figures, checked against its source headers
 reddington-tools function-list --check             # the committed function list is current
+reddington tools function-list --open --write --out open.toml   # the OPEN functions, for regress --scores to score
 reddington-tools public-check --history            # nothing that must not be public, in any commit
 reddington-x86gate <command> ...                   # the x86 function gate: regress, libmatch, rounds and more
 ```
