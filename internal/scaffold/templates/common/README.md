@@ -21,11 +21,11 @@ gate checks each such reference against the original.
 | `ghidra_functions.txt` | every function start Ghidra finds in `@@EXE@@`; progress is counted against it |
 | `docs/TOOLCHAIN.md` | the compiler, and how it was identified |
 | `orig/` | put `@@EXE@@` here; it is never committed |
-| `site/`, `tools/progress.py` | the progress page and its check |
+| `site/` | the progress page |
 
 ## Checking a function
 
-With Reddington's x86 gate and @@PRODUCT@@:
+With Reddington's x86 gate and the compiler (@@PRODUCT@@):
 
 ```sh
 reddington-x86gate regress --target orig/@@EXE@@ \
@@ -47,5 +47,5 @@ Work is handed in as Reddington's [working on a project][guide] describes.
 reddington tools progress --status STATUS.md --output site/progress.json
 ```
 
-`.github/workflows/pages.yml` runs this with the Reddington release it pins by version and SHA-256. `tools/progress.py`
-counts the same figures without Reddington, and `check.yml` runs it.
+`.github/workflows/pages.yml` and `check.yml` run Reddington at the release they pin by version and SHA-256. The
+pre-commit hook (`git config core.hooksPath .githooks`) needs `reddington` on PATH and refuses a commit without it.

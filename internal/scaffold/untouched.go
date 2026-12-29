@@ -64,11 +64,13 @@ func parseWritten(data []byte) map[string]string {
 type Untouched struct {
 	// Changed are the files written again.
 	Changed []string
+	// Removed are the retired scripts deleted: Reddington's own commands do their work.
+	Removed []string
 	// Kept are the files that differ from the template and were left alone.
 	Kept []string
 	// Held are the files left as they were although unedited, because one they work with is in Kept.
 	Held []string
-	// HeldFor is the kept file that holds them back; empty when Held is.
+	// HeldFor is the first file that holds one of them back; empty when Held is.
 	HeldFor string
 	// NoRecord says the project had no WrittenFile.
 	NoRecord bool
@@ -146,7 +148,35 @@ func RefreshUntouched(dir string, check bool) (Untouched, error) {
 		}
 		res.Changed = append(res.Changed, name)
 	}
+	unchanged, edited, err := findRetired(root, options, recorded)
+	if err != nil {
+		return res, err
+	}
+	res.Kept = append(res.Kept, edited...)
 	res.holdPage()
+	res.holdCallers()
+	after := map[string][]byte{}
+	for _, name := range res.Changed {
+		after[name] = want[name]
+	}
+	remove, held, err := stillNamed(root, unchanged, after)
+	if err != nil {
+		return res, err
+	}
+	for _, name := range unchanged {
+		if user, ok := held[name]; ok {
+			res.Held = append(res.Held, name)
+			if res.HeldFor == "" {
+				res.HeldFor = user
+			}
+		}
+	}
+	res.Removed = remove
+	if !check {
+		if err := removeRetired(root, remove, recorded); err != nil {
+			return res, err
+		}
+	}
 	for _, name := range res.Changed {
 		if check {
 			break
@@ -175,12 +205,9 @@ func (u *Untouched) holdPage() {
 	if kept < 0 {
 		return
 	}
-	// The publishing workflow counts with reddington itself, so a project whose own tools/progress.py is kept also keeps
-	// the workflow that runs it: its page would otherwise lose what that script counts.
-	ownCounter := slices.Contains(u.Kept, "tools/progress.py")
 	var changed []string
 	for _, name := range u.Changed {
-		if onPage(name) || ownCounter && name == ".github/workflows/pages.yml" {
+		if onPage(name) {
 			u.Held = append(u.Held, name)
 		} else {
 			changed = append(changed, name)

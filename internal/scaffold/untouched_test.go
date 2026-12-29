@@ -14,26 +14,31 @@ import (
 func TestAnEditedCounterKeepsTheWorkflowThatRunsIt(t *testing.T) {
 	res := Untouched{Changed: []string{".github/workflows/pages.yml", ".github/workflows/check.yml"},
 		Kept: []string{"tools/progress.py"}}
-	res.holdPage()
-	if !slices.Equal(res.Held, []string{".github/workflows/pages.yml"}) ||
-		!slices.Equal(res.Changed, []string{".github/workflows/check.yml"}) {
+	res.holdCallers()
+	slices.Sort(res.Held)
+	if !slices.Equal(res.Held, []string{".github/workflows/check.yml", ".github/workflows/pages.yml"}) ||
+		len(res.Changed) != 0 || res.HeldFor != "tools/progress.py" {
 		t.Errorf("%+v", res)
 	}
 	site := Untouched{Changed: []string{".github/workflows/pages.yml"}, Kept: []string{"site/main.js"}}
-	if site.holdPage(); len(site.Held) != 0 {
+	if site.holdCallers(); len(site.Held) != 0 {
 		t.Errorf("an edited page does not hold the workflow back: %+v", site)
 	}
 }
 
-// The workflow downloads one named release and checks it against a hash written beside the name.
-func TestThePublishingWorkflowPinsOneRelease(t *testing.T) {
-	body, err := templates.ReadFile("templates/common/.github/workflows/pages.yml")
-	if err != nil {
+// Each workflow downloads one named release and checks it against a hash written beside the name.
+func TestTheWorkflowsPinOneRelease(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "out")
+	if _, err := Write(dir, options(t, "msvc-5.0-sp3")); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`(?m)^ +VERSION: v[0-9]+\.[0-9]+\.[0-9]+$`, `(?m)^ +SHA256: [0-9a-f]{64}$`, `sha256sum -c -`} {
-		if !regexp.MustCompile(want).Match(body) {
-			t.Errorf("pages.yml lacks %s", want)
+	for _, name := range []string{".github/workflows/check.yml", ".github/workflows/pages.yml"} {
+		body := read(t, dir, name)
+		for _, want := range []string{`(?m)^ +VERSION: v[0-9]+[.][0-9]+[.][0-9]+$`, `(?m)^ +SHA256: [0-9a-f]{64}$`,
+			`sha256sum -c -`} {
+			if !regexp.MustCompile(want).MatchString(body) {
+				t.Errorf("%s lacks %s", name, want)
+			}
 		}
 	}
 }
@@ -141,7 +146,7 @@ func TestAProjectFromBeforeTheRecordIsReadAgainstTheEarlierTemplates(t *testing.
 	const (
 		skill  = ".claude/skills/reddington/SKILL.md"
 		page   = ".github/workflows/check.yml"
-		edited = "tools/public_check.py"
+		edited = ".githooks/commit-msg"
 	)
 	dir := t.TempDir()
 	record := "id = \"x\"\ntitle = \"X\"\npublisher = \"P\"\nbuild = \"1\"\nrights = \"P\"\nowner = \"o\"\nprefix = \"x\"\n" +
@@ -221,17 +226,6 @@ func TestAPageFromBeforeThisVersionIsRefreshedWithoutARecord(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, filepath.FromSlash(name)), out[name], 0o600); err != nil {
 			t.Fatal(err)
 		}
-	}
-	// The script the page's report comes from did not change, and a project with a page has it.
-	_, want, err := ownedContent(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(filepath.Join(dir, "tools"), 0o750); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "tools", "progress.py"), want["tools/progress.py"], 0o600); err != nil {
-		t.Fatal(err)
 	}
 	res, err := RefreshUntouched(dir, true)
 	if err != nil {

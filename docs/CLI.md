@@ -112,8 +112,12 @@ values in `.reddington/scaffold.toml`.
 - It writes a file only while the file is as Reddington wrote it. The scaffold records each file's SHA-256 in
   `.reddington/written.sha256` (line ends taken as LF). Commit that file.
 - A file a person changed or removed is kept, and named in the report. So is a symlink.
-- The progress page works only as a whole: the files under `site/` and every `tools/progress.py`. When one of them is
-  kept, the others are left as they are too, and the report names the file that holds them back.
+- The progress page works only as a whole: the files under `site/`. When one of them is kept, the others are left as
+  they are too, and the report names the file that holds them back.
+- A script an earlier template wrote (`tools/function_list.py`, `tools/progress.py`, `tools/public_check.py`,
+  `tools/publish_pages.py` and each program's `tools/progress.py`) is removed while it is as Reddington wrote it:
+  `reddington tools` does its work. It stays while a workflow, a hook or a file in `tools/` that stays still names it,
+  and a script a person edited also keeps the workflow or hook that ran it.
 - A project scaffolded before the hashes were recorded needs no step of its own. A file that equals what an earlier
   template would have written for this project is taken as Reddington's and written again, and the record is made. A
   file that matches no version is kept, and a missing file stays missing.

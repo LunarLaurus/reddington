@@ -146,17 +146,12 @@ func putFiles(t *testing.T, dir string, files map[string]string) {
 	}
 }
 
-// drawPage runs the project's tools/progress.py, then draws the report with the project's site/main.js.
+// drawPage counts the project, then draws the report with the project's site/main.js.
 func drawPage(t *testing.T, dir string) pageResult {
 	t.Helper()
-	python, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("python3 is not installed")
-	}
 	reportFile := filepath.Join(t.TempDir(), "progress.json")
-	if b, err := exec.Command(python, "-I", filepath.Join(dir, "tools", "progress.py"), "--output", reportFile,
-		"--commit", "abc", "--generated", "now").CombinedOutput(); err != nil {
-		t.Fatalf("progress.py: %v\n%s", err, b)
+	if _, errs, code := toolIn(t, dir, "progress", "--output", reportFile, "--commit", "abc", "--generated", "now"); code != 0 {
+		t.Fatalf("progress: exit %d\n%s", code, errs)
 	}
 	return drawReport(t, dir, reportFile)
 }
@@ -422,8 +417,7 @@ func TestEveryProjectsPageHasEverySectionAndSaysWhyOneIsEmpty(t *testing.T) {
 			if strings.Join(p.Names, " ") != strings.Join(sectionNames, " ") {
 				t.Fatalf("sections %v, want %v", p.Names, sectionNames)
 			}
-			// The states are only in a report that `reddington tools progress` wrote, and this one is the project's script's.
-			c.want["states"] = [2]string{"written without them", ""}
+			c.want["states"] = [2]string{"", "data"} // every report counts them
 			for _, name := range sectionNames {
 				wantSection(t, p, name, c.want[name][0], c.want[name][1] == "data")
 			}
@@ -550,21 +544,21 @@ func TestWhatTheWorkshopDoesBeyondTheTemplateIsRecordedValues(t *testing.T) {
 	if err != nil || len(changed) != 0 {
 		t.Errorf("a refreshed project is current: %v, %v", changed, err)
 	}
-	// The scaffolded STATUS.md has no such table, so progress.py exits 1 and prints the line it wants there. The exit
+	// The scaffolded STATUS.md has no such table, so the check exits 1 and prints the line it wants there. The exit
 	// status says nothing about what is checked here, the text of that line, so it is ignored.
-	out, _ := exec.Command("python3", "-I", filepath.Join(dir, "tools", "progress.py"), "--status",
-		filepath.Join(dir, "STATUS.md")).CombinedOutput()
-	if !strings.Contains(string(out), "or inline and proved by the gate") {
+	stdout, errs, _ := toolIn(t, dir, "progress", "--status", filepath.Join(dir, "STATUS.md"))
+	out := stdout + errs
+	if !strings.Contains(out, "or inline and proved by the gate") {
 		t.Errorf("with inline.csv the status table says what the inline count is:\n%s", out)
 	}
 }
 
 func TestAProjectWithoutInlineProofsKeepsTheStatusTableAsItWas(t *testing.T) {
 	dir := loveProject(t)
-	out, _ := exec.Command("python3", "-I", filepath.Join(dir, "tools", "progress.py"), "--status",
-		filepath.Join(dir, "STATUS.md")).CombinedOutput()
-	if strings.Contains(string(out), "inline and proved") ||
-		!strings.Contains(string(out), "| part | functions | bytes | MATCH in a header line | of these `check.py` passes | figures |") {
+	stdout, errs, _ := toolIn(t, dir, "progress", "--status", filepath.Join(dir, "STATUS.md"))
+	out := stdout + errs
+	if strings.Contains(out, "inline and proved") ||
+		!strings.Contains(out, "| part | functions | bytes | MATCH in a header line | of these `check.py` passes | figures |") {
 		t.Errorf("a project without tables/inline.csv has the plain header:\n%s", out)
 	}
 }
@@ -591,7 +585,7 @@ func TestTheOwnedSectionsOfThePageAreNeverHiddenInTheTemplate(t *testing.T) {
 }
 
 func TestNothingOfOneProjectIsWrittenIntoTheTemplate(t *testing.T) {
-	for _, name := range []string{"site/main.js", "site/index.html", "tools/progress.py", "tools/function_list.py",
+	for _, name := range []string{"site/main.js", "site/index.html",
 		".github/workflows/check.yml"} {
 		body, err := templates.ReadFile("templates/common/" + name)
 		if err != nil {

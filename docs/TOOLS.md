@@ -129,7 +129,6 @@ case), in the main line, the parts, the history and the function list. A 16-bit 
   limit each, in report order. `function_files` then names them, and each module has `rows`, `[file, first row, count]`,
   in place of `functions`; rows may run into the next file. The page of this version fetches them when a source file is
   opened or searched. A later, smaller report removes the files. A report under the limit is one file, as before.
-  `tools/progress.py` does not split.
 - The project's constants come from `.reddington/scaffold.toml`: `prefix`, `code_end` (the first run-time library address),
   `runtime_label` and `[basis]`; `--prefix` and `--library-start` give them on the command line. Two optional keys carry what
   a hand-written script had in its code: `library_end` (the last library address; function starts after it are import thunks;

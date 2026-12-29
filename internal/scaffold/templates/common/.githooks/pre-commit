@@ -1,3 +1,9 @@
 #!/bin/sh
-python3 -I "$(git rev-parse --show-toplevel)/tools/public_check.py" --staged || exit 1
+if ! command -v reddington >/dev/null 2>&1; then
+    echo "pre-commit: reddington is not installed, so nothing can be checked and the commit is refused." >&2
+    echo "Install it from https://github.com/LunarLaurus/reddington/releases, put it on PATH as reddington," >&2
+    echo "and commit again." >&2
+    exit 1
+fi
+reddington tools public-check --staged || exit 1
 exec sh "$(dirname "$0")/private-guard.sh" --staged

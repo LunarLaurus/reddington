@@ -51,8 +51,8 @@ func TestScaffoldWritesASecondProgramFromProgram(t *testing.T) {
 	}
 	stdout.Reset()
 	if code := run([]string{"scaffold", "--refresh", out, "--check"}, &stdout, &stderr, gate.ExecRunner{}); code != 0 ||
-		!strings.Contains(stdout.String(), "PASS: the template's 15 files are current") {
-		t.Fatalf("refresh --check of the new project (14 owned files and the program's progress.py): exit %d, %q %s",
+		!strings.Contains(stdout.String(), "PASS: the template's 10 files are current") {
+		t.Fatalf("refresh --check of the new project: exit %d, %q %s",
 			code, stdout.String(), stderr.String())
 	}
 }

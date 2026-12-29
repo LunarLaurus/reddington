@@ -162,20 +162,16 @@ func runRefresh(dir string, check bool, stdout, stderr io.Writer) int {
 	if err != nil {
 		return usageError(stderr, "scaffold: "+err.Error())
 	}
-	total, err := scaffold.RefreshedFiles(dir)
-	if err != nil {
-		return usageError(stderr, "scaffold: "+err.Error())
-	}
 	switch {
 	case check && len(changed) > 0:
 		_, _ = fmt.Fprintf(stdout, "FAIL: %d of the template's files differ: %s; run scaffold --refresh %s\n", len(changed),
 			strings.Join(changed, ", "), dir)
 		return 1
 	case check:
-		_, _ = fmt.Fprintf(stdout, "PASS: the template's %d files are current\n", total)
+		_, _ = fmt.Fprintf(stdout, "PASS: the template's %d files are current\n", len(scaffold.Owned))
 	default:
-		_, _ = fmt.Fprintf(stdout, "scaffold: refreshed %d of the template's %d files: %s\n", len(changed), total,
-			strings.Join(changed, ", "))
+		_, _ = fmt.Fprintf(stdout, "scaffold: refreshed or removed %d files (the template has %d): %s\n", len(changed),
+			len(scaffold.Owned), strings.Join(changed, ", "))
 	}
 	return 0
 }

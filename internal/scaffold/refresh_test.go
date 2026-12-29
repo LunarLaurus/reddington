@@ -68,7 +68,7 @@ func TestTheCheckNamesEveryFileThatDiffersAndAMissingOne(t *testing.T) {
 	if _, err := Write(dir, options(t, "msvc-5.0-sp3")); err != nil {
 		t.Fatal(err)
 	}
-	for name, body := range map[string]string{"site/main.js": "// old\n", "tools/progress.py": "# old\n"} {
+	for name, body := range map[string]string{"site/main.js": "// old\n", "site/style.css": "/* old */\n"} {
 		if err := os.WriteFile(filepath.Join(dir, filepath.FromSlash(name)), []byte(body), 0o644); err != nil {
 			t.Fatal(err)
 		}
@@ -80,7 +80,7 @@ func TestTheCheckNamesEveryFileThatDiffersAndAMissingOne(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(changed, " "); got != ".githooks/pre-push site/main.js tools/progress.py" {
+	if got := strings.Join(changed, " "); got != ".githooks/pre-push site/main.js site/style.css" {
 		t.Fatalf("the check names %q; want the two edited files and the deleted one", got)
 	}
 	if _, err := os.Stat(filepath.Join(dir, ".githooks", "pre-push")); err == nil {
@@ -189,16 +189,12 @@ func TestRefreshNeedsTheRecordedValues(t *testing.T) {
 }
 
 func TestANewProjectPassesItsOwnPublicCheck(t *testing.T) {
-	python, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("python3 is not installed")
-	}
 	dir := filepath.Join(t.TempDir(), "out")
 	if _, err := Write(dir, options(t, "msvc-5.0-sp3")); err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range []string{".githooks/pre-commit", ".githooks/pre-push", ".githooks/commit-msg",
-		".githooks/private-guard.sh", ".github/workflows/check.yml", "tools/public_check.py"} {
+		".githooks/private-guard.sh", ".github/workflows/check.yml"} {
 		if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(name))); err != nil {
 			t.Errorf("%s was not written", name)
 		}
@@ -206,17 +202,12 @@ func TestANewProjectPassesItsOwnPublicCheck(t *testing.T) {
 	if !strings.Contains(read(t, dir, ".gitignore"), "/.public-check-local") {
 		t.Error(".gitignore does not keep the private pattern file out")
 	}
-	out, err := exec.Command(python, "-I", filepath.Join(dir, "tools", "public_check.py"), "--dir", dir).CombinedOutput()
-	if err != nil {
-		t.Fatalf("public_check.py --dir on a new project: %v\n%s", err, out)
+	if out, errs, code := toolIn(t, dir, "public-check", "--dir", dir); code != 0 {
+		t.Fatalf("public-check --dir on a new project: exit %d\n%s%s", code, out, errs)
 	}
 }
 
 func TestThePublicCheckRefusesAGameFileByItsRecordedHash(t *testing.T) {
-	python, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("python3 is not installed")
-	}
 	dir := filepath.Join(t.TempDir(), "out")
 	if _, err := Write(dir, options(t, "msvc-5.0-sp3")); err != nil {
 		t.Fatal(err)
@@ -232,8 +223,7 @@ func TestThePublicCheckRefusesAGameFileByItsRecordedHash(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "notes.txt"), game, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	out, err := exec.Command(python, "-I", filepath.Join(dir, "tools", "public_check.py"), "--dir", dir).CombinedOutput()
-	if err == nil {
-		t.Fatalf("a file with a recorded game hash passed:\n%s", out)
+	if out, errs, code := toolIn(t, dir, "public-check", "--dir", dir); code != 1 {
+		t.Fatalf("a file with a recorded game hash: exit %d\n%s%s", code, out, errs)
 	}
 }

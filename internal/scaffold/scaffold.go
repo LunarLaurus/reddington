@@ -90,7 +90,7 @@ type Options struct {
 // Program is another game program of the same repository. Its files live under programs/<Prefix>/: src/ for its sources
 // (named <Prefix>_<address>.cpp), ghidra_functions.txt for its function starts and tables/ for its curated tables, so
 // that its addresses, which may be the same as the target's, never mix with the target's. .reddington/modules.toml
-// names it as a game program, which tools/progress.py counts on its own.
+// names it as a game program, which "reddington tools progress" counts on its own.
 type Program struct {
 	Title   string // for example "Legends of Aranna"
 	Prefix  string // its source prefix and folder below programs/
@@ -285,7 +285,7 @@ func programPrefixProblem(prefix string) string {
 	return ""
 }
 
-// codeBytes is the figure tools/progress.py computes before the library is separated: from the first function start below
+// codeBytes is the figure "reddington tools progress" computes before the library is separated: from the first function start below
 // the end of the code section to that end.
 func (o *Options) codeBytes() uint32 {
 	for _, a := range o.Ghidra {
@@ -363,9 +363,6 @@ func Write(dir string, o Options) (Result, error) {
 	for _, name := range Owned {
 		hashes[name] = contentHash(out[name])
 	}
-	for _, p := range o.Programs {
-		hashes[programProgressFile(p)] = contentHash(out[programProgressFile(p)])
-	}
 	out[WrittenFile] = marshalWritten(hashes)
 
 	for name, body := range out {
@@ -385,7 +382,7 @@ func Write(dir string, o Options) (Result, error) {
 
 // writePrograms adds the files of the other programs to out: each program's folder (an empty src/ and its function
 // starts) and .reddington/modules.toml, which names the target and every other program as confirmed game programs with
-// their compiler, tables and sources, so that tools/progress.py counts each on its own. A later
+// their compiler, tables and sources, so that "reddington tools progress" counts each on its own. A later
 // "reddington-x86gate survey" keeps those fields for each program its folder holds under the same name and drops the
 // entry of a program the folder lacks.
 func writePrograms(o Options, out map[string][]byte) error {
@@ -402,11 +399,6 @@ func writePrograms(o Options, out map[string][]byte) error {
 		}
 		out[dir+"/ghidra_functions.txt"] = []byte(list.String())
 		out[dir+"/src/.gitkeep"] = nil
-		progress, err := programProgress(p)
-		if err != nil {
-			return err
-		}
-		out[programProgressFile(p)] = progress
 		file.Modules = append(file.Modules, survey.Entry{File: p.Target.Name, Format: "pe", Kind: "game", Confirmed: true,
 			Why: "another game program of the repository, given to the scaffold", Description: p.Title,
 			CodeBytes: int(p.Target.CodeEnd - p.Target.CodeStart), Uses: []string{}, Notices: []string{},
@@ -420,30 +412,20 @@ func writePrograms(o Options, out map[string][]byte) error {
 	return nil
 }
 
-// programProgressFile is where a program's own tools/progress.py goes.
+// programProgressFile is where an earlier template wrote a program's own tools/progress.py.
 func programProgressFile(p Program) string { return programDir(p) + "/tools/progress.py" }
 
-// programProgress is tools/progress.py for a program: the template filled with the program's prefix, executable and
-// code end. The script counts the folder above its tools/, so programs/<prefix>/tools/progress.py counts the program's
-// src/, ghidra_functions.txt and tables/ with the program's own file names and library start, as the target's copy
-// counts the repository's. The template's other values are not used by that file; one left unfilled is an error.
-func programProgress(p Program) ([]byte, error) {
-	body, err := templates.ReadFile("templates/common/tools/progress.py")
-	if err != nil {
-		return nil, fmt.Errorf("scaffold: template tools/progress.py: %w", err)
-	}
-	out, err := fill(map[string][]byte{"tools/progress.py": body}, programValues(p))
-	if err != nil {
-		return nil, err
-	}
-	return out["tools/progress.py"], nil
-}
-
-// programValues are the values of a program's own tools/progress.py.
+// programValues are the values that script was filled with.
 func programValues(p Program) *strings.Replacer {
 	return strings.NewReplacer("@@PREFIX@@", p.Prefix, "@@EXE@@", p.Target.Name,
 		"@@CODE_END@@", fmt.Sprintf("0x%X", p.Target.CodeEnd))
 }
+
+// The release the scaffolded workflows download, and the SHA-256 of its linux-amd64 binary.
+const (
+	releaseVersion = "v0.108.0"
+	releaseSHA256  = "d23a8cbc411bdbbf029d90d8b6a9ed846fba6c0999a0a9f259decb90609e98e3"
+)
 
 // values are the template values of a project.
 func values(o Options, codeBytes uint32) *strings.Replacer {
@@ -455,6 +437,7 @@ func values(o Options, codeBytes uint32) *strings.Replacer {
 		"@@SHA256@@", o.Target.SHA256, "@@SIZE@@", thousands(size),
 		"@@CODE_END@@", fmt.Sprintf("0x%X", o.Target.CodeEnd), "@@CODE_BYTES@@", thousands(uint64(codeBytes)),
 		"@@GHIDRA_COUNT@@", strconv.Itoa(len(o.Ghidra)), "@@EXTRA_CHECKS@@", extraChecks(o.ExtraChecks),
+		"@@REDDINGTON_VERSION@@", releaseVersion, "@@REDDINGTON_SHA256@@", releaseSHA256,
 	)
 }
 
@@ -512,7 +495,7 @@ func Families() []string {
 	return out
 }
 
-// thousands writes n with commas, as tools/progress.py does.
+// thousands writes n with commas, as "reddington tools progress" does.
 func thousands(n uint64) string {
 	s := strconv.FormatUint(n, 10)
 	for i := len(s) - 3; i > 0; i -= 3 {

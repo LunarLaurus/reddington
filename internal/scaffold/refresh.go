@@ -33,15 +33,11 @@ var Owned = []string{
 	"site/index.html",
 	"site/main.js",
 	"site/style.css",
-	"tools/function_list.py",
-	"tools/progress.py",
-	"tools/public_check.py",
-	"tools/publish_pages.py",
 }
 
 // recordHeader opens the record, so whoever reads it knows what it is for.
 const recordHeader = `# The values reddington-x86gate scaffold filled into the template. "reddington-x86gate scaffold --refresh" writes the
-# template's own files (site/, tools/progress.py and the others) again from them; to change one of those files for this
+# template's own files (site/, the workflows and the others) again from them; to change one of those files for this
 # project, change a value here and refresh. Every other file belongs to the project.
 `
 
@@ -58,8 +54,8 @@ type record struct {
 	Compiler  string `toml:"compiler"`
 	Exe       string `toml:"exe"`
 	CodeEnd   string `toml:"code_end"`
-	// SHA256 are the hashes of the game's files, the target's first, which tools/public_check.py refuses to see
-	// committed. A project with more than one game file lists each.
+	// SHA256 are the hashes of the game's files, the target's first, which "reddington tools public-check" refuses to
+	// see committed. A project with more than one game file lists each.
 	SHA256 []string `toml:"sha256"`
 	// RuntimeLabel is how the page names the compiler's run-time library; the generic label when empty.
 	RuntimeLabel string `toml:"runtime_label,omitempty"`
@@ -192,18 +188,9 @@ func recordedOptions(dir string) (Options, error) {
 	return r.options()
 }
 
-// RefreshedFiles is how many files Refresh checks in the project in dir: the template's own (Owned) and each other
-// program's tools/progress.py.
-func RefreshedFiles(dir string) (int, error) {
-	o, err := recordedOptions(dir)
-	if err != nil {
-		return 0, err
-	}
-	return len(Owned) + len(o.Programs), nil
-}
-
 // Refresh writes the template's own files of the project in dir again from its recorded values, and returns those that
-// change. With check it writes nothing: a project is current when the list is empty.
+// change, with the retired scripts it removes. With check it writes nothing: a project is current when the list is
+// empty.
 func Refresh(dir string, check bool) ([]string, error) {
 	names, out, err := ownedContent(dir)
 	if err != nil {
@@ -227,14 +214,45 @@ func Refresh(dir string, check bool) ([]string, error) {
 			return nil, err
 		}
 	}
+	o, err := recordedOptions(dir)
+	if err != nil {
+		return nil, err
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	raw, err := root.ReadFile(WrittenFile)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("scaffold: read %s: %w", WrittenFile, err)
+	}
+	recorded := parseWritten(raw)
+	unchanged, _, err := findRetired(root, o, recorded)
+	if err != nil {
+		return nil, err
+	}
+	remove, _, err := stillNamed(root, unchanged, out)
+	if err != nil {
+		return nil, err
+	}
+	changed = append(changed, remove...)
 	if !check {
+		if err := removeRetired(root, remove, recorded); err != nil {
+			return nil, err
+		}
 		hashes := map[string]string{}
 		for _, name := range names {
 			hashes[name] = contentHash(out[name])
 		}
-		p := filepath.Join(dir, filepath.FromSlash(WrittenFile))
-		if err := os.WriteFile(p, marshalWritten(hashes), 0o644); err != nil { //nolint:gosec // G306: a shared repository
-			return nil, err
+		// A retired script that stays keeps its line, so that a later refresh can still tell whether it is a person's.
+		for _, name := range retiredNames(o) {
+			if sum, ok := recorded[name]; ok {
+				hashes[name] = sum
+			}
+		}
+		if err := root.WriteFile(WrittenFile, marshalWritten(hashes), 0o644); err != nil {
+			return nil, fmt.Errorf("scaffold: write %s: %w", WrittenFile, err)
 		}
 	}
 	sort.Strings(changed)
@@ -259,14 +277,5 @@ func ownedContent(dir string) ([]string, map[string][]byte, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	names := append([]string{}, Owned...)
-	for _, p := range o.Programs { // each program's own tools/progress.py is the template's too
-		body, err := programProgress(p)
-		if err != nil {
-			return nil, nil, err
-		}
-		out[programProgressFile(p)] = body
-		names = append(names, programProgressFile(p))
-	}
-	return names, out, nil
+	return append([]string{}, Owned...), out, nil
 }

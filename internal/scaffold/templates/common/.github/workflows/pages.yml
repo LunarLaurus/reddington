@@ -2,7 +2,8 @@ name: pages
 
 # Regenerates the progress report from the source headers and publishes the static site in site/ to the gh-pages branch.
 # The same two commands run by hand give the same result: reddington tools progress --output, then
-# tools/publish_pages.py --push. Reddington is downloaded at the release pinned below and checked against its SHA-256.
+# reddington tools publish-pages --push. Reddington is downloaded at the release pinned below and checked against its
+# SHA-256.
 
 on:
   push:
@@ -15,8 +16,6 @@ on:
       - '.reddington/**'
       - 'docs/**'
       - 'STATUS.md'
-      - 'tools/progress.py'
-      - 'tools/publish_pages.py'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 
@@ -41,8 +40,8 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
       - name: Get Reddington
         env:
-          VERSION: v0.103.0
-          SHA256: cafdbad1a5daf396d3d9f92b20ef33a1ab37027b520b5d3ae534117ee8f91f0a
+          VERSION: @@REDDINGTON_VERSION@@
+          SHA256: @@REDDINGTON_SHA256@@
         run: |
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/reddington" \
             "https://github.com/LunarLaurus/reddington/releases/download/$VERSION/reddington-$VERSION-linux-amd64"
@@ -55,4 +54,4 @@ jobs:
       - name: Publish to gh-pages
         env:
           REMOTE: https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git
-        run: python3 -I tools/publish_pages.py --push --remote "$REMOTE"
+        run: '"$RUNNER_TEMP/reddington" tools publish-pages --push --remote "$REMOTE"'

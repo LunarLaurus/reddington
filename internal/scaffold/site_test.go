@@ -27,21 +27,16 @@ type page struct {
 	Segments [][][]string `json:"segments"`
 }
 
-// render runs progress.py on the project and the page's functions on its report.
+// render counts the project and runs the page's functions on its report.
 func render(t *testing.T, dir string) page {
 	t.Helper()
-	python, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("python3 is not installed")
-	}
 	node, err := exec.LookPath("node")
 	if err != nil {
 		t.Skip("node is not installed")
 	}
 	report := filepath.Join(t.TempDir(), "progress.json")
-	if b, err := exec.Command(python, "-I", filepath.Join(dir, "tools", "progress.py"), "--output", report,
-		"--commit", "abc", "--generated", "now").CombinedOutput(); err != nil {
-		t.Fatalf("progress.py: %v\n%s", err, b)
+	if _, errs, code := toolIn(t, dir, "progress", "--output", report, "--commit", "abc", "--generated", "now"); code != 0 {
+		t.Fatalf("progress: exit %d\n%s", code, errs)
 	}
 	script := filepath.Join(t.TempDir(), "page.js")
 	if err := os.WriteFile(script, []byte(pageScript), 0o644); err != nil {

@@ -1,9 +1,7 @@
 package scaffold
 
 import (
-	"io/fs"
 	"os"
-	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -15,10 +13,9 @@ import (
 // files outside the page still are, and with nothing edited the whole page is refreshed.
 func TestOneKeptFileOfThePageHoldsBackTheRest(t *testing.T) {
 	const (
-		skill   = ".claude/skills/reddington/SKILL.md"
-		program = "programs/y/tools/progress.py"
+		skill = ".claude/skills/reddington/SKILL.md"
 	)
-	page := []string{"site/index.html", "site/main.js", "site/style.css", "tools/progress.py", program}
+	page := []string{"site/index.html", "site/main.js", "site/style.css"}
 	record := "id = \"x\"\ntitle = \"X\"\npublisher = \"P\"\nbuild = \"1\"\nrights = \"P\"\nowner = \"o\"\nprefix = \"x\"\n" +
 		"flags = \"-O2\"\ncompiler = \"msvc-7.1\"\nexe = \"X.EXE\"\ncode_end = \"0x401000\"\nsha256 = [\"00\", \"11\"]\n" +
 		"[[program]]\ntitle = \"Y\"\nexe = \"Y.EXE\"\nprefix = \"y\"\ncompiler = \"msvc-7.1\"\nflags = \"-O2\"\n" +
@@ -85,62 +82,37 @@ func TestOneKeptFileOfThePageHoldsBackTheRest(t *testing.T) {
 	}
 }
 
-// TestEveryVersionOfAScriptHasWhatItsCallersUse: a workflow, a hook or a script may be refreshed while the script it
-// calls is kept at an older version, and the other way round. That is safe only while every version of a script takes
-// every option a current caller passes and defines every name a current caller imports. A change that breaks this has to
-// hold the two files back together, as the page's files are.
-func TestEveryVersionOfAScriptHasWhatItsCallersUse(t *testing.T) {
-	read := func(name string) string {
-		body, err := templates.ReadFile("templates/common/" + name)
+// TestEveryCommandATemplateRunsExists reads the commands the workflows and the hook run: each is one "reddington
+// tools" has, and takes every option given.
+func TestEveryCommandATemplateRunsExists(t *testing.T) {
+	call := regexp.MustCompile(`reddington"? tools ([a-z-]+)((?:[ \t]+[^ \t\n|&;']+)*)`)
+	flag := regexp.MustCompile(`(?:^|[ \t])(--[a-z0-9-]+)`)
+	found := 0
+	for _, caller := range []string{".github/workflows/check.yml", ".github/workflows/pages.yml",
+		".githooks/pre-commit"} {
+		body, err := templates.ReadFile("templates/common/" + caller)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return string(body)
-	}
-	needs := map[string][]string{} // script to the text each version of it must hold
-	call := regexp.MustCompile(`(tools/[a-z_]+\.py)"?((?:[ \t]+[^ \t\n|&;]+)*)`)
-	flag := regexp.MustCompile(`(?:^|[ \t])(--[a-z-]+)`)
-	for _, caller := range []string{".github/workflows/check.yml", ".github/workflows/pages.yml",
-		".githooks/pre-commit"} {
-		for _, line := range strings.Split(read(caller), "\n") {
+		for _, line := range strings.Split(string(body), "\n") {
 			if strings.HasPrefix(strings.TrimSpace(line), "#") {
 				continue
 			}
 			for _, m := range call.FindAllStringSubmatch(line, -1) {
+				found++
+				help, errs, code := toolIn(t, t.TempDir(), m[1], "--help")
+				if code != 0 {
+					t.Fatalf("%s runs %q: exit %d, %s", caller, m[1], code, errs)
+				}
 				for _, f := range flag.FindAllStringSubmatch(m[2], -1) {
-					needs[m[1]] = append(needs[m[1]], `add_argument("`+f[1]+`"`)
+					if !strings.Contains(help, "  "+f[1][1:]) { // the help writes a flag with one dash
+						t.Errorf("%s gives %s to %s, whose help does not list it:\n%s", caller, f[1], m[1], help)
+					}
 				}
 			}
 		}
 	}
-	for _, m := range regexp.MustCompile(`progress\.([a-z_]+)\(`).FindAllStringSubmatch(read("tools/function_list.py"), -1) {
-		needs["tools/progress.py"] = append(needs["tools/progress.py"], "\ndef "+m[1]+"(")
-	}
-	for script, count := range map[string]int{"tools/progress.py": 3, "tools/function_list.py": 1,
-		"tools/public_check.py": 2, "tools/publish_pages.py": 2} {
-		if len(needs[script]) < count {
-			t.Errorf("%s: found only %v; the reading of the callers is broken", script, needs[script])
-		}
-	}
-	for script, want := range needs {
-		versions := map[string]string{"current": read(script)}
-		entries, err := fs.ReadDir(history, historyDir(script))
-		if err != nil {
-			entries = nil // the script has had one version
-		}
-		for _, e := range entries {
-			body, err := history.ReadFile(path.Join(historyDir(script), e.Name()))
-			if err != nil {
-				t.Fatal(err)
-			}
-			versions[e.Name()] = string(body)
-		}
-		for version, body := range versions {
-			for _, text := range want {
-				if !strings.Contains(body, text) {
-					t.Errorf("%s (%s) lacks %q, which a current file uses", script, version, strings.TrimSpace(text))
-				}
-			}
-		}
+	if found != 6 {
+		t.Errorf("found %d commands, want 6; the reading of the callers is broken", found)
 	}
 }

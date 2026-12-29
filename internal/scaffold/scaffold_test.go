@@ -6,7 +6,6 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -94,14 +93,16 @@ func TestAMicrosoftProjectGetsTheCommonFilesAndTheMicrosoftOnes(t *testing.T) {
 	}
 	for _, name := range []string{".gitignore", "AGENTS.md", "CLAUDE.md", "LICENSE", "NOTICE", "README.md", "STATUS.md",
 		".claude/skills/reddington/SKILL.md", "docs/TOOLCHAIN.md", "orig/README.md", ".reddington/functions.toml", "site/index.html", "site/main.js",
-		"site/style.css", "tools/progress.py", "tools/publish_pages.py", "tools/function_list.py",
-		".github/workflows/pages.yml",
+		"site/style.css", ".githooks/pre-commit", ".github/workflows/check.yml", ".github/workflows/pages.yml",
 		"ghidra_functions.txt", "src/.gitkeep"} {
 		if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(name))); err != nil {
 			t.Errorf("%s was not written", name)
 		}
 	}
 	for _, name := range res.Files {
+		if strings.HasSuffix(name, ".py") {
+			t.Errorf("a new project got %s", name)
+		}
 		body := read(t, dir, name)
 		if left := placeholder.FindString(body); left != "" {
 			t.Errorf("%s still holds %s", name, left)
@@ -120,10 +121,6 @@ func TestAMicrosoftProjectGetsTheCommonFilesAndTheMicrosoftOnes(t *testing.T) {
 	}
 	if s := read(t, dir, "STATUS.md"); !strings.Contains(s, "Matched functions: 0, 0 bytes of at most 36,864") {
 		t.Errorf("the status line does not count from the first function to the end of the code:\n%s", s)
-	}
-	if s := read(t, dir, "tools/progress.py"); !strings.Contains(s, "LIBRARY_START = 0x40A000") ||
-		!strings.Contains(s, `gm_([0-9a-fA-F]{8})\.cpp$`) {
-		t.Error("progress.py does not carry the code end and the file prefix")
 	}
 	if s := read(t, dir, "AGENTS.md"); !strings.Contains(s, "/O2") || !strings.Contains(s, "orig/GAME.EXE") {
 		t.Error("AGENTS.md does not carry the family's default switches and the target")
@@ -252,14 +249,10 @@ func TestAGhidraListIsReadSortedWithCommentsSkipped(t *testing.T) {
 	}
 }
 
-// TestTheMainLineLeavesOutLibraryCodeAmongTheProgramsOwn runs the scaffolded progress.py. Microsoft's linker places a
+// TestTheMainLineLeavesOutLibraryCodeAmongTheProgramsOwn counts a scaffolded project. Microsoft's linker places a
 // static library's objects among the program's own, so a run-time library function below the library's start must not
 // count towards the main line, neither as a function nor with its bytes.
 func TestTheMainLineLeavesOutLibraryCodeAmongTheProgramsOwn(t *testing.T) {
-	python, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("python3 is not installed")
-	}
 	dir := filepath.Join(t.TempDir(), "out")
 	if _, err := Write(dir, options(t, "msvc-5.0-sp3")); err != nil {
 		t.Fatal(err)
@@ -274,22 +267,19 @@ func TestTheMainLineLeavesOutLibraryCodeAmongTheProgramsOwn(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "tables", "functions.csv"), []byte(table), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	out, err := exec.Command(python, "-I", filepath.Join(dir, "tools", "progress.py"), "--json").Output()
-	if err != nil {
-		t.Fatalf("progress.py: %v\n%s", err, out)
+	out, errs, code := toolIn(t, dir, "progress", "--json")
+	if code != 0 {
+		t.Fatalf("progress: exit %d\n%s", code, errs)
 	}
 	var got struct {
 		ProgramFunctions int `json:"program_functions"`
 		ProgramBytes     int `json:"program_bytes"`
 	}
-	if err := json.Unmarshal(out, &got); err != nil {
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	if got.ProgramFunctions != 2 || got.ProgramBytes != 0x9000-64 {
 		t.Fatalf("main line: %d functions, %d bytes; want 2 and %d (the code from 0x401000 to 0x40a000 without _atexit)",
 			got.ProgramFunctions, got.ProgramBytes, 0x9000-64)
-	}
-	if s := read(t, dir, "tools/progress.py"); !strings.Contains(s, `BASIS = {"main": "contributor-claimed"`) {
-		t.Error("the main line is marked as the maintainer's figure before the maintainer has repeated it")
 	}
 }

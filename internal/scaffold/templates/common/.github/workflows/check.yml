@@ -1,5 +1,6 @@
-# Checks every push and pull request with the repository's own tools: nothing that must not be public in any commit,
-# the status figures agree with the source headers, and the function list is current. No game files or compiler here.
+# Checks every push and pull request with Reddington's tools: nothing that must not be public in any commit, the status
+# figures agree with the source headers, and the function list is current. No game files or compiler here. Reddington
+# is downloaded at the release pinned below and checked against its SHA-256.
 name: check
 
 on:
@@ -22,7 +23,16 @@ jobs:
         run: |
           bad=$(git ls-files --eol | awk '$1 == "i/crlf" || $1 == "i/mixed"' | cut -f2)
           if [ -n "$bad" ]; then echo "carriage return in:"; echo "$bad"; exit 1; fi
-      - run: python3 -I tools/public_check.py --history
-      - run: python3 -I tools/progress.py --status STATUS.md
-      - run: python3 -I tools/function_list.py --check
+      - name: Get Reddington
+        env:
+          VERSION: @@REDDINGTON_VERSION@@
+          SHA256: @@REDDINGTON_SHA256@@
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/reddington" \
+            "https://github.com/LunarLaurus/reddington/releases/download/$VERSION/reddington-$VERSION-linux-amd64"
+          echo "$SHA256  $RUNNER_TEMP/reddington" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/reddington"
+      - run: '"$RUNNER_TEMP/reddington" tools public-check --history'
+      - run: '"$RUNNER_TEMP/reddington" tools progress --status STATUS.md'
+      - run: '"$RUNNER_TEMP/reddington" tools function-list --check'
 @@EXTRA_CHECKS@@

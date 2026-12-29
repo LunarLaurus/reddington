@@ -48,6 +48,13 @@ func report(w io.Writer, res scaffold.Untouched, check bool) {
 	for _, name := range res.Changed {
 		_, _ = fmt.Fprintf(w, "reddington: %s %s\n", verb, name)
 	}
+	removed := "removed"
+	if check {
+		removed = "would remove"
+	}
+	for _, name := range res.Removed {
+		_, _ = fmt.Fprintf(w, "reddington: %s %s (reddington's own commands do its work)\n", removed, name)
+	}
 	for _, name := range res.Kept {
 		_, _ = fmt.Fprintf(w, "reddington: kept %s (changed or removed by a person)\n", name)
 	}
@@ -80,7 +87,7 @@ func runRefresh(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	report(stdout, res, *check)
-	if len(res.Changed) == 0 {
+	if len(res.Changed) == 0 && len(res.Removed) == 0 {
 		_, _ = fmt.Fprintln(stdout, "reddington: nothing to refresh")
 	} else if *check {
 		return 1

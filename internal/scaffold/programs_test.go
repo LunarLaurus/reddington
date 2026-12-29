@@ -3,7 +3,6 @@ package scaffold
 import (
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"testing"
 )
@@ -139,15 +138,10 @@ type programTotal struct {
 }
 
 func TestTheReportCountsEachProgramAndTheGameTotal(t *testing.T) {
-	python, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("python3 is not installed")
-	}
 	dir := programsProject(t)
 	out := filepath.Join(t.TempDir(), "progress.json")
-	if b, err := exec.Command(python, "-I", filepath.Join(dir, "tools", "progress.py"), "--output", out,
-		"--commit", "abc", "--generated", "now").CombinedOutput(); err != nil {
-		t.Fatalf("progress.py: %v\n%s", err, b)
+	if _, errs, code := toolIn(t, dir, "progress", "--output", out, "--commit", "abc", "--generated", "now"); code != 0 {
+		t.Fatalf("progress: exit %d\n%s", code, errs)
 	}
 	raw, err := os.ReadFile(out)
 	if err != nil {

@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -64,7 +63,7 @@ func TestASecondProgramGetsItsOwnFolderAndModuleEntry(t *testing.T) {
 		t.Fatal(err)
 	}
 	if strings.Join(r.SHA256, ",") != "ab12,cd34" {
-		t.Errorf("the record lists %v; want both programs' hashes, the target's first, for tools/public_check.py", r.SHA256)
+		t.Errorf("the record lists %v; want both programs' hashes, the target's first, for the public check", r.SHA256)
 	}
 	if len(r.Programs) != 1 || r.Programs[0].Exe != "EXPANSION.EXE" || r.Programs[0].Prefix != "ex" ||
 		r.Programs[0].Flags != "/O2" || r.Programs[0].CodeEnd != "0x406000" {
@@ -126,26 +125,11 @@ func TestARefreshKeepsTheProgramsFiles(t *testing.T) {
 	}
 }
 
-// TestARefreshRewritesAProgramsProgressScript changes programs/ex/tools/progress.py: --check names it, a refresh
-// writes it back as the scaffold did, and a record whose program prefix would leave programs/ is refused.
-func TestARefreshRewritesAProgramsProgressScript(t *testing.T) {
+// TestARecordWhoseProgramPrefixLeavesProgramsIsRefused keeps a refresh inside programs/.
+func TestARecordWhoseProgramPrefixLeavesProgramsIsRefused(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "out")
 	if _, err := Write(dir, twoPrograms(t)); err != nil {
 		t.Fatal(err)
-	}
-	name := "programs/ex/tools/progress.py"
-	written := read(t, dir, name)
-	if !strings.Contains(written, `ex_([0-9a-fA-F]{8})\.cpp$`) || !strings.Contains(written, "LIBRARY_START = 0x406000") {
-		t.Fatal("the program's progress.py does not carry its prefix and code end")
-	}
-	if err := os.WriteFile(filepath.Join(dir, filepath.FromSlash(name)), []byte("changed\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if changed, err := Refresh(dir, true); err != nil || len(changed) != 1 || changed[0] != name {
-		t.Fatalf("refresh --check: %v %v; want only %s", changed, err, name)
-	}
-	if _, err := Refresh(dir, false); err != nil || read(t, dir, name) != written {
-		t.Fatalf("a refresh did not write the program's progress.py back: %v", err)
 	}
 	record := filepath.Join(dir, filepath.FromSlash(RecordFile))
 	body := strings.Replace(read(t, dir, RecordFile), "prefix = 'ex'", "prefix = '../x'", 1)
@@ -157,13 +141,9 @@ func TestARefreshRewritesAProgramsProgressScript(t *testing.T) {
 	}
 }
 
-// TestTheSecondProgramIsRefusedByThePublicCheck commits nothing: it runs the scaffolded tools/public_check.py on a
+// TestTheSecondProgramIsRefusedByThePublicCheck commits nothing: it runs the public check on a
 // two-program project holding a copy of the second program, which must fail, and passes without it.
 func TestTheSecondProgramIsRefusedByThePublicCheck(t *testing.T) {
-	python, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("python3 is not installed")
-	}
 	expansion := []byte("not an executable, but the expansion's file all the same")
 	sum := sha256.Sum256(expansion)
 	o := twoPrograms(t)
@@ -172,17 +152,18 @@ func TestTheSecondProgramIsRefusedByThePublicCheck(t *testing.T) {
 	if _, err := Write(dir, o); err != nil {
 		t.Fatal(err)
 	}
-	check := func() ([]byte, error) {
-		return exec.Command(python, "-I", filepath.Join(dir, "tools", "public_check.py"), "--dir", dir).CombinedOutput()
+	check := func() (string, int) {
+		stdout, errs, code := toolIn(t, dir, "public-check", "--dir", dir)
+		return stdout + errs, code
 	}
-	if out, err := check(); err != nil {
-		t.Fatalf("public_check.py on the new project: %v\n%s", err, out)
+	if out, code := check(); code != 0 {
+		t.Fatalf("public-check on the new project: exit %d\n%s", code, out)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "programs", "ex", "notes.txt"), expansion, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := check(); err == nil || !strings.Contains(string(out), "original exe") {
-		t.Fatalf("a copy of the second program passed or was refused for another reason: %v\n%s", err, out)
+	if out, code := check(); code != 1 || !strings.Contains(out, "original exe") {
+		t.Fatalf("a copy of the second program passed or was refused for another reason: exit %d\n%s", code, out)
 	}
 }
 
@@ -268,15 +249,9 @@ func TestWhatCannotBeASecondProgramIsRefused(t *testing.T) {
 	}
 }
 
-// TestEachProgramIsCountedOnItsOwn runs the scaffolded tools/progress.py on a two-program repository whose programs
-// have a matched function at the same address and curated tables: the report counts one in each program, and each
-// program's own run (the target's tools/progress.py, and programs/ex/tools/progress.py) counts only its sources, with
-// its own code end.
+// TestEachProgramIsCountedOnItsOwn counts a two-program repository whose programs have a matched function at the same
+// address and curated tables: the report counts one in each program, and the overall figure the target's alone.
 func TestEachProgramIsCountedOnItsOwn(t *testing.T) {
-	python, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("python3 is not installed")
-	}
 	dir := filepath.Join(t.TempDir(), "out")
 	if _, err := Write(dir, twoPrograms(t)); err != nil {
 		t.Fatal(err)
@@ -296,25 +271,18 @@ func TestEachProgramIsCountedOnItsOwn(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	run := func(script string) map[string]any {
-		t.Helper()
-		out := filepath.Join(t.TempDir(), "progress.json")
-		argv := []string{"-I", filepath.Join(dir, filepath.FromSlash(script)), "--output", out, "--commit", "abc",
-			"--generated", "now"}
-		if b, err := exec.Command(python, argv...).CombinedOutput(); err != nil {
-			t.Fatalf("%s: %v\n%s", script, err, b)
-		}
-		raw, err := os.ReadFile(out)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var report map[string]any
-		if err := json.Unmarshal(raw, &report); err != nil {
-			t.Fatal(err)
-		}
-		return report
+	out := filepath.Join(t.TempDir(), "progress.json")
+	if _, errs, code := toolIn(t, dir, "progress", "--output", out, "--commit", "abc", "--generated", "now"); code != 0 {
+		t.Fatalf("progress: exit %d\n%s", code, errs)
 	}
-	report := run("tools/progress.py")
+	raw, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var report map[string]any
+	if err := json.Unmarshal(raw, &report); err != nil {
+		t.Fatal(err)
+	}
 	programs, _ := report["programs"].(map[string]any)
 	rows, _ := programs["rows"].([]any)
 	matched := map[string]float64{}
@@ -332,12 +300,5 @@ func TestEachProgramIsCountedOnItsOwn(t *testing.T) {
 	}
 	if got := overall(report, "matched_bytes"); got != 32 {
 		t.Errorf("the target's own run counts %v matched bytes; want 32, its source alone", got)
-	}
-	second := run("programs/ex/tools/progress.py")
-	if got := overall(second, "matched_bytes"); got != 64 {
-		t.Errorf("the second program's own run counts %v matched bytes; want 64, its source alone", got)
-	}
-	if got := overall(second, "program_bytes"); got == 0 || got > 0x5000 {
-		t.Errorf("the second program's own run counts %v program bytes; want at most its 20,480 bytes of code", got)
 	}
 }
