@@ -31,7 +31,7 @@ RUN set -eu; \
     fi
 
 # ---- Stage 2: Debian 12 slim with Wine ------------------------------------
-FROM debian:12-slim
+FROM debian:13-slim
 
 ARG WORKER_UID=10001
 ENV DEBIAN_FRONTEND=noninteractive

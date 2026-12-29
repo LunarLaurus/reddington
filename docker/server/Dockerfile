@@ -20,7 +20,7 @@ COPY . .
 RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o /out/reddington-server ./cmd/reddington-server
 
 # ---- Stage 2: Debian 12 slim, non-root ------------------------------------
-FROM debian:12-slim
+FROM debian:13-slim
 
 ARG SERVER_UID=10002
 
