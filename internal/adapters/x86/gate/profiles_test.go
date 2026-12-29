@@ -126,6 +126,16 @@ func TestAProfileWhoseCompilerStampsNothingRefusesAStampedObject(t *testing.T) {
 	}
 }
 
+func TestTheVisualCPP41ProfileRunsAndStampsNothing(t *testing.T) {
+	vc41, ok := family.Lookup("msvc-4.1")
+	if !ok || !vc41.Runnable || !vc41.NoStamp || vc41.Family != "msvc" {
+		t.Fatalf("msvc-4.1 must be a runnable profile that stamps nothing: %+v", vc41)
+	}
+	if err := checkStamp(vc41, &object.Object{CompID: 0x000b225f}); err == nil {
+		t.Error("a stamped object was accepted under msvc-4.1")
+	}
+}
+
 func TestEvidenceFromTheRichHeader(t *testing.T) {
 	msvc71, _ := family.Lookup("msvc-7.1")
 	sp5pp, _ := family.Lookup("msvc-6.0-sp5pp")

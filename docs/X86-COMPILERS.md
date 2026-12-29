@@ -54,6 +54,8 @@ So:
 - **One executable can hold several builds.** One real Visual C++ 6.0 executable lists 266 C++ objects of build 9044 and
   3 of build 8168. A Rich header names every build that contributed, not only the main one.
 - **A linker version is not a compiler build.** Linker 6.00.8447 ships with several compiler builds.
+- **Visual C++ 4.1 writes no `@comp.id` either** (measured: `CL.EXE` 10.10.6038 under wine). Its profile is `msvc-4.1`;
+  the compiler directory is the toolset's `MSDEV` folder.
 - **Visual C++ 5.0 writes no `@comp.id`** (documented by the projects that use it). Its executables' Rich headers list
   only the linker (5.10) and `cvtres`, so the compiler build cannot be read from the target.
 

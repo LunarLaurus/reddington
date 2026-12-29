@@ -174,7 +174,11 @@ var Profiles = []Profile{
 	msvcFrame("msvc-6.0", "msvc", "coff", "Visual C++ 6.0, other service packs", notStaged),
 	oldMsvcFrame("msvc-2.0", "msvc", "coff", "Visual C++ 2.0", notStaged),
 	oldMsvcFrame("msvc-4.0", "msvc", "coff", "Visual C++ 4.0", notStaged),
-	oldMsvcFrame("msvc-4.1", "msvc", "coff", "Visual C++ 4.1", notStaged),
+	{ID: "msvc-4.1", Family: "msvc", Dialect: DialectMSVCPrebool, ObjFormat: "coff",
+		Product:  "Visual C++ 4.1 (cl 10.10.6038)",
+		Runnable: true, NoStamp: true, Required: []string{"c1.exe", "c1xx.exe", "c2.exe", "mspdb41.dll"},
+		Note: "measured with a staged copy under wine: CL.EXE prints 10.10.6038, and its object carries no @comp.id, so a " +
+			"target built by it cannot be checked against the build"},
 	oldMsvcFrame("msvc-4.2", "msvc", "coff", "Visual C++ 4.2", notStaged),
 	{ID: "msvc-5.0-sp3", Family: "msvc", Dialect: DialectMSVC, ObjFormat: "coff",
 		Product:  "Visual C++ 5.0 SP3 (cl 11.00.7022, c1xx and c2 11.00.7303)",
