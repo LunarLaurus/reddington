@@ -182,8 +182,8 @@ arguments. The report is printed as JSON on standard output in every case.
 
 ## Not built
 
-The verifier service, the hot registration of a new generation, outside contributors' pull requests, and the server-side
-update of the generated tables. Landing is for fleet matches only.
+The hot registration of a new generation, the merging of outside contributors' pull requests, and the server-side update
+of the generated tables. Landing is for fleet matches only; pull requests are gated by the [verifier](VERIFIER.md).
 
 ## Running it
 

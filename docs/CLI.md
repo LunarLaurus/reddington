@@ -15,6 +15,7 @@ other tools:
 | `reddington config-check` | `reddington-config-check` | checks a project's config |
 | `reddington mcp` | `reddington-mcp` | the [MCP bridge](mcp.md) for agents |
 | `reddington tools` | `reddington-tools` | the [project tools](TOOLS.md) |
+| `reddington verifier` | `reddington-verifier` | the [verifier](VERIFIER.md) that gates pull requests, on the server host |
 | `reddington worker` | `reddington-worker` | the contribution loop |
 | `reddington x86gate` | `reddington-x86gate` | the [x86 gate](X86-GATE.md) and its tools |
 

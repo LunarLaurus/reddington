@@ -254,6 +254,36 @@ changed on the way, but anyone on the network can read them. project.repo always
 | tools.tables | --tables | flag only: a per-run argument | empty | string | progress: the folder with functions.csv and the others (default: tables in the repository; none when --ghidra is given) |
 | tools.write | --write | flag only: a per-run mode | empty | boolean | function-list: write the list |
 
+## reddington-verifier
+
+| Setting | Flag | Variable | Default | Type | Description |
+|---|---|---|---|---|---|
+| verifier.api_url | --api-url | REDDINGTON_VERIFIER_API_URL | https://api.github.com | string | the forge's API address |
+| verifier.base_commit | --base | flag only: a per-run argument | empty | string | check: the base commit, 40 hex digits |
+| verifier.branch | --branch | REDDINGTON_VERIFIER_BRANCH | main | string | the branch a pull request must be against |
+| verifier.compiler_dir | --compiler-dir | REDDINGTON_VERIFIER_COMPILER_DIR | empty | string | this host's unpacked compiler (required) |
+| verifier.config | --config | REDDINGTON_VERIFIER_CONFIG | empty | string | the project's config.toml: its target and compiler pins and the gate switches of its verify_command (required) |
+| verifier.cpus | --cpus | REDDINGTON_VERIFIER_CPUS | 4 | string | the container's processor limit |
+| verifier.engine | --engine | REDDINGTON_VERIFIER_ENGINE | docker | string | the container program: docker or podman |
+| verifier.functions_file | --functions-file | REDDINGTON_VERIFIER_FUNCTIONS_FILE | .reddington/functions.toml | string | the matched function list, read from the base branch |
+| verifier.gate_command | --gate-command | REDDINGTON_VERIFIER_GATE_COMMAND | reddington-x86gate | string | the gate program inside the image |
+| verifier.head_commit | --head | flag only: a per-run argument | empty | string | check: the head commit, 40 hex digits |
+| verifier.image | --image | REDDINGTON_VERIFIER_IMAGE | empty | string | the container image that holds the gate, and Wine for a Windows compiler (required) |
+| verifier.interval | --interval | REDDINGTON_VERIFIER_INTERVAL | 0s | duration | poll again after this long; 0 polls once |
+| verifier.jobs | --jobs | REDDINGTON_VERIFIER_JOBS | 4 | integer | how many functions the gate compiles at once |
+| verifier.memory | --memory | REDDINGTON_VERIFIER_MEMORY | 4g | string | the container's memory limit |
+| verifier.open_file | --open-file | REDDINGTON_VERIFIER_OPEN_FILE | .reddington/open.toml | string | the open function list, read from the base branch; a project may have none |
+| verifier.real | --real | flag only: an explicit opt-in: the environment must never switch on posting | empty | boolean | post the status, the comment and the label; without it a poll is a dry run that posts nothing and keeps no state |
+| verifier.remote | --remote | REDDINGTON_VERIFIER_REMOTE | empty | string | the public clone URL of the project's repository; check also takes a local path (required) |
+| verifier.repo | --repo | REDDINGTON_VERIFIER_REPO | empty | string | the project's repository on the forge as owner/repo (required to poll) |
+| verifier.state | --state | REDDINGTON_VERIFIER_STATE | empty | string | the state file: answered heads, authors, limits and blocks (required to poll) |
+| verifier.symbols_file | --symbols-file | REDDINGTON_VERIFIER_SYMBOLS_FILE | .reddington/symbols.toml | string | the symbol map, read from the base branch; a project may have none |
+| verifier.target | --target | REDDINGTON_VERIFIER_TARGET | empty | string | this host's copy of the target executable (required) |
+| verifier.timeout | --timeout | REDDINGTON_VERIFIER_TIMEOUT | 2h | duration | the longest one gate run may take; a pull request that passes it is refused |
+| verifier.token_file | --token-file | REDDINGTON_VERIFIER_TOKEN_FILE | empty | string | the mode 600 file that holds the forge token (required to poll) |
+| verifier.user | --user | REDDINGTON_VERIFIER_USER | 10001:10001 | string | the user and group the gate runs as inside the container |
+| verifier.work_dir | --work-dir | REDDINGTON_VERIFIER_WORK_DIR | empty | string | a directory of the verifier's own for its clone and its job directories (required) |
+
 ## reddington-worker
 
 | Setting | Flag | Variable | Default | Type | Description |

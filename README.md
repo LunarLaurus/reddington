@@ -126,6 +126,10 @@ pull request that it merges when the project's check is green. The project's rep
 key the project's own config pins (`[server] public_key` on the base branch), and refuses a project that pins none. See
 [Landing](docs/LANDING.md#labels).
 
+`reddington verifier` runs on the server host and gates a project's pull requests: it compiles the changed sources in a
+container with no network and no token, refuses what gains nothing or loses a match, and posts the `reddington/gate`
+status. It is a dry run unless `--real`, and it merges nothing. See [the verifier](docs/VERIFIER.md).
+
 A project commits `.reddington/config.toml` and the lists it names. `reddington-config-check project` checks them, and the
 coordinator runs the same check before it registers a project. See
 [Committed project files](docs/config-schema.md#committed-project-files). The config pins no list: the coordinator serves the
@@ -186,8 +190,8 @@ Nothing in this section works yet. It records the maintainer's decisions of 2026
 - **A forge credential.** The client needs one to run (a GitHub login or token, or a git user and password or token for
   other forges). It raises pull requests from the volunteer's own fork and never sends the credential to the server.
   Contributor keys are approved automatically and rate-limited.
-- **The server manages the project.** Leases persist, the client sends a heartbeat about every 60 s, the server gates every
-  pull request, lands it and keeps the progress files, and the operator gets a web UI. See
+- **The server manages the project.** Leases persist, the client sends a heartbeat about every 60 s, the server lands
+  every pull request its [verifier](docs/VERIFIER.md) passes (the gating is built) and keeps the progress files, and the operator gets a web UI. See
   [Server](docs/server.md#planned-server-management-not-built).
 - **Config.** The config hash covers the identity fields only and the project id is `[project] id` (built, hash version 2; see
   [Config schema](docs/config-schema.md#canonical-bytes-config-hash-and-project-id)), and the coordinator owns the base commit
@@ -244,6 +248,7 @@ the source headers. Nothing updates this table; each row is as of its date.
 | [Project tools](docs/TOOLS.md) | `reddington-tools`: the checks and reports a decompilation project runs, as one native program |
 | [Command line](docs/CLI.md) | The one binary, arguments, help, `--update`, `--update-from` and the refresh after an update |
 | [x86 gate](docs/X86-GATE.md) | What the function gate compares and how it reports |
+| [Verifier](docs/VERIFIER.md) | How a project's pull requests are gated, the verdict, author limits and isolation |
 | [Legacy x86 compilers](docs/X86-COMPILERS.md) | Telling MSVC and Borland builds apart, switches that change the code, x87 and calling conventions |
 | [x86 deployment](docs/DEPLOYMENT-X86.md) | The x86 worker container on a shared host |
 | [Generators](docs/GENERATORS.md) | What each generator produces and its rules |
