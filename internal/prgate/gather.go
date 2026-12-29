@@ -43,6 +43,8 @@ type Job struct {
 	Digests []string
 	// Refusals stop the pull request before anything is compiled.
 	Refusals []string
+	// newOpen are the open functions whose first scored source this is; checkSizes holds them to the target.
+	newOpen []newOpen
 }
 
 // sourceExtensions are the files a contributor may change. Assembly sources are not judged yet.
@@ -312,6 +314,9 @@ func (job *Job) claim(functions []gate.Function, changes []repoclone.Entry) {
 			if !sameSize(job.Base[was.source], job.Head[now.source]) {
 				job.Refusals = append(job.Refusals, fmt.Sprintf("`%s` declares another size than the base branch's source for 0x%08x", now.source, address))
 			}
+		}
+		if fn.Size == 0 && was.state != stateMatch && was.state != stateOpen && (now.state == stateMatch || now.state == stateOpen) {
+			job.newOpen = append(job.newOpen, newOpen{fn, now.source})
 		}
 		if was.state == stateMatch || was.state == stateOpen {
 			entry := fn

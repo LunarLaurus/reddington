@@ -294,7 +294,7 @@ func TestGateArgs(t *testing.T) {
 func pushes(t *testing.T, r *repo, e *engine, state string, head string, now time.Time) (Report, string) {
 	t.Helper()
 	host, writes := forge(t, head)
-	v := &Verifier{Forge: host, Clone: r.clone(), Gater: container(t, e), Repo: "o/r", Branch: "main", Lists: lists,
+	v := &Verifier{Forge: host, Clone: r.clone(), Gater: container(t, e), Target: fixtureTarget(t, 32), Repo: "o/r", Branch: "main", Lists: lists,
 		StatePath: state, Real: true, Now: func() time.Time { return now }}
 	reports, err := v.Poll(context.Background())
 	if err != nil || len(reports) != 1 {
@@ -408,7 +408,7 @@ func TestPollKeepsABlockMadeWhileItRuns(t *testing.T) {
 		}
 		return e.run(ctx, name, args, stdout)
 	}
-	v := &Verifier{Forge: host, Clone: r.clone(), Gater: gater, Repo: "o/r", Branch: "main", Lists: lists, StatePath: path, Real: true}
+	v := &Verifier{Forge: host, Clone: r.clone(), Gater: gater, Target: fixtureTarget(t, 32), Repo: "o/r", Branch: "main", Lists: lists, StatePath: path, Real: true}
 	if _, err := v.Poll(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -436,7 +436,7 @@ func TestPollAnswersARunPastItsLimitOnce(t *testing.T) {
 		}
 		return ctx.Err()
 	}
-	v := &Verifier{Forge: host, Clone: r.clone(), Gater: gater, Repo: "o/r", Branch: "main", Lists: lists, StatePath: path, Real: true}
+	v := &Verifier{Forge: host, Clone: r.clone(), Gater: gater, Target: fixtureTarget(t, 32), Repo: "o/r", Branch: "main", Lists: lists, StatePath: path, Real: true}
 	reports, err := v.Poll(context.Background())
 	if err != nil || len(reports) != 1 || reports[0].State != "failure" || !strings.Contains(reports[0].Comment, "time limit") {
 		t.Fatalf("%v %+v", err, reports)
@@ -511,7 +511,7 @@ func TestPoll(t *testing.T) {
 	head := r.head(func() { r.write("src/b.cpp", strings.Replace(opened, "OPEN", "MATCH", 1)) })
 	host, writes := forge(t, head)
 	e := &engine{}
-	v := &Verifier{Forge: host, Clone: r.clone(), Gater: container(t, e), Repo: "o/r", Branch: "main", Lists: lists,
+	v := &Verifier{Forge: host, Clone: r.clone(), Gater: container(t, e), Target: fixtureTarget(t, 32), Repo: "o/r", Branch: "main", Lists: lists,
 		StatePath: filepath.Join(t.TempDir(), "state.json")}
 
 	reports, err := v.Poll(context.Background())

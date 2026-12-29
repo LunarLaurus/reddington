@@ -31,7 +31,12 @@ itself (the target, the function list, the compiler directory and the symbol map
    - a source with no function header, or a header for an address that is in neither list of the base branch;
    - a second source for a function, or another size than the base branch lists for a matched function;
    - for an open function, another size than the base branch's source declares. A correction of a wrong size is refused
-     too and waits for the operator.
+     too and waits for the operator;
+   - for an open function with no scored source on the base branch (none, or a `STUB`), a size other than the one the
+     program's bytes show: the distance to the next function less the `nop` and `int3` padding behind it, ending in a
+     return, a jump or a jump table. Where that cannot be established (no such end, zero padding, a second table
+     after a jump table, a 16-bit jump table, or a 32-bit return that no branch jumps past with more code behind it, as
+     when the list missed a function) the first source waits for the operator.
 3. Gates the touched functions twice with the same gate, once from the base branch and once from the head. The function
    list, the symbol map and each function's address come from the base branch; the pull request supplies sources only.
    A change under `include/`, to a header file under `src/`, or to a source that another source names, gates every

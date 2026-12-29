@@ -24,6 +24,8 @@ type Verifier struct {
 	Forge Forge
 	Clone *repoclone.Clone
 	Gater Gater
+	// Target is the program on this host. A first source for an open function is held to the size its bytes show.
+	Target string
 	// Score ranks two answers for one function. Nil means LaneScorer.
 	Score Scorer
 	// Repo is owner/repo and Branch the branch a pull request must be against.
@@ -54,11 +56,23 @@ type Report struct {
 
 // Evaluate gates the head commit against the base commit, both held by the clone.
 func (v *Verifier) Evaluate(ctx context.Context, base, head string) (Decision, error) {
-	job, err := Gather(ctx, v.Clone, base, head, v.Lists)
+	job, err := v.gather(ctx, base, head)
 	if err != nil {
 		return Decision{}, err
 	}
 	return v.decide(ctx, job)
+}
+
+// gather is Gather with the open sizes checked against the target.
+func (v *Verifier) gather(ctx context.Context, base, head string) (*Job, error) {
+	job, err := Gather(ctx, v.Clone, base, head, v.Lists)
+	if err != nil {
+		return nil, err
+	}
+	if err := job.checkSizes(v.Target); err != nil {
+		return nil, err
+	}
+	return job, nil
 }
 
 func (v *Verifier) decide(ctx context.Context, job *Job) (Decision, error) {
@@ -175,7 +189,7 @@ func (v *Verifier) answer(ctx context.Context, state *State, base string, pull p
 		if err := v.Clone.FetchPull(ctx, pull.Number); err != nil {
 			return Report{}, "", err
 		}
-		job, err := Gather(ctx, v.Clone, base, pull.Head, v.Lists)
+		job, err := v.gather(ctx, base, pull.Head)
 		if err != nil {
 			return Report{}, "", err
 		}

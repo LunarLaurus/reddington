@@ -223,7 +223,7 @@ func build(ctx context.Context, v values, command string) (*prgate.Verifier, err
 		Gater: prgate.Container{Engine: v.engine, Image: v.image, Command: v.gateCommand, CompilerDir: compilerDir, Target: target,
 			GateArgs: gateArgs, Runner: runner, WorkDir: filepath.Join(v.workDir, "jobs"), Memory: v.memory, CPUs: v.cpus,
 			User: v.user, Jobs: v.jobs, Timeout: v.timeout},
-		Repo: v.repo, Branch: v.branch, StatePath: v.state, Real: v.real,
+		Repo: v.repo, Branch: v.branch, StatePath: v.state, Real: v.real, Target: target,
 		Lists: prgate.Lists{Functions: v.functionsFile, Open: v.openFile, Symbols: v.symbolsFile},
 	}
 	if command == "poll" {
