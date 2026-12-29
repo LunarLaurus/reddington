@@ -43,6 +43,8 @@ type Options struct {
 	Output string
 	// Commit and Generated are the report's commit id and time stamp (default: git HEAD, now in UTC).
 	Commit, Generated string
+	// PublishLimit is the largest file of the report (default: what the project's publishing step takes).
+	PublishLimit int
 }
 
 // Run counts, checks and reports. The exit is 0 when every file is sound and, with a STATUS.md to check, the numbers agree; 1
@@ -339,14 +341,24 @@ func (p *Project) writeReport(o Options, stderr io.Writer, src string, everythin
 	if err := os.MkdirAll(filepath.Dir(o.Output), 0o755); err != nil { //nolint:gosec // G301: a folder of the project
 		return err
 	}
+	limit := o.PublishLimit
+	if limit == 0 {
+		limit = publishLimit
+	}
 	text := Dump(data)
-	if len(text) > publishLimit {
+	var rowFiles map[string]string
+	if len(text) > limit {
 		dropEmptyTails(data)
-		text = Dump(data)
-		if len(text) > publishLimit {
-			_, _ = fmt.Fprintf(stderr, "progress: %s is %d bytes, over the %d that publishing takes\n", o.Output, len(text),
-				publishLimit)
+		if text = Dump(data); len(text) > limit {
+			data, rowFiles = splitRows(data, reportStem(o.Output), limit/4)
+			if text = Dump(data); len(text) > limit {
+				_, _ = fmt.Fprintf(stderr, "progress: %s is %d bytes, over the %d that publishing takes\n", o.Output, len(text),
+					limit)
+			}
 		}
+	}
+	if err := writeRowFiles(o.Output, rowFiles); err != nil {
+		return err
 	}
 	return os.WriteFile(o.Output, []byte(text), 0o644) //nolint:gosec // G306: a file to publish
 }

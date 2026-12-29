@@ -23,7 +23,8 @@ var sectionNames = []string{"summary", "states", "programs", "parts", "help", "f
 // call for an element the page does not have fails here, and prints what each section shows.
 const fakeBrowser = `
 const fs = require('fs');
-const [mainJs, reportFile, indexFile] = process.argv.slice(2);
+const path = require('path');
+const [mainJs, reportFile, indexFile, hash, typed] = process.argv.slice(2);
 const ids = new Set();
 const above = {}; // the ids of the elements around each element that has one, nearest first
 const open = [];
@@ -42,7 +43,10 @@ class Node {
   get textContent() { return this.own + this.kids.map((k) => k.textContent).join(''); }
   appendChild(k) { this.kids.push(k); return k; }
   setAttribute(k, v) { this.attrs[k] = v; }
-  addEventListener() {}
+  addEventListener(event, run) { (this.on = this.on || {})[event] = run; }
+  showModal() { this.open = true; }
+  close() { this.open = false; }
+  focus() {}
   getContext() { return {clearRect() {}, fillRect() {}}; }
   get hasContent() { return this.textContent.trim() !== '' || this.kids.length > 0; }
 }
@@ -61,7 +65,15 @@ global.document = {
   createElement: (tag) => new Node(tag),
   createTextNode: (text) => { const n = new Node('#text'); n.own = text; return n; },
 };
-global.window = {matchMedia: () => ({matches: false}), history: {replaceState() {}}, location: {hash: '', pathname: '/'}};
+global.window = {matchMedia: () => ({matches: false}), history: {replaceState() {}}, location: {hash: hash || '', pathname: '/'}};
+// The files of function rows are read from beside the report; each address asked for is kept.
+const fetched = [];
+global.fetch = (url) => {
+  fetched.push(url);
+  const file = path.join(path.dirname(reportFile), url.split('?')[0]);
+  if (!fs.existsSync(file)) { return Promise.resolve({ok: false, status: 404}); }
+  return Promise.resolve({ok: true, json: () => Promise.resolve(JSON.parse(fs.readFileSync(file, 'utf8')))});
+};
 const page = require(mainJs);
 const data = JSON.parse(fs.readFileSync(reportFile, 'utf8'));
 page.render(data);
@@ -74,7 +86,19 @@ for (const name of page.SECTIONS) {
   if (!na || !body || !ids.has(name + '-section')) { throw new Error('the page lacks the elements of section ' + name); }
   out.sections[name] = {na: na.hidden ? null : na.textContent, data: !body.hidden && drawn(name + '-data')};
 }
-process.stdout.write(JSON.stringify(out));
+const settle = async () => { for (let i = 0; i < 100; i += 1) { await new Promise((r) => setImmediate(r)); } };
+const text = (id) => (registry[id] ? registry[id].textContent : '');
+(async () => {
+  await settle();
+  if (typed) {
+    registry.find.value = typed;
+    registry.find.on.input();
+    await settle();
+  }
+  const list = registry['#file-functions tbody'];
+  Object.assign(out, {fetched: fetched, found: text('found'), file_note: text('file-note'), file_rows: list ? list.kids.length : 0});
+  process.stdout.write(JSON.stringify(out));
+})();
 `
 
 type pageResult struct {
@@ -86,6 +110,10 @@ type pageResult struct {
 	Rows     [][]string   `json:"rows"`
 	Segments [][][]string `json:"segments"`
 	Names    []string     `json:"names"`
+	Fetched  []string     `json:"fetched"`
+	Found    string       `json:"found"`
+	FileNote string       `json:"file_note"`
+	FileRows int          `json:"file_rows"`
 	report   map[string]any
 }
 
@@ -125,21 +153,27 @@ func drawPage(t *testing.T, dir string) pageResult {
 	if err != nil {
 		t.Skip("python3 is not installed")
 	}
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node is not installed")
-	}
 	reportFile := filepath.Join(t.TempDir(), "progress.json")
 	if b, err := exec.Command(python, "-I", filepath.Join(dir, "tools", "progress.py"), "--output", reportFile,
 		"--commit", "abc", "--generated", "now").CombinedOutput(); err != nil {
 		t.Fatalf("progress.py: %v\n%s", err, b)
 	}
+	return drawReport(t, dir, reportFile)
+}
+
+// drawReport draws a report with the project's site/main.js; args are the address's fragment and a text to search for.
+func drawReport(t *testing.T, dir, reportFile string, args ...string) pageResult {
+	t.Helper()
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed")
+	}
 	script := filepath.Join(t.TempDir(), "browser.js")
 	if err := os.WriteFile(script, []byte(fakeBrowser), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	b, err := exec.Command(node, script, filepath.Join(dir, "site", "main.js"), reportFile,
-		filepath.Join(dir, "site", "index.html")).CombinedOutput()
+	b, err := exec.Command(node, append([]string{script, filepath.Join(dir, "site", "main.js"), reportFile,
+		filepath.Join(dir, "site", "index.html")}, args...)...).CombinedOutput()
 	if err != nil {
 		t.Fatalf("node: %v\n%s", err, b)
 	}

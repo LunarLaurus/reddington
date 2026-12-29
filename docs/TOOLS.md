@@ -119,6 +119,12 @@ case), in the main line, the parts, the history and the function list. A 16-bit 
 - `--output FILE` writes the report (`schema`, `site`, the bands, the functions, the modules, the history of the branch, the
   documents and, with `.reddington/modules.toml`, `programs`), and writes nothing while there are problems. `--commit` and
   `--generated` pin the two values that change between runs.
+- The publishing step takes no file over 1 MiB. A report over that first drops the empty ends of its function rows; still
+  over, its function rows go to `progress-functions-N.json` beside it (named after the report), about a quarter of the
+  limit each, in report order. `function_files` then names them, and each module has `rows`, `[file, first row, count]`,
+  in place of `functions`; rows may run into the next file. The page of this version fetches them when a source file is
+  opened or searched. A later, smaller report removes the files. A report under the limit is one file, as before.
+  `tools/progress.py` does not split.
 - The project's constants come from `.reddington/scaffold.toml`: `prefix`, `code_end` (the first run-time library address),
   `runtime_label` and `[basis]`; `--prefix` and `--library-start` give them on the command line. Two optional keys carry what
   a hand-written script had in its code: `library_end` (the last library address; function starts after it are import thunks;

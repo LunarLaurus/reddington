@@ -1,7 +1,8 @@
 'use strict';
 
-// Draws the progress page from progress.json. It makes no other request and builds every element with textContent,
-// so nothing in the data can become markup. Every section of the page is always drawn: one without data keeps its
+// Draws the progress page from progress.json. A report too large to publish as one file keeps its function rows in
+// further files beside it, fetched when a source file is opened or searched; the page makes no other request. It builds
+// every element with textContent, so nothing in the data can become markup. Every section of the page is always drawn: one without data keeps its
 // heading and shows "N/A: " and the reason, so nothing is left out.
 (function () {
   var CELL = 4096;
@@ -291,12 +292,48 @@
     return wanted !== '' && (hex(f[0]).indexOf(wanted) >= 0 || (f[3] + ' ' + (f[4] || '')).toLowerCase().indexOf(wanted) >= 0);
   }
 
-  function openFile(file) {
-    var dialog = document.getElementById('file');
+  // The files of function rows of a report that was split, by name, and the source file whose dialog is shown.
+  var rowFiles = {};
+  var shown = null;
+
+  // The rows of one further file. A fetch that failed is forgotten, so that the next try asks again.
+  function rowFile(data, index) {
+    var name = data.function_files[index];
+    if (!rowFiles[name]) {
+      rowFiles[name] = fetch(name + '?v=' + encodeURIComponent(data.commit || '')).then(function (response) {
+        if (!response.ok) { throw new Error(name + ' returned ' + response.status); }
+        return response.json();
+      }).catch(function (error) {
+        delete rowFiles[name];
+        throw error;
+      });
+    }
+    return rowFiles[name];
+  }
+
+  // Puts a source file's rows on it, from as many further files as they run over: rows is [first file, place of the
+  // first row there, count].
+  function loadRows(data, file) {
+    if (file.functions) { return Promise.resolve(); }
+    var found = [];
+    var count = file.rows[2];
+    function from(index, offset) {
+      if (found.length >= count) {
+        file.functions = found;
+        return Promise.resolve();
+      }
+      return rowFile(data, index).then(function (rows) {
+        var part = rows.slice(offset, offset + count - found.length);
+        if (!part.length) { throw new Error(data.function_files[index] + ' does not hold the rows the report names'); }
+        found = found.concat(part);
+        return from(index + 1, 0);
+      });
+    }
+    return from(file.rows[0], file.rows[1]);
+  }
+
+  function fillFile(file) {
     var body = document.querySelector('#file-functions tbody');
-    document.getElementById('file-name').textContent = fileName(file);
-    document.getElementById('file-note').textContent = number(file.matched) + ' of ' + plural(file.count, 'function') +
-      ' and ' + number(file.matched_bytes) + ' of ' + number(file.bytes) + ' bytes matched. Starts at ' + hex(file.start) + '.';
     body.textContent = '';
     file.functions.forEach(function (f) {
       var row = el('tr', null, isHit(f) ? 'hit' : '');
@@ -309,6 +346,29 @@
       if (f[4] && f[3].indexOf(f[4] + '::') !== 0) { name.appendChild(el('span', 'class ' + f[4], 'note')); }
       body.appendChild(row);
     });
+  }
+
+  function openFile(data, file) {
+    var dialog = document.getElementById('file');
+    var note = document.getElementById('file-note');
+    var figures = number(file.matched) + ' of ' + plural(file.count, 'function') + ' and ' + number(file.matched_bytes) +
+      ' of ' + number(file.bytes) + ' bytes matched. Starts at ' + hex(file.start) + '.';
+    shown = file;
+    document.getElementById('file-name').textContent = fileName(file);
+    if (file.functions) {
+      note.textContent = figures;
+      fillFile(file);
+    } else {
+      note.textContent = figures + ' Loading the functions.';
+      document.querySelector('#file-functions tbody').textContent = '';
+      loadRows(data, file).then(function () {
+        if (shown !== file) { return; }
+        note.textContent = figures;
+        fillFile(file);
+      }).catch(function (error) {
+        if (shown === file) { note.textContent = figures + ' Could not load the functions: ' + error.message; }
+      });
+    }
     dialog.showModal();
     dialog.scrollTop = 0;
     document.getElementById('file-name').focus();
@@ -342,7 +402,7 @@
         block.appendChild(el('span', number(file.bytes) + ' bytes, ' + number(file.matched) + ' of ' +
           number(file.count), 'size'));
         block.appendChild(bar(file.bytes ? file.matched_bytes / file.bytes : 0));
-        block.addEventListener('click', function () { openFile(file); });
+        block.addEventListener('click', function () { openFile(data, file); });
         box.appendChild(block);
         blocks.push({ node: block, file: file, group: group });
       });
@@ -351,19 +411,43 @@
     });
 
     var find = document.getElementById('find');
-    find.addEventListener('input', function () {
-      wanted = find.value.trim().toLowerCase();
+    var loading = false;
+    // Fetches every row the search has not got, all at once; until they are here, only file names are searched.
+    function loadAll() {
+      if (loading) { return; }
+      loading = true;
+      Promise.all(data.modules.map(function (m) { return loadRows(data, m); })).then(function () {
+        loading = false;
+        search();
+      }).catch(function (error) {
+        loading = false;
+        if (wanted !== '') {
+          document.getElementById('found').textContent = 'Only file names are searched: could not load the functions, ' +
+            error.message;
+        }
+      });
+    }
+
+    function search() {
+      var missingRows = data.modules.some(function (m) { return !m.functions; });
       var functions = 0;
       var files = 0;
       groups.forEach(function (g) { g.node.open = g.open; });
       blocks.forEach(function (b) {
-        var hits = b.file.functions.filter(isHit).length;
+        var hits = (b.file.functions || []).filter(isHit).length;
         var show = wanted === '' || hits > 0 || b.file.name.toLowerCase().indexOf(wanted) >= 0;
         b.node.hidden = !show;
         if (wanted !== '' && show) { files += 1; functions += hits; b.group.open = true; }
       });
       document.getElementById('found').textContent = wanted === '' ? '' :
+        missingRows ? plural(files, 'file') + ' found by name. Loading the functions to search them.' :
         plural(files, 'file') + ' with ' + plural(functions, 'function') + ' found. Open a file to see them marked.';
+      return wanted !== '' && missingRows;
+    }
+
+    find.addEventListener('input', function () {
+      wanted = find.value.trim().toLowerCase();
+      if (search()) { loadAll(); }
     });
 
     var dialog = document.getElementById('file');
@@ -373,7 +457,7 @@
 
     var asked = /^#file=(.+)$/.exec(window.location.hash);
     var name = asked && decodeURIComponent(asked[1]);
-    data.modules.filter(function (m) { return name && m.name === name; }).slice(0, 1).forEach(openFile);
+    data.modules.filter(function (m) { return name && m.name === name; }).slice(0, 1).forEach(function (m) { openFile(data, m); });
   }
 
   // The source files to work on next, from the work queue or by the least code left.
@@ -402,7 +486,7 @@
       var item = el('li');
       var button = el('button', file.name, 'link');
       button.type = 'button';
-      button.addEventListener('click', function () { openFile(file); });
+      button.addEventListener('click', function () { openFile(data, file); });
       item.appendChild(button);
       item.appendChild(el('span', plural(file.count - file.matched, 'function') + ' left, ' +
         number(file.bytes - file.matched_bytes) + ' bytes', 'note'));
