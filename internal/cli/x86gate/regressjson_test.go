@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"reddington/internal/adapters/x86/gate"
 	"reddington/internal/adapters/x86/x86fixture"
 )
 
@@ -23,15 +24,16 @@ func TestRegressJSON(t *testing.T) {
 	}
 	var rep struct {
 		Functions []struct {
-			Name      string `json:"name"`
-			Address   string `json:"address"`
-			Size      int    `json:"size"`
-			Verdict   string `json:"verdict"`
-			Resolved  int    `json:"resolved"`
-			Masked    int    `json:"masked"`
-			FirstDiff *int   `json:"first_diff"`
-			Detail    string `json:"detail"`
-			Distance  string `json:"distance"`
+			Name      string         `json:"name"`
+			Address   string         `json:"address"`
+			Size      int            `json:"size"`
+			Verdict   string         `json:"verdict"`
+			Resolved  int            `json:"resolved"`
+			Masked    int            `json:"masked"`
+			FirstDiff *int           `json:"first_diff"`
+			Detail    string         `json:"detail"`
+			Distance  string         `json:"distance"`
+			Lanes     map[string]int `json:"lanes"`
 		} `json:"functions"`
 		Summary struct {
 			Functions     int `json:"functions"`
@@ -66,6 +68,15 @@ func TestRegressJSON(t *testing.T) {
 	}
 	if rep.Summary.Functions != 3 || rep.Summary.Same != 1 || rep.Summary.Different != 1 || rep.Summary.CompileFailed != 1 {
 		t.Errorf("summary = %+v", rep.Summary)
+	}
+	// A measured DIFFERENT function has every lane by name and no total; the others have none.
+	if len(f1.Lanes) != len(gate.LaneNames) || f0.Lanes != nil || f2.Lanes != nil {
+		t.Fatalf("lanes: %v %v %v", f0.Lanes, f1.Lanes, f2.Lanes)
+	}
+	for _, name := range gate.LaneNames {
+		if _, ok := f1.Lanes[name]; !ok {
+			t.Errorf("no lane %q", name)
+		}
 	}
 	// No target bytes: the image is made of 0xb0 NN 0xc3 triples and the report may not print them as a hex dump.
 	for _, bad := range []string{"b000c3", "b001c3", "b0 00 c3"} {

@@ -140,6 +140,35 @@ func rowDistance(r gate.Result) string {
 	return r.Verdict.Distance.String()
 }
 
+// jsonLanes are the counts of a DIFFERENT function, one per lane of gate.LaneNames and in their order. There is no total:
+// nothing may be ranked by one. bytes is the count inside aligned instructions, as pages show it; the ranked count is
+// the bytes of Distance.
+type jsonLanes struct {
+	Order      int `json:"order"`
+	Size       int `json:"size"`
+	Slots      int `json:"slots"`
+	RegsLocal  int `json:"regs_local"`
+	RegsEval   int `json:"regs_eval"`
+	Bytes      int `json:"bytes"`
+	References int `json:"references"`
+	Data       int `json:"data"`
+	Body       int `json:"body"`
+	Masked     int `json:"masked"`
+	NoRet      int `json:"no_ret"`
+	Bases      int `json:"bases"`
+}
+
+// rowLanes is the lanes of a DIFFERENT function that was measured, or nil.
+func rowLanes(r gate.Result) *jsonLanes {
+	if rowDistance(r) == "" {
+		return nil
+	}
+	d := r.Verdict.Distance
+	return &jsonLanes{Order: d.Order, Size: d.Size, Slots: d.Slots, RegsLocal: d.RegsLocal, RegsEval: d.RegsEval,
+		Bytes: d.AlignedBytes, References: d.References, Data: d.Data, Body: d.Body, Masked: d.Masked, NoRet: d.NoRet,
+		Bases: d.Bases}
+}
+
 // rowDetail is the text after the verdict word on a regress line: the detail, and for a DIFFERENT function its
 // distance, in single-function mode's form, so that a whole list is scored in one run.
 func rowDetail(r gate.Result) string {
@@ -226,6 +255,8 @@ type jsonFunction struct {
 	Detail    string `json:"detail"`
 	// Distance is the DISTANCE of a DIFFERENT function ("order=N size=N ..."), empty for any other verdict.
 	Distance string `json:"distance,omitempty"`
+	// Lanes are the counts of a DIFFERENT function, absent for any other verdict.
+	Lanes *jsonLanes `json:"lanes,omitempty"`
 }
 
 // jsonSummary is the totals in the JSON report.
@@ -325,7 +356,7 @@ func writeJSON(w io.Writer, results []gate.Result, sum summary) error {
 		rep.Functions = append(rep.Functions, jsonFunction{
 			Name: r.Function.Name, Address: fmt.Sprintf("0x%08x", r.Function.Address), Size: r.Function.Size,
 			Verdict: verdictWord[classify(r)], Resolved: r.Verdict.Resolved, Masked: r.Verdict.Masked,
-			FirstDiff: r.Verdict.FirstDiff, Detail: detail(r), Distance: rowDistance(r),
+			FirstDiff: r.Verdict.FirstDiff, Detail: detail(r), Distance: rowDistance(r), Lanes: rowLanes(r),
 		})
 	}
 	raw, err := json.MarshalIndent(rep, "", "  ")
