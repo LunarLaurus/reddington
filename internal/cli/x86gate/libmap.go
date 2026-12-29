@@ -3,11 +3,9 @@ package x86gate
 import (
 	"fmt"
 	"io"
-	"os"
 
 	"reddington/internal/adapters/x86/libmatch"
 	"reddington/internal/adapters/x86/ne"
-	"reddington/internal/adapters/x86/omf"
 )
 
 // verdictNames are the words libmap prints for each verdict.
@@ -29,19 +27,17 @@ func libmapNE(img *ne.Image, segmentFlag *int, libs *[]string, stdout, stderr io
 		return usageError(stderr, fmt.Sprintf("libmap: the program has no code segment %d", *segment))
 	}
 	code := img.Segments[*segment-1].Data
-	var mods []omf.Module
+	var shapes []libmatch.Shape
+	modules := 0
 	for _, path := range *libs {
-		data, err := os.ReadFile(path) //nolint:gosec // G304: a library the user names
+		lib, err := readLibrary(path, true)
 		if err != nil {
 			return usageError(stderr, "libmap: "+err.Error())
 		}
-		m, err := omf.Modules(data)
-		if err != nil {
-			return usageError(stderr, fmt.Sprintf("libmap: %s: %v", path, err))
-		}
-		mods = append(mods, m...)
+		shapes = append(shapes, lib.Segments...)
+		modules += lib.Modules
 	}
-	placements := libmatch.Place(mods, code)
+	placements := libmatch.PlaceShapes(shapes, code)
 	counts := map[libmatch.Verdict]int{}
 	for _, p := range placements {
 		counts[p.Verdict]++
@@ -61,7 +57,7 @@ func libmapNE(img *ne.Image, segmentFlag *int, libs *[]string, stdout, stderr io
 		_, _ = fmt.Fprintln(stdout, line)
 	}
 	_, _ = fmt.Fprintf(stdout, "%d code segments of %d modules: %d placed, %d ambiguous, %d absent, %d too short, "+
-		"%d unreadable\n", len(placements)-counts[libmatch.Unreadable], len(mods), counts[libmatch.Placed],
+		"%d unreadable\n", len(placements)-counts[libmatch.Unreadable], modules, counts[libmatch.Placed],
 		counts[libmatch.Ambiguous], counts[libmatch.Absent], counts[libmatch.TooShort], counts[libmatch.Unreadable])
 	for _, c := range libmatch.Covered(placements) {
 		_, _ = fmt.Fprintf(stdout, "covered: %d:%04x-%d:%04x (%d bytes)\n", *segment, c[0], *segment, c[1], c[1]-c[0])

@@ -411,6 +411,7 @@ changed on the way, but anyone on the network can read them. project.repo always
 | x86gate.types | --types | flag only: a per-run argument | empty | string | adopt: the header with that project's types, prototypes and globals |
 | x86gate.with_matched | --with-matched | flag only: a per-run mode | empty | boolean | propose for matched functions too (to measure the generator) |
 | x86gate.write | --write | flag only: a per-run output path | empty | string | libmatch: write the table of address,name here |
+| x86gate.write_store | --write-store | flag only: a per-run output path | empty | string | libmatch: write the signature store of each library into this directory (names, lengths, relocation positions and hashes, no bytes); no target is needed |
 
 ## Settings several commands share
 

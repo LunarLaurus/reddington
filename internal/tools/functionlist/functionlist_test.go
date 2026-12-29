@@ -55,6 +55,38 @@ func TestTheListHoldsTheMatchedFunctionsInAddressOrder(t *testing.T) {
 	}
 }
 
+func TestAVirtualDestructorAndTheFunctionItsFileIsNamedFor(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "src")
+	write(t, src, "zz_00401000.cpp", "// 0x00401000 MATCH flags=/O1 size=12\nstruct S00401000 { virtual ~S00401000(); };\n"+
+		"S00401000::~S00401000()\n{\n}\n")
+	// A destructor that is not virtual has another symbol, so none is named.
+	write(t, src, "zz_00402000.cpp", "// 0x00402000 MATCH flags=/O1 size=8\nstruct S00402000 { ~S00402000(); };\n"+
+		"S00402000::~S00402000() {}\n")
+	// A SYMBOL line wins over the destructor rule.
+	write(t, src, "zz_00403000.cpp", "// 0x00403000 MATCH flags=/O1 size=8\n// SYMBOL: ??_GS00403000@@UAEPAXI@Z\n"+
+		"struct S00403000 { virtual ~S00403000(); };\nS00403000::~S00403000() {}\n")
+	write(t, src, "zz_00404000.cpp", "// 0x00404000 MATCH flags=/O1 size=8\nint fn_00404000() {}\n"+
+		"// 0x00405000 MATCH flags=/O1 size=8\nint fn_00405000() {}\n")
+	items, err := Collect(src, "zz", SymbolIfInSource)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, it := range items {
+		got = append(got, it.Name+" "+it.Symbol)
+	}
+	want := []string{
+		"zz_00401000 ??1S00401000@@UAE@XZ",
+		"zz_00402000 ",
+		"zz_00403000 ??_GS00403000@@UAEPAXI@Z",
+		"zz_00404000 fn_00404000",
+		"zz_00404000_00405000 fn_00405000",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("items:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
 func TestTheSymbolRuleOfAFileWithSeveralFunctions(t *testing.T) {
 	items, err := Collect(tree(t), "zz", SymbolUnlessMissingFromMulti)
 	if err != nil {

@@ -57,7 +57,12 @@ the headers say (a Windows line end reads as a newline, as the script read it), 
 - `--prefix` is the project's file prefix (`tl` of `tl_00401000.cpp`); without it the `prefix` of `.reddington/scaffold.toml`
   is used, and a project with neither (Widget Workshop has no record) gives it on the command line.
 - A function that has a file of its own (`PREFIX_ADDRESS.c` or `.cpp`) and also stands in a file that holds several functions is
-  listed from the file of its own. A function in a file with several functions is named `FILE_ADDRESS`.
+  listed from the file of its own. A function in a file with several functions is named `FILE_ADDRESS`, except the one the
+  file is named for (`PREFIX_ADDRESS`), which keeps the file's name.
+- A source is listed by its path from the repository root, so a second program's list is written with
+  `--src programs/loa/src --out programs/loa/.reddington/functions.toml`. A `--src` outside the repository is written as `src`.
+- A source that defines `SADDRESS::~SADDRESS(` for a class that declares `virtual ~SADDRESS(` names that destructor's
+  symbol, `??1SADDRESS@@UAE@XZ`. A `// SYMBOL:` line still wins.
 - `--symbol source` (the default, the scaffold's rule) names the symbol `fn_ADDRESS` only when the function's source file
   mentions it, because a class member keeps its own name there. `--symbol multi` is Widget Workshop's own rule: always,
   except for a function of a file with several functions whose source does not mention it.

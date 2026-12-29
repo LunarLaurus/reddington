@@ -19,14 +19,34 @@ type Candidate struct {
 	Name string
 	// Member is the library member (object file) that defines it.
 	Member string
-	// Code is the function's bytes, from its symbol to the next function symbol of the same section.
+	// Code is the function's bytes, from its symbol to the next function symbol of the same section; nil when the
+	// candidate comes from a signature store, which holds Length and Sum instead.
 	Code []byte
+	// Length and Sum describe the function when Code is nil.
+	Length int
+	Sum    Sum
 	// Mask is parallel to Code; true marks a byte a relocation fills, which the comparison leaves out.
 	Mask []bool
 	// Whole is true when the function is the whole section: a section that matches counts even below MinBytes.
 	Whole bool
 	// Calls are the near calls to a named function: the offset of the 32-bit displacement and the callee's name.
 	Calls []Call
+}
+
+// Size is the function's length in bytes.
+func (c Candidate) Size() int {
+	if c.Code != nil {
+		return len(c.Code)
+	}
+	return c.Length
+}
+
+// fits reports whether view starts with the function, outside the bytes its relocations fill.
+func (c Candidate) fits(view []byte) bool {
+	if c.Code != nil {
+		return equalOutside(view, c.Code, c.Mask)
+	}
+	return len(view) >= c.Length && sumOf(view, c.Mask, nil) == c.Sum
 }
 
 // Call is one near call of a candidate whose target the library names.
@@ -126,13 +146,14 @@ func MatchWith(starts []uint32, window Window, cands []Candidate, opts Options) 
 	named := map[uint32]map[[2]string]bool{} // call target -> (callee, caller)
 	callsFrom := map[[2]any][]calleeAt{}     // (start, caller) -> its named calls
 	for _, c := range cands {
-		if len(c.Code) == 0 || (len(c.Code) < MinBytes && !c.Whole) {
+		size := c.Size()
+		if size == 0 || (size < MinBytes && !c.Whole) {
 			continue
 		}
 		at := -1
 		count := 0
 		for i, v := range views {
-			if equalOutside(v, c.Code, c.Mask) {
+			if c.fits(v) {
 				at, count = i, count+1
 				if count > 1 {
 					break
@@ -143,8 +164,8 @@ func MatchWith(starts []uint32, window Window, cands []Candidate, opts Options) 
 			continue
 		}
 		start := starts[at]
-		hits[start] = append(hits[start], found{c.Name, c.Member, len(c.Code)})
-		if len(c.Code) < MinBytes {
+		hits[start] = append(hits[start], found{c.Name, c.Member, size})
+		if size < MinBytes {
 			continue
 		}
 		for _, call := range c.Calls {
@@ -241,12 +262,12 @@ func nameByCallers(res Result, starts []uint32, window Window, cands []Candidate
 			}
 			view := window(target)
 			for _, c := range byName[name] {
-				if !equalOutside(view, c.Code, c.Mask) || callsElsewhere(c, view, target, res.Rows) {
+				if !c.fits(view) || callsElsewhere(c, view, target, res.Rows) {
 					continue
 				}
 				res.Rows = append(res.Rows, Row{target, name})
 				res.Lines = append(res.Lines, fmt.Sprintf("0x%08x %s (%s, %d bytes, named by a call in %s)", target, name,
-					c.Member, len(c.Code), p.caller))
+					c.Member, c.Size(), p.caller))
 				for _, call := range c.Calls {
 					key := [2]any{target, name}
 					callsFrom[key] = append(callsFrom[key], calleeAt{call.Callee, callTarget(view, target, call.Offset)})

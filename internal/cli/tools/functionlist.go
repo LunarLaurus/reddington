@@ -113,6 +113,13 @@ func runFunctionList(args []string, stdout, stderr io.Writer) int {
 			}
 			return 2
 		}
+		// The gate reads a source relative to the folder it runs in, the repository root: a second program's sources
+		// (programs/NAME/src) are listed from there.
+		if dir := sourceDir(top, *src); dir != "src" {
+			for i := range items {
+				items[i].Source = dir + strings.TrimPrefix(items[i].Source, "src")
+			}
+		}
 		text = functionlist.Build(items)
 	}
 	name := filepath.Base(*out)
@@ -178,6 +185,26 @@ func segmentedText(top, file, compiler, symbols string, open bool, stderr io.Wri
 }
 
 // recordedPrefix reads the project's file prefix from .reddington/scaffold.toml.
+// sourceDir is the source folder as the list writes it: relative to the repository root, with slashes. A folder outside
+// the repository is written as "src".
+func sourceDir(top, src string) string {
+	resolve := func(path string) string {
+		if abs, err := filepath.Abs(path); err == nil {
+			path = abs
+		}
+		if resolved, err := filepath.EvalSymlinks(path); err == nil {
+			path = resolved
+		}
+		return path
+	}
+	rel, err := filepath.Rel(resolve(top), resolve(src))
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "src"
+	}
+	return filepath.ToSlash(rel)
+}
+
+// recordedPrefix reads the prefix of the project's scaffold record.
 func recordedPrefix(top string) (string, error) {
 	data, err := os.ReadFile(filepath.Join(top, ".reddington", "scaffold.toml")) //nolint:gosec // G304: the project's record
 	if err != nil {

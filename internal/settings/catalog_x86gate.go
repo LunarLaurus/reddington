@@ -206,6 +206,10 @@ var (
 	// X86CheckTable is the table libmatch checks its result against.
 	X86CheckTable = define(Spec{Key: "x86gate.check_table", Command: "reddington-x86gate", Flag: "check", FlagOnly: "a per-run argument",
 		Help: "libmatch: check that every function found is a row of this table (address,name) at the same address with the same name; rows only the table has are allowed. Prints OK or DIFFERENT; exit 0, 1, or 2 when an input cannot be read"})
+	// X86WriteStore is the directory libmatch writes signature stores to.
+	X86WriteStore = define(Spec{Key: "x86gate.write_store", Command: "reddington-x86gate", Flag: "write-store",
+		FlagOnly: "a per-run output path",
+		Help:     "libmatch: write the signature store of each library into this directory (names, lengths, relocation positions and hashes, no bytes); no target is needed"})
 	// X86CheckKind filters the table libmatch checks against.
 	X86CheckKind = define(Spec{Key: "x86gate.check_kind", Command: "reddington-x86gate", Flag: "check-kind", FlagOnly: "a per-run argument",
 		Help: "libmatch --check: keep only the rows of the table whose kind column is this, such as function"})

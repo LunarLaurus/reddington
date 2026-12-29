@@ -58,6 +58,48 @@ func TestFunctionListWritesChecksAndHashesTheList(t *testing.T) {
 	}
 }
 
+func TestASourceFolderIsWrittenFromTheRepositoryRoot(t *testing.T) {
+	top := t.TempDir()
+	for _, dir := range []string{"src", filepath.Join("programs", "loa", "src")} {
+		if err := os.MkdirAll(filepath.Join(top, dir), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	outside := t.TempDir()
+	for src, want := range map[string]string{
+		filepath.Join(top, "src"):                    "src",
+		filepath.Join(top, "programs", "loa", "src"): "programs/loa/src",
+		top:     "src",
+		outside: "src",
+	} {
+		if got := sourceDir(top, src); got != want {
+			t.Errorf("%s: %q, want %q", src, got, want)
+		}
+	}
+}
+
+func TestTheListOfASecondProgramNamesItsSourcesFromTheRoot(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.MkdirAll(filepath.Join("programs", "loa", "src"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join("programs", "loa", "src", "loa_0047fc40.cpp"),
+		[]byte("// 0x0047fc40 MATCH flags=/O1 size=7\nint get() { return 1; }\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	args := []string{"function-list", "--write", "--src", "programs/loa/src", "--out", "programs/loa/.reddington/functions.toml",
+		"--prefix", "loa"}
+	if got := run(args, &stdout, &stderr); got != 0 {
+		t.Fatalf("exit %d, stderr %q", got, stderr.String())
+	}
+	data, err := os.ReadFile(filepath.Join("programs", "loa", ".reddington", "functions.toml"))
+	want := "name = \"loa_0047fc40\"\nsource = \"programs/loa/src/loa_0047fc40.cpp\"\naddress = \"0x0047fc40\"\nsize = 7\n"
+	if err != nil || !strings.Contains(string(data), want) {
+		t.Fatalf("list: %q, %v", data, err)
+	}
+}
+
 func TestFunctionListNeedsOneModeAndAPrefix(t *testing.T) {
 	src, out := project(t)
 	for _, args := range [][]string{

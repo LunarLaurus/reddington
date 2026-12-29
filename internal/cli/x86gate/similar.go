@@ -77,6 +77,9 @@ func runSimilar(args []string, stdout, stderr io.Writer) int {
 			if err != nil {
 				return usageError(stderr, "similar: "+err.Error())
 			}
+			if len(got) > 0 && got[0].Code == nil {
+				return usageError(stderr, "similar: "+path+" is a signature store, which holds no bytes; give the library")
+			}
 			cands = append(cands, got...)
 		}
 		known, read, source = libraryExamples(cands, rows[0].Address, img.ReadAt)

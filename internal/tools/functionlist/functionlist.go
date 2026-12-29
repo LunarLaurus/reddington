@@ -109,7 +109,8 @@ func collect(src, prefix string, rule SymbolRule, state string, sizes map[uint32
 		}
 		stem := strings.TrimSuffix(base, filepath.Ext(base))
 		name := stem
-		if perFile[e.Path] != 1 {
+		// A file with several functions: the one the file is named for keeps the file's name.
+		if perFile[e.Path] != 1 && stem != fmt.Sprintf("%s_%08x", prefix, h.VA) {
 			name = fmt.Sprintf("%s_%08x", stem, h.VA)
 		}
 		symbol := fmt.Sprintf("fn_%08x", h.VA)
@@ -128,6 +129,12 @@ func collect(src, prefix string, rule SymbolRule, state string, sizes map[uint32
 			if !inSource {
 				symbol = ""
 			}
+		}
+		// A virtual destructor of a class named after its address: the source never writes fn_ADDRESS, and the compiler
+		// writes more than one function for it, so the destructor's own symbol is named.
+		owner := fmt.Sprintf("S%08x", h.VA)
+		if strings.Contains(text, owner+"::~"+owner+"(") && strings.Contains(text, "virtual ~"+owner+"(") {
+			symbol = "??1" + owner + "@@UAE@XZ"
 		}
 		if given != "" {
 			symbol = given

@@ -1,7 +1,9 @@
 package x86gate
 
 import (
+	"crypto/sha256"
 	"encoding/csv"
+	"encoding/hex"
 	"errors"
 	"flag"
 	"fmt"
@@ -30,7 +32,8 @@ const exitCannotCheck = 2
 // or any other library the linker copied in. Every function of each library is compared with the program at every function
 // start of the table, outside the bytes its relocations fill, and counts when it fits exactly one start. The result is the
 // table address,name that map reads with --rtl, or a project keeps as tables/mfc_functions.csv. Libraries are COFF
-// archives (Microsoft) or OMF libraries (Borland), given with --lib or as arguments. No bytes of the program or the libraries are written.
+// archives (Microsoft) or OMF libraries (Borland), or signature stores made from either with --write-store, given with
+// --lib or as arguments. No bytes of the program or the libraries are written.
 func runLibmatch(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("reddington-x86gate libmatch", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
@@ -44,6 +47,7 @@ func runLibmatch(args []string, stdout, stderr io.Writer) int {
 	callees := set.Bool(settings.X86Callees)
 	checkTable := set.String(settings.X86CheckTable)
 	checkKind := set.String(settings.X86CheckKind)
+	storeDir := set.String(settings.X86WriteStore)
 	if err := set.Parse(args); err != nil {
 		return usageError(stderr, "libmatch: "+err.Error())
 	}
@@ -55,6 +59,15 @@ func runLibmatch(args []string, stdout, stderr io.Writer) int {
 		return usageError(stderr, "libmatch: "+err.Error())
 	}
 	paths := append(append([]string(nil), *libs...), flags.Args()...)
+	if *storeDir != "" {
+		if len(paths) == 0 {
+			return usageError(stderr, "libmatch --write-store needs at least one library (--lib or an argument)")
+		}
+		if err := writeStores(*storeDir, paths, stdout); err != nil {
+			return fail(err)
+		}
+		return 0
+	}
 	if *target == "" || len(paths) == 0 {
 		return usageError(stderr, "libmatch needs --target and at least one library (--lib or an argument)")
 	}
@@ -87,7 +100,7 @@ func runLibmatch(args []string, stdout, stderr io.Writer) int {
 	}
 	longest := 0
 	for _, c := range cands {
-		longest = max(longest, len(c.Code))
+		longest = max(longest, c.Size())
 	}
 	res := libmatch.MatchWith(starts, windowOf(img, longest), cands, libmatch.Options{Callees: *callees})
 	for _, line := range res.Lines {
@@ -119,49 +132,132 @@ func runLibmatch(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// libraryCandidates reads the functions of one library file. A member that does not read as an object is counted in
-// skipped under the reason, which is how an import record or a non-i386 member shows.
+// libraryCandidates reads the functions of one library file, or of its signature store. A member that does not read as
+// an object is counted in skipped under the reason, which is how an import record or a non-i386 member shows.
 func libraryCandidates(path string, skipped map[string]int) ([]libmatch.Candidate, error) {
-	data, err := os.ReadFile(path) //nolint:gosec // G304: a library the user names
+	lib, err := readLibrary(path, false)
 	if err != nil {
 		return nil, err
 	}
-	var out []libmatch.Candidate
+	for r, n := range lib.Skipped {
+		skipped[r] += n
+	}
+	return lib.Functions, nil
+}
+
+// readLibrary reads a library or its signature store. A library is read for one kind of program: segments true gives the
+// module code segments a 16-bit program is matched against, which only an OMF library has, and false the functions of a
+// 32-bit one. A store holds what was written into it.
+func readLibrary(path string, segments bool) (libmatch.Library, error) {
+	data, err := os.ReadFile(path) //nolint:gosec // G304: a library the user names
+	if err != nil {
+		return libmatch.Library{}, err
+	}
+	if libmatch.IsStore(data) {
+		lib, err := libmatch.DecodeStore(data)
+		if err != nil {
+			return lib, fmt.Errorf("%s: %w", path, err)
+		}
+		return lib, nil
+	}
+	if segments {
+		return librarySegments(path, data)
+	}
+	return libraryFunctions(path, data)
+}
+
+func librarySegments(path string, data []byte) (libmatch.Library, error) {
+	mods, err := omf.Modules(data)
+	if err != nil {
+		return libmatch.Library{}, fmt.Errorf("%s: %w", path, err)
+	}
+	return libmatch.Library{Modules: len(mods), Segments: libmatch.Shapes(mods)}, nil
+}
+
+func libraryFunctions(path string, data []byte) (libmatch.Library, error) {
+	lib := libmatch.Library{Skipped: map[string]int{}}
 	if len(data) > 0 && (data[0] == 0x80 || data[0] == 0x82) { // a single OMF object, such as the start-up C0W32.OBJ
 		obj, err := omf.Parse(data)
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", path, err)
+			return lib, fmt.Errorf("%s: %w", path, err)
 		}
-		return libmatch.Candidates(filepath.Base(path), obj), nil
+		lib.Functions = libmatch.Candidates(filepath.Base(path), obj)
+		return lib, nil
 	}
 	if len(data) > 0 && data[0] == omfLibraryMagic {
 		mods, err := omf.Modules(data)
 		if err != nil {
-			return nil, fmt.Errorf("%s: %w", path, err)
+			return lib, fmt.Errorf("%s: %w", path, err)
 		}
 		for _, m := range mods {
 			obj, err := omf.Parse(m.Data)
 			if err != nil {
-				skipped[reason(err)]++
+				lib.Skipped[reason(err)]++
 				continue
 			}
-			out = append(out, libmatch.Candidates(m.Name, obj)...)
+			lib.Functions = append(lib.Functions, libmatch.Candidates(m.Name, obj)...)
 		}
-		return out, nil
+		return lib, nil
 	}
 	members, err := coff.Members(data)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return lib, fmt.Errorf("%s: %w", path, err)
 	}
 	for _, m := range members {
 		obj, err := coff.Parse(m.Data)
 		if err != nil {
-			skipped[reason(err)]++
+			lib.Skipped[reason(err)]++
 			continue
 		}
-		out = append(out, libmatch.Candidates(m.Name, obj)...)
+		lib.Functions = append(lib.Functions, libmatch.Candidates(m.Name, obj)...)
 	}
-	return out, nil
+	return lib, nil
+}
+
+// writeStores writes the signature store of each library into dir, as NAME.sig.gz in lower case. An OMF library gives
+// both its functions and its module segments, so one store serves 16-bit and 32-bit programs.
+func writeStores(dir string, paths []string, stdout io.Writer) error {
+	if err := os.MkdirAll(dir, 0o755); err != nil { //nolint:gosec // G301: files to commit
+		return err
+	}
+	written := map[string]string{}
+	for _, path := range paths {
+		data, err := os.ReadFile(path) //nolint:gosec // G304: a library the user names
+		if err != nil {
+			return err
+		}
+		if libmatch.IsStore(data) {
+			return fmt.Errorf("%s is already a signature store", path)
+		}
+		lib, err := libraryFunctions(path, data)
+		if err != nil {
+			return err
+		}
+		if len(data) > 0 && data[0] == omfLibraryMagic {
+			seg, err := librarySegments(path, data)
+			if err != nil {
+				return err
+			}
+			lib.Modules, lib.Segments = seg.Modules, seg.Segments
+		}
+		lib.Name = filepath.Base(path)
+		sum := sha256.Sum256(data)
+		lib.SHA256 = hex.EncodeToString(sum[:])
+		out := filepath.Join(dir, strings.ToLower(lib.Name)+".sig.gz")
+		if first, ok := written[out]; ok {
+			return fmt.Errorf("%s and %s would both be %s", first, path, out)
+		}
+		written[out] = path
+		encoded, err := libmatch.EncodeStore(lib)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(out, encoded, 0o644); err != nil { //nolint:gosec // G306: a file to commit
+			return err
+		}
+		_, _ = fmt.Fprintf(stdout, "%s: %d functions, %d segments\n", out, len(lib.Functions), len(lib.Segments))
+	}
+	return nil
 }
 
 // reason is an error's text without the part that names one object, so equal faults are counted together.

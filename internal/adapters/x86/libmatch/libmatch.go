@@ -45,37 +45,76 @@ type Placement struct {
 	Detail string
 }
 
-// Place searches target for the code of each module: one placement per code segment, in the modules' order, and one
-// for each module that does not parse.
-func Place(mods []omf.Module, target []byte) []Placement {
-	var out []Placement
+// Shape is one code segment of one module of a 16-bit library, as Place compares it.
+type Shape struct {
+	Module string
+	Name   string
+	// Code is the segment's bytes; nil when the shape comes from a signature store, which holds Length and Sum instead.
+	Code   []byte
+	Length int
+	Sum    Sum
+	// Mask marks the bytes a fixup fills.
+	Mask []bool
+	// NearCalls are the offsets of the far-call opcodes the linker may have made near.
+	NearCalls []int
+	// Unreadable says why the module does not parse; such a shape has no segment.
+	Unreadable string
+}
+
+// Size is the segment's length in bytes.
+func (s Shape) Size() int {
+	if s.Code != nil {
+		return len(s.Code)
+	}
+	return s.Length
+}
+
+// Shapes lists the code segments of the modules, in their order, with one entry for each module that does not parse.
+func Shapes(mods []omf.Module) []Shape {
+	var out []Shape
 	for _, m := range mods {
 		obj, err := omf.Parse(m.Data)
 		if err != nil {
-			out = append(out, Placement{Module: m.Name, Verdict: Unreadable, Detail: err.Error()})
+			out = append(out, Shape{Module: m.Name, Unreadable: err.Error()})
 			continue
 		}
 		for _, s := range obj.Segments {
 			if !s.Code || s.Communal || len(s.Data) == 0 {
 				continue
 			}
-			p := Placement{Module: m.Name, Segment: s.Name, Bytes: len(s.Data)}
-			switch {
-			case len(s.Data) < MinBytes:
-				p.Verdict = TooShort
-			default:
-				p.At = find(target, s.Data, s.Mask, nearCalls(s))
-				switch len(p.At) {
-				case 0:
-					p.Verdict = Absent
-				case 1:
-					p.Verdict = Placed
-				default:
-					p.Verdict = Ambiguous
-				}
-			}
-			out = append(out, p)
+			out = append(out, Shape{Module: m.Name, Name: s.Name, Code: s.Data, Mask: s.Mask, NearCalls: nearCalls(s)})
 		}
+	}
+	return out
+}
+
+// Place searches target for the code of each module: one placement per code segment, in the modules' order, and one
+// for each module that does not parse.
+func Place(mods []omf.Module, target []byte) []Placement { return PlaceShapes(Shapes(mods), target) }
+
+// PlaceShapes is Place for the shapes of libraries, read from them or from their signature stores.
+func PlaceShapes(shapes []Shape, target []byte) []Placement {
+	var out []Placement
+	for _, s := range shapes {
+		if s.Unreadable != "" {
+			out = append(out, Placement{Module: s.Module, Verdict: Unreadable, Detail: s.Unreadable})
+			continue
+		}
+		p := Placement{Module: s.Module, Segment: s.Name, Bytes: s.Size()}
+		if s.Size() < MinBytes {
+			p.Verdict = TooShort
+		} else {
+			p.At = find(target, s)
+			switch len(p.At) {
+			case 0:
+				p.Verdict = Absent
+			case 1:
+				p.Verdict = Placed
+			default:
+				p.Verdict = Ambiguous
+			}
+		}
+		out = append(out, p)
 	}
 	return out
 }
@@ -89,27 +128,37 @@ const (
 
 // nearCalls returns the offsets of the far-call opcodes of a segment whose target the linker may have made near: the
 // opcode before a fixup that writes a far pointer.
-func nearCalls(s *object.Segment) map[int]bool {
-	out := map[int]bool{}
+func nearCalls(s *object.Segment) []int {
+	var out []int
 	for _, f := range s.Fixups {
 		if at := int(f.Offset) - 1; f.Kind == object.FixupPointer && at >= 0 && at < len(s.Data) && s.Data[at] == opCallFar {
-			out[at] = true
+			out = append(out, at)
 		}
 	}
 	return out
 }
 
-// find returns the offsets of target where code equals it at every byte mask does not cover, at most maxPlaces of them.
-// At an offset of nearCall the target may hold the nop of a far call the linker made near instead of the opcode.
-func find(target, code []byte, mask []bool, nearCall map[int]bool) []int {
+// find returns the offsets of target where the shape is at every byte its mask does not cover, at most maxPlaces of them.
+// At an offset of NearCalls the target may hold the nop of a far call the linker made near instead of the opcode.
+func find(target []byte, s Shape) []int {
+	var nearCall map[int]bool
+	if s.Code != nil {
+		nearCall = make(map[int]bool, len(s.NearCalls))
+		for _, at := range s.NearCalls {
+			nearCall[at] = true
+		}
+	}
 	var at []int
-	for i := 0; i+len(code) <= len(target); i++ {
+	for i := 0; i+s.Size() <= len(target); i++ {
 		same := true
-		for j, b := range code {
+		if s.Code == nil {
+			same = sumOf(target[i:], s.Mask, s.NearCalls) == s.Sum
+		}
+		for j, b := range s.Code {
 			if nearCall[j] && target[i+j] == opNop {
 				continue
 			}
-			if (j >= len(mask) || !mask[j]) && target[i+j] != b {
+			if (j >= len(s.Mask) || !s.Mask[j]) && target[i+j] != b {
 				same = false
 				break
 			}
