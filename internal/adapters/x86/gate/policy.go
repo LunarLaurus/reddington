@@ -124,6 +124,9 @@ func (t targetCode) handWritten(fn Function) bool {
 // sign the gate asks for before it accepts assembly.
 func HandWritten(target string, fn Function) bool { return openTarget(target).handWritten(fn) }
 
+// isAsmSource reports whether name is a source written wholly in assembly.
+func isAsmSource(name string) bool { return strings.EqualFold(path.Ext(slashClean(name)), ".asm") }
+
 // isSourceFile reports whether name has the extension of a source that is not a header.
 func isSourceFile(name string) bool {
 	switch strings.ToLower(path.Ext(name)) {

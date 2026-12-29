@@ -52,6 +52,8 @@ var pinned = []struct {
 	{"msc386", mscShape, []string{"msc-6.0-386"}},
 	{"msc16", mscShape, []string{"msc-7.0"}},
 	{"masm386", genericShape, []string{"masm-5.nt"}},
+	{"masm16", genericShape, []string{"masm-5.10"}},
+	{"ml16", genericShape, []string{"masm-6.15"}},
 	{"watcom", genericShape, []string{"watcom-9.5", "watcom-10.0", "watcom-10.0a", "watcom-10.5", "watcom-10.6",
 		"watcom-11.0", "watcom-11.0c", "open-watcom", "watcom-6.5", "watcom-8.5"}},
 	{"dmc", genericShape, []string{"digital-mars", "symantec-cpp", "zortech-cpp"}},

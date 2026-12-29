@@ -61,6 +61,38 @@ func isolate(dir, mode string, recompiled, perDir bool) (isolation, error) {
 	return withTmp(dir, iso, "tmp", abs)
 }
 
+// shortSource and shortObject are the 8.3 names a program that opens only such names is given. They are capitals because
+// such a program writes its names that way, and a file system that keeps case would not find another spelling.
+const (
+	shortSource = "S.ASM"
+	shortObject = "OUT.OBJ"
+)
+
+// isolateShort runs the program in dir beside a copy of src, so that every name it is given fits 8.3. The source takes no
+// other file (see the family's CheckSource), so nothing else of the tree is needed there.
+func isolateShort(dir, mode string, recompiled bool, src string) (isolation, string, error) {
+	data, err := os.ReadFile(src) //nolint:gosec // G304: the source path was checked to lie inside the scratch tree
+	if err != nil {
+		return isolation{}, "", err
+	}
+	//nolint:gosec // G703: dir is the gate's own scratch directory and the name a constant
+	if err := os.WriteFile(filepath.Join(dir, shortSource), data, 0o600); err != nil {
+		return isolation{}, "", err
+	}
+	iso := isolation{workDir: dir, objPath: filepath.Join(dir, shortObject), objArg: shortObject}
+	tmp := drivePath(mode, "tmp")
+	if !recompiled {
+		if tmp, err = filepath.Abs(filepath.Join(dir, "tmp")); err != nil {
+			return isolation{}, "", err
+		}
+		if mode == "wine" {
+			tmp = WinePath(tmp)
+		}
+	}
+	iso, err = withTmp(dir, iso, "tmp", tmp)
+	return iso, shortSource, err
+}
+
 // withTmp makes the temporary directory name inside dir and records value, the path the program sees for it, in TMP and
 // TEMP. TMPDIR is read by the host's own tools (and wine), so it holds the host path of the same directory.
 func withTmp(dir string, iso isolation, name, value string) (isolation, error) {

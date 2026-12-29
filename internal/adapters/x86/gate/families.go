@@ -3,6 +3,7 @@ package gate
 import (
 	"reddington/internal/adapters/x86/family"
 	"reddington/internal/adapters/x86/family/borland"
+	"reddington/internal/adapters/x86/family/masm16"
 	"reddington/internal/adapters/x86/family/masm386"
 	"reddington/internal/adapters/x86/family/msc16"
 	"reddington/internal/adapters/x86/family/msc386"
@@ -38,10 +39,17 @@ type sourceChecker interface {
 	CheckSource(path string, src []byte) error
 }
 
+// shortNamed is a family whose program opens only 8.3 names, so it is run beside a copy of its source under one.
+type shortNamed interface {
+	ShortNames() bool
+}
+
 // families lists the compiler families by name. This is the only place in the gate that knows which families exist.
 var families = map[string]compilerFamily{
 	"borland": borland.Family{},
+	"masm16":  masm16.Family{},
 	"masm386": masm386.Family{},
+	"ml16":    masm16.ML{},
 	"msvc":    msvc.Family{},
 	"msc16":   msc16.Family{},
 	"msc386":  msc386.Family{},

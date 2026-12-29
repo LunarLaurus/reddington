@@ -318,7 +318,8 @@ func TestSixteenBitFunctionsAreReadFromTheProgramToo(t *testing.T) {
 }
 
 func TestBasedExternsAreAllowedForTheSixteenBitFamilyOnly(t *testing.T) {
-	want := map[string]bool{"borland": false, "masm386": false, "msvc": false, "msc16": true, "msc386": false}
+	want := map[string]bool{"borland": false, "masm16": false, "masm386": false, "ml16": false, "msvc": false, "msc16": true,
+		"msc386": false}
 	for name, fam := range families {
 		allowed, ok := want[name]
 		if !ok {

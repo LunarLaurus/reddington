@@ -55,7 +55,8 @@ func (Family) CheckSwitches(flags []string) error {
 
 // refused are the directives a source may not use. They are matched as whole words in any letter case, outside comments.
 var refused = regexp.MustCompile(`(?i)(^|[^A-Za-z0-9_@$?.])(db|dw|dd|dq|dt|df|dp|dup|include|includelib|org|struc|struct|record|union|` +
-	`irp|irpc|rept|macro|textequ|equ|align|even|if|ife|ifdef|ifndef|ifb|ifnb|ifidn|ifdif|else|elseif|endif)` +
+	`irp|irpc|rept|macro|textequ|equ|align|even|if|ife|ifdef|ifndef|ifb|ifnb|ifidn|ifdif|else|elseif|endif|` +
+	`typedef|catstr|substr|instr|sizestr|for|forc|while|repeat|exitm|goto|comment)` +
 	`($|[^A-Za-z0-9_@$?])`)
 
 // typedData is a line that defines data by a type name, as in "table dword 5" or "dword 5": a type name at the start of

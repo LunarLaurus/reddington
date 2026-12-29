@@ -67,17 +67,41 @@ func stub(lines []line) bool {
 	return ok && m.Base == 0 && m.Index == 0
 }
 
-// genuineOps are the instructions that the gate takes alone as the sign of hand-written code, by the width of the code. It
-// is a strict subset of handOnly, kept to instructions that no C or C++ compiler of the era writes from source: the
-// others in handOnly are written by some compiler (rcl and rcr for long shifts, in and out for the port intrinsics, bt
-// and bsf for intrinsics, std for an overlapping copy, loop by a loop optimiser) or are not known not to be. Nothing here
-// has been measured against a compiler's output on a program; the set errs towards refusing assembly.
+// genuineOps are the instructions that the gate takes alone as the sign of hand-written code, by the width of the code,
+// kept to instructions that no C or C++ compiler of the era writes from source: some compiler writes rcl and rcr for long
+// shifts, in and out for the port intrinsics, and bt and bsf for intrinsics. The set errs towards refusing assembly.
+//
+// The 32-bit set has not been measured against a compiler's output. The 16-bit std, loop, loope and loopne, and the signs
+// of handShape, were measured against Microsoft C 7.0: none is in 685 compiled functions of a shipped program, nor in the
+// listings of 28 sources (samples and probes written to draw them out) compiled with nine switch sets, other than from
+// inline assembly. cld, lods, stos, movs and int are in that output, so they are no sign.
 var genuineOps = map[int]map[x86asm.Op]bool{
 	32: {x86asm.CLC: true, x86asm.STC: true, x86asm.CMC: true, x86asm.CLI: true, x86asm.STI: true, x86asm.PUSHFD: true,
 		x86asm.POPFD: true, x86asm.PUSHAD: true, x86asm.POPAD: true, x86asm.JECXZ: true, x86asm.XLATB: true},
 	// A 16-bit compiler writes pusha and popa for an interrupt function, pushf and popf for one that saves the flags, and
 	// cli and sti for the _disable and _enable intrinsics, so those are left out.
-	16: {x86asm.CLC: true, x86asm.STC: true, x86asm.CMC: true, x86asm.JCXZ: true, x86asm.XLATB: true},
+	16: {x86asm.CLC: true, x86asm.STC: true, x86asm.CMC: true, x86asm.JCXZ: true, x86asm.XLATB: true, x86asm.STD: true,
+		x86asm.LOOP: true, x86asm.LOOPE: true, x86asm.LOOPNE: true},
+}
+
+// handShape returns the reason lines[i] of 16-bit code is hand written by its form and not its mnemonic alone, or "": an
+// exchange of two byte registers, a breakpoint, or a branch on the bit a shift moved out. See genuineOps for what was
+// measured.
+func handShape(lines []line, i int) string {
+	raw := lines[i].raw
+	switch {
+	case len(raw) == 2 && raw[0] == 0x86 && raw[1] >= 0xC0:
+		return "exchanges two byte registers"
+	case len(raw) == 1 && raw[0] == 0xCC, len(raw) == 2 && raw[0] == 0xCD && raw[1] == 3:
+		return "uses int 3"
+	}
+	if i > 0 {
+		prev, op := lines[i-1].inst.Op, lines[i].inst.Op
+		if (prev == x86asm.SHL || prev == x86asm.SHR) && (op == x86asm.JB || op == x86asm.JAE) {
+			return "branches on the bit a shift moved out"
+		}
+	}
+	return ""
 }
 
 // Genuine returns the reasons the gate may take the function at address as hand written, none when there are none. bits is
@@ -100,6 +124,11 @@ func Genuine(address uint32, code []byte, bits int) []string {
 		}
 		if prev := lines[max(i-1, 0)].inst.Op; i > 0 && (prev == x86asm.CALL || prev == x86asm.LCALL) && readsCarry[l.inst.Op] {
 			why["reads flags a call returned"] = true
+		}
+		if bits == 16 {
+			if shape := handShape(lines, i); shape != "" {
+				why[shape] = true
+			}
 		}
 	}
 	out := make([]string, 0, len(why))

@@ -20,7 +20,8 @@ func TestTheProfileTableIsConsistent(t *testing.T) {
 			t.Errorf("%s: an id is lower case with hyphens", p.ID)
 		}
 		if p.Runnable {
-			if p.Family != "borland" && p.Family != "msvc" && p.Family != "msc16" && p.Family != "msc386" && p.Family != "masm386" {
+			if p.Family != "borland" && p.Family != "msvc" && p.Family != "msc16" && p.Family != "msc386" && p.Family != "masm386" &&
+				p.Family != "masm16" && p.Family != "ml16" {
 				t.Errorf("%s is runnable but family %s has no package", p.ID, p.Family)
 			}
 			if p.ObjFormat != "omf" && p.ObjFormat != "coff" {

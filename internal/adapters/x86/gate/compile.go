@@ -55,8 +55,15 @@ func Compile(ctx context.Context, cfg Config, run Runner) (*object.Object, error
 	}
 	// Every source and header the compiler could see is scanned, not just the function's source: a patch may add or
 	// replace a header the source includes.
-	if err := ScanTreeWith(".", treePolicyFor(fam, cfg)); err != nil {
+	policy := treePolicyFor(fam, cfg)
+	if err := ScanTreeWith(".", policy); err != nil {
 		return nil, err
+	}
+	// A whole source in assembly is inline assembly without the C around it, and is held to the same rule: every function
+	// that has it as its source must show hand-written code in the target's own bytes.
+	if isAsmSource(fn.Source) && !policy.HandWritten(slashClean(fn.Source)) {
+		rule := "an assembly source" + ForcedAsmRule
+		return nil, &RefusedError{Token: rule, Detail: fn.Source, Rule: rule}
 	}
 
 	if checker, ok := fam.(sourceChecker); ok {
@@ -117,13 +124,19 @@ func Compile(ctx context.Context, cfg Config, run Runner) (*object.Object, error
 	if err != nil {
 		return nil, fmt.Errorf("make scratch directory: %w", err)
 	}
+	source := fn.Source
+	if short, ok := fam.(shortNamed); ok && short.ShortNames() {
+		if iso, source, err = isolateShort(dir, cfg.Runner, prog.Recompiled, fn.Source); err != nil {
+			return nil, fmt.Errorf("make scratch directory: %w", err)
+		}
+	}
 	if iso.workDir != "" {
 		// The program is run from another directory, so a relative path to it would no longer lead to it.
 		if prog.Path, err = filepath.Abs(prog.Path); err != nil {
 			return nil, fmt.Errorf("compiler program %s: %w", prog.Path, err)
 		}
 	}
-	name, args, env, err := buildCommand(fam, prog, cfg.Runner, cfg.CompilerDir, iso.objArg, fn.Source, flags, cfg.IncludeDirs)
+	name, args, env, err := buildCommand(fam, prog, cfg.Runner, cfg.CompilerDir, iso.objArg, source, flags, cfg.IncludeDirs)
 	if err != nil {
 		return nil, err
 	}
