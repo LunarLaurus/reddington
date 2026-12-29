@@ -21,7 +21,7 @@ gate checks each such reference against the original.
 | `ghidra_functions.txt` | every function start Ghidra finds in `@@EXE@@`; progress is counted against it |
 | `docs/TOOLCHAIN.md` | the compiler, and how it was identified |
 | `orig/` | put `@@EXE@@` here; it is never committed |
-| `site/`, `tools/progress.py` | the progress page |
+| `site/`, `tools/progress.py` | the progress page and its check |
 
 ## Checking a function
 
@@ -44,5 +44,8 @@ Work is handed in as Reddington's [working on a project][guide] describes.
 ## Progress
 
 ```sh
-python3 -I tools/progress.py --status STATUS.md --output site/progress.json
+reddington tools progress --status STATUS.md --output site/progress.json
 ```
+
+`.github/workflows/pages.yml` runs this with the Reddington release it pins by version and SHA-256. `tools/progress.py`
+counts the same figures without Reddington, and `check.yml` runs it.

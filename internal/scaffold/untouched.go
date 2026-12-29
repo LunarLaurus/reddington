@@ -175,9 +175,12 @@ func (u *Untouched) holdPage() {
 	if kept < 0 {
 		return
 	}
+	// The publishing workflow counts with reddington itself, so a project whose own tools/progress.py is kept also keeps
+	// the workflow that runs it: its page would otherwise lose what that script counts.
+	ownCounter := slices.Contains(u.Kept, "tools/progress.py")
 	var changed []string
 	for _, name := range u.Changed {
-		if onPage(name) {
+		if onPage(name) || ownCounter && name == ".github/workflows/pages.yml" {
 			u.Held = append(u.Held, name)
 		} else {
 			changed = append(changed, name)

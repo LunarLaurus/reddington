@@ -5,10 +5,38 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 )
+
+func TestAnEditedCounterKeepsTheWorkflowThatRunsIt(t *testing.T) {
+	res := Untouched{Changed: []string{".github/workflows/pages.yml", ".github/workflows/check.yml"},
+		Kept: []string{"tools/progress.py"}}
+	res.holdPage()
+	if !slices.Equal(res.Held, []string{".github/workflows/pages.yml"}) ||
+		!slices.Equal(res.Changed, []string{".github/workflows/check.yml"}) {
+		t.Errorf("%+v", res)
+	}
+	site := Untouched{Changed: []string{".github/workflows/pages.yml"}, Kept: []string{"site/main.js"}}
+	if site.holdPage(); len(site.Held) != 0 {
+		t.Errorf("an edited page does not hold the workflow back: %+v", site)
+	}
+}
+
+// The workflow downloads one named release and checks it against a hash written beside the name.
+func TestThePublishingWorkflowPinsOneRelease(t *testing.T) {
+	body, err := templates.ReadFile("templates/common/.github/workflows/pages.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`(?m)^ +VERSION: v[0-9]+\.[0-9]+\.[0-9]+$`, `(?m)^ +SHA256: [0-9a-f]{64}$`, `sha256sum -c -`} {
+		if !regexp.MustCompile(want).Match(body) {
+			t.Errorf("pages.yml lacks %s", want)
+		}
+	}
+}
 
 func TestRefreshUntouchedRewritesOnlyWhatReddingtonWrote(t *testing.T) {
 	const (
