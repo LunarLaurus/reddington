@@ -274,8 +274,9 @@ func compareFunction(obj *object.Object, f object.Function, fn Function, img ima
 			// The call went to the right address. When the object itself defines that function (an inline constructor or
 			// destructor the compiler wrote), its own bytes are compared with the target's too: they hold, among other things,
 			// the class name the compiler writes into a destructor, which an address check cannot see.
-			if fixupFault == "" {
-				if detail := verifyInline(obj, fx.Symbol, addr, img, syms, inline); detail != "" {
+			// A run that collects suggestions walks on after a fault, which stays the verdict's: later records hold names too.
+			if fixupFault == "" || syms.suggest != nil {
+				if detail := verifyInline(obj, fx.Symbol, addr, img, syms, inline); detail != "" && fixupFault == "" {
 					faultAt, fixupFault = at, detail
 					measured.Body = 1
 				}

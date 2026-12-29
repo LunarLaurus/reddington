@@ -84,6 +84,42 @@ Checked against the script on True Love (427 functions), SimAnt (569), SWAT 2 (9
 agrees, and `--sha256` prints the same hash. A fixture tree with the three naming cases, a file with no header, a CRLF
 file, a `.c` file and a malformed address gives the same bytes under both symbol rules, and the same errors.
 
+## verify-target
+
+`reddington-tools verify-target EXE` says whether an executable is the one the project targets. It compares size,
+SHA-256, image base and section count with `target.json` at the root of the repository, one `ok` or `FAIL` line each,
+and ends with `TARGET OK`. Exit 0 only when all four agree; 1 when one differs or the file is not a 32-bit x86 PE
+image (a 16-bit executable is NE); 2 when the arguments or `target.json` are unusable. It replaces
+`tools/verify_target.py`.
+
+## link-order
+
+`reddington-tools link-order [--check] [--src src] [--out link.order]` writes `link.order`: every `.cpp` below the
+source folder with the lowest address that a `// 0xVA MATCH` or `// 0xVA OPEN` header of it claims, in ascending order,
+and the files with no header last, marked `# no address`. `--check` writes nothing and exits 1 when the file is out of
+date. It replaces `tools/derive_link_order.py` and writes its bytes.
+
+## next
+
+The queue of functions to match is `tables/queue.csv`, beside `tables/functions.csv`. `claims/0xADDRESS.txt` records who
+has taken a function; a claim takes the whole file the function is written in, because two people must not write one file.
+
+- `reddington tools next check` fails when the queue names something that is no open game function.
+- `reddington tools next list [N]` shows the first N items still to do (20).
+- `reddington tools next claim ADDRESS NAME`, `stuck ADDRESS NAME NOTE` and `release ADDRESS` write and delete claims.
+
+The project says where a function is written in `.reddington/queue.toml`:
+
+```toml
+dir = "game"            # the folder under src/ for a function of no area
+[[area]]
+dir = "gadgets"
+from = "0x00440e20"     # up to, not including, `to`
+to = "0x0045d354"
+```
+
+The work card and `--write` of `tools/next.py` are not part of this command yet.
+
 ## publish-pages
 
 `reddington-tools publish-pages [--site site] [--remote URL_OR_PATH] [--branch gh-pages] [--message TEXT] [--repo PATH] [--push]`

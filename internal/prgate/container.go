@@ -67,7 +67,7 @@ var placeholderFlags = []string{"--target", "--function", "--functions", "--func
 	"--symbols-sha256", "--runner"}
 
 // forbiddenFlags would let a config name a file or a program of the host, or write one.
-var forbiddenFlags = []string{"--compiler-program", "--functions-file", "--flags-file", "--csv", "--inline-csv", "--json",
+var forbiddenFlags = []string{"--compiler-program", "--functions-file", "--flags-file", "--csv", "--fails-csv", "--inline-csv", "--json",
 	"--jobs", "--symbols-file", "--import-lib", "--expect-moved"}
 
 // GateArgs takes the project's gate switches from its verify_command: every switch but those whose value the verifier

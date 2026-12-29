@@ -28,6 +28,23 @@ func (s *Suggestions) add(name string, address uint32) {
 	s.addr[name] = address
 }
 
+// Found returns the address of each name seen at one place, and the names seen at two, sorted.
+func (s *Suggestions) Found() (addresses map[string]uint32, conflicts []string) {
+	addresses = map[string]uint32{}
+	if s == nil {
+		return addresses, nil
+	}
+	for name, address := range s.addr {
+		if s.conflict[name] {
+			conflicts = append(conflicts, name)
+			continue
+		}
+		addresses[name] = address
+	}
+	slices.Sort(conflicts)
+	return addresses, conflicts
+}
+
 // Each calls f, in name order, for every name the references give one address for. It is a read: nothing is resolved.
 func (s *Suggestions) Each(f func(name string, address uint32)) {
 	if s == nil {

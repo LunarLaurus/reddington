@@ -85,6 +85,16 @@ func run(args []string, stdout, stderr io.Writer, runner gate.Runner) int {
 			return runDiff(args[1:], stdout, stderr, runner)
 		case "open":
 			return runOpen(args[1:], stdout, stderr)
+		case "tables":
+			return runTables(args[1:], stdout, stderr)
+		case "lint":
+			return runLint(args[1:], stdout, stderr)
+		case "disasm":
+			return runDisasm(args[1:], stdout, stderr)
+		case "switches":
+			return runSwitches(args[1:], stdout, stderr, runner)
+		case "symbols":
+			return runSymbols(args[1:], stdout, stderr, runner)
 		case "typeinfo":
 			return runTypeinfo(args[1:], stdout, stderr)
 		}

@@ -28,11 +28,14 @@ jobs:
           VERSION: @@REDDINGTON_VERSION@@
           SHA256: @@REDDINGTON_SHA256@@
         run: |
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/reddington" \
+          mkdir -p "$RUNNER_TEMP/reddington-bin"
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/reddington-bin/reddington" \
             "https://github.com/LunarLaurus/reddington/releases/download/$VERSION/reddington-$VERSION-linux-amd64"
-          echo "$SHA256  $RUNNER_TEMP/reddington" | sha256sum -c -
-          chmod +x "$RUNNER_TEMP/reddington"
-      - run: '"$RUNNER_TEMP/reddington" tools public-check --history'
-      - run: '"$RUNNER_TEMP/reddington" tools progress --status STATUS.md'
-      - run: '"$RUNNER_TEMP/reddington" tools function-list --check'
+          echo "$SHA256  $RUNNER_TEMP/reddington-bin/reddington" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/reddington-bin/reddington"
+          # A project's own checks may call reddington by name; the folder holds nothing else.
+          echo "$RUNNER_TEMP/reddington-bin" >> "$GITHUB_PATH"
+      - run: reddington tools public-check --history
+      - run: reddington tools progress --status STATUS.md
+      - run: reddington tools function-list --check
 @@EXTRA_CHECKS@@

@@ -13,24 +13,31 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 
 	"reddington/internal/cliargs"
 	"reddington/internal/settings"
+	"reddington/internal/tools/linkorder"
 	"reddington/internal/tools/publiccheck"
+	"reddington/internal/tools/queue"
+	"reddington/internal/tools/verifytarget"
 )
 
 // Program is the name the help uses; the one binary sets "reddington tools" here.
 var Program = "reddington-tools"
 
-const usageText = "usage: reddington-tools public-check [--staged | --history | --dir PATH] [--repo PATH] | publish-pages [--site site] [--remote URL_OR_PATH] [--branch gh-pages] [--push] | function-list (--write | --check | --sha256) [--src src] [--out FILE] [--prefix tl] [--symbol source|multi]"
+const usageText = "usage: reddington-tools public-check [--staged | --history | --dir PATH] [--repo PATH] | publish-pages [--site site] [--remote URL_OR_PATH] [--branch gh-pages] [--push] | function-list (--write | --check | --sha256) [--src src] [--out FILE] [--prefix tl] [--symbol source|multi] | verify-target EXE | link-order [--check] [--src src] [--out link.order] | next check | next list [N] | next claim ADDRESS NAME | next stuck ADDRESS NAME NOTE | next release ADDRESS"
 
 // commands are the subcommands, each a function of its arguments and the two output streams that returns the exit code.
 var commands = map[string]func(args []string, stdout, stderr io.Writer) int{
 	"function-list": runFunctionList,
+	"link-order":    runLinkOrder,
+	"next":          runNext,
 	"progress":      runProgress,
 	"public-check":  runPublicCheck,
 	"publish-pages": runPublishPages,
+	"verify-target": runVerifyTarget,
 }
 
 func run(args []string, stdout, stderr io.Writer) int {
@@ -72,6 +79,39 @@ func runPublicCheck(args []string, stdout, stderr io.Writer) int {
 	}
 	return publiccheck.Run(publiccheck.Options{Staged: *staged, History: *history, Dir: *dir, Repo: *repo, Root: root()},
 		stdout, stderr)
+}
+
+func runVerifyTarget(args []string, stdout, stderr io.Writer) int {
+	if len(args) != 1 || strings.HasPrefix(args[0], "-") {
+		_, _ = fmt.Fprintln(stderr, "verify-target: give the executable\n"+usageText)
+		return 2
+	}
+	return verifytarget.Run(root(), args[0], stdout, stderr)
+}
+
+func runNext(args []string, stdout, stderr io.Writer) int {
+	return queue.Run(root(), args, stdout, stderr)
+}
+
+func runLinkOrder(args []string, stdout, stderr io.Writer) int {
+	flags := flag.NewFlagSet("reddington-tools link-order", flag.ContinueOnError)
+	flags.SetOutput(io.Discard)
+	set := settings.New(flags, settings.ProcessEnv)
+	check := set.Bool(settings.ToolsCheck)
+	src := set.String(settings.ToolsSrc.WithDefault("src"))
+	out := set.String(settings.ToolsOut.WithDefault("link.order"))
+	if err := set.Parse(args); err != nil || flags.NArg() > 0 {
+		_, _ = fmt.Fprintln(stderr, "link-order: bad arguments\n"+usageText)
+		return 2
+	}
+	top := root()
+	abs := func(p string) string {
+		if filepath.IsAbs(p) {
+			return p
+		}
+		return filepath.Join(top, p)
+	}
+	return linkorder.Run(abs(*src), abs(*out), *check, stdout, stderr)
 }
 
 // root is the top of the repository the tool is run in, or the current folder outside one.

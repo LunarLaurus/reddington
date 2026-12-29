@@ -19,9 +19,14 @@ func helpTable() cliargs.HelpTable {
 		Commands: map[string]func(io.Writer){
 			"function-list": command("function-list", "Write or check the list of functions, from the source headers.",
 				runFunctionList),
+			"link-order": command("link-order", "Write or check link.order, the source modules in address order.", runLinkOrder),
+			"next": cliargs.Command(Program+" next check | list [N] | claim ADDRESS NAME | stuck ADDRESS NAME NOTE | release ADDRESS",
+				"Check and list the queue of functions to match, and keep the claims on it.", nil),
 			"progress":      command("progress", "Count the matched functions and write the public report.", runProgress),
 			"public-check":  command("public-check", "Refuse anything that must not be public.", runPublicCheck),
 			"publish-pages": command("publish-pages", "Publish the progress site to a branch.", runPublishPages),
+			"verify-target": cliargs.Command(Program+" verify-target EXE",
+				"Say whether an executable is the one the project's target.json records.", nil),
 			"refresh": cliargs.Command(Program+" refresh [--check] [DIR]",
 				"Write the scaffold's own files of a project again, leaving every file a person changed.\n"+
 					"--check reports and writes nothing.", nil),

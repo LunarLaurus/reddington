@@ -186,6 +186,7 @@ func runRegress(args []string, stdout, stderr io.Writer, runner gate.Runner) int
 	asJSON := c.set.Bool(settings.X86JSON)
 	table := c.set.String(settings.X86CSV)
 	inlineTable := c.set.String(settings.X86InlineCSV)
+	failsTable := c.set.String(settings.X86FailsCSV)
 	scoreTable := c.set.String(settings.X86Scores)
 	expectMoved := c.set.String(settings.X86ExpectMoved)
 	if err := parse(fs, args, c); err != nil {
@@ -221,6 +222,11 @@ func runRegress(args []string, stdout, stderr io.Writer, runner gate.Runner) int
 	}
 	if *inlineTable != "" {
 		if err := writeInlineTable(*inlineTable, results, sum); err != nil {
+			return usageError(stderr, err.Error())
+		}
+	}
+	if *failsTable != "" {
+		if err := writeFailsTable(*failsTable, results); err != nil {
 			return usageError(stderr, err.Error())
 		}
 	}
@@ -297,6 +303,27 @@ func writeTable(path string, results []gate.Result, sum summary) error {
 	}
 	if err := os.WriteFile(path, []byte(b.String()), 0o644); err != nil { //nolint:gosec // G306: a file of the repository
 		return fmt.Errorf("regress: --csv: %w", err)
+	}
+	return nil
+}
+
+// writeFailsTable writes the table of the listed functions that do not pass: every verdict but SAME and SAME-MOVED. The
+// progress figures take a MATCH line named here (by address and file name) out of the functions that pass. The two class
+// columns are kept for tables written before and stay empty. It has no comment line, so it changes only with the result.
+func writeFailsTable(path string, results []gate.Result) error {
+	var rows []string
+	for _, r := range results {
+		if class := classify(r); class != classSame && class != classMoved {
+			rows = append(rows, fmt.Sprintf("0x%08x,%s,%s,,\n", r.Function.Address, r.Function.Source, verdictWord[class]))
+		}
+	}
+	sort.Strings(rows)
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+		return fmt.Errorf("regress: --fails-csv: %w", err)
+	}
+	text := "address,file,why,class_in_exe,class_in_file\n" + strings.Join(rows, "")
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil { //nolint:gosec // G306: a file of the repository
+		return fmt.Errorf("regress: --fails-csv: %w", err)
 	}
 	return nil
 }

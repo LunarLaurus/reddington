@@ -293,6 +293,49 @@ address is the routine or object the name means, and then adds the entry to the 
 name and never changes a verdict, the exit code or the `DIFFERENT` line; a name seen at two addresses is printed as a
 conflict. It covers 32-bit targets only.
 
+## Rules for the text
+
+`reddington x86gate lint --addresses 0x410000-0x4e0000 [ROOT]` reads every file under `src/` and `include/`, every file
+they include from the project, and `config/link_names.txt`. It needs no program and no compiler. It refuses inline
+assembly and emitted bytes, registers used by name, `#pragma`s that change the compiler, arrays that look like machine
+code, data called as a function, numbers inside `--addresses`, switches in `flags=` that are not for code, and includes
+from outside the project. With `tables/vtables.csv` it checks each virtual table slot a header names, and with
+`tables/functions.csv` and `tables/globals.csv` it checks `config/link_names.txt`. Exit 0 pass, 1 fail, 3 bad arguments.
+
+## Classes and virtual tables of a Borland program
+
+`reddington x86gate tables --target EXE` reads the type records and virtual tables that Borland C++ 4.x writes into a
+program and writes `tables/classes.csv` and `tables/vtables.csv` (`--out` for another folder). `--check` writes nothing
+and exits 1 when the files differ. Exit 2 when the program cannot be read this way.
+
+## Which switches the program was built with
+
+`reddington x86gate switches --target EXE --compiler-dir DIR PROBES.cpp [SET...]` checks every function of a probe file
+under each switch set and prints one row a set. A probe file is a source in which each function stands under a header
+line with its address and size (`// 0x00401000 MATCH size=24`). Without sets, a list of Borland switch sets is tried.
+Quote each set: `"-3 -r- -O1 -Ov"`. Exit 0 when the first set reproduces all of them, 1 when it does not.
+
+## Reading one function
+
+`reddington-x86gate disasm ADDRESS SIZE [EXE]` prints the instructions of SIZE bytes at ADDRESS in Intel syntax, one a
+line: address, bytes, instruction. EXE may be given with `--target` instead. Exit 1 when the program cannot be read or
+does not hold those bytes. The listing is for reading while you work: never commit it. It replaces `tools/disasm.py`
+and needs no other tool.
+
+## Writing the symbol file
+
+`reddington-x86gate symbols --target EXE --compiler-dir DIR` writes `.reddington/symbols.toml` (`--out`) from the
+sources under `--src`: every header that declares `size=` and switches, `MATCH` or `OPEN`. Each function is checked with no symbol file, unknown names masked. A function whose own bytes differ is reported and
+gives nothing; so is one whose references place one name at two addresses. Otherwise the address the target implies for
+each unknown name is given back to the gate, again while new names appear (names inside the records and inline functions
+the compiler wrote); a record that differs from the target ends that walk and keeps the names found before it.
+A name that two functions place at two addresses is reported and left out. Exit 0 when nothing was skipped or left
+out, 1 otherwise (the file is still written). `--jobs` sets how many functions are checked at once.
+
+`reddington-x86gate symbols --verify-format` checks the file as text (names unique and sorted, addresses `0x` and one
+to eight hex digits, not zero), needs no program, and prints its SHA-256, the value a project pins with
+`--symbols-sha256`. It replaces `tools/symbols_list.py`.
+
 ## References into the module's own segments
 
 A compiler also writes fixups that name no symbol but a segment of the same object: a `switch` jump table (its entries and the

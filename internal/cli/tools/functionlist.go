@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 
@@ -184,27 +185,39 @@ func segmentedText(top, file, compiler, symbols string, open bool, stderr io.Wri
 	return functionlist.BuildSegmented(items, functionlist.SegmentedBanner(m.File, compiler, symbols)), 0
 }
 
-// recordedPrefix reads the project's file prefix from .reddington/scaffold.toml.
 // sourceDir is the source folder as the list writes it: relative to the repository root, with slashes. A folder outside
-// the repository is written as "src".
+// the repository is written as "src". Folders are compared as files, not as text: on a mapped Windows drive git names
+// the root by its network path while the source folder is named by its drive letter.
 func sourceDir(top, src string) string {
-	resolve := func(path string) string {
-		if abs, err := filepath.Abs(path); err == nil {
-			path = abs
-		}
-		if resolved, err := filepath.EvalSymlinks(path); err == nil {
-			path = resolved
-		}
-		return path
-	}
-	rel, err := filepath.Rel(resolve(top), resolve(src))
-	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+	root, err := os.Stat(top)
+	if err != nil {
 		return "src"
 	}
-	return filepath.ToSlash(rel)
+	dir, err := filepath.Abs(src)
+	if err != nil {
+		return "src"
+	}
+	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = resolved
+	}
+	below := ""
+	for {
+		if info, err := os.Stat(dir); err == nil && os.SameFile(root, info) {
+			if below == "" {
+				return "src"
+			}
+			return below
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return "src"
+		}
+		below = path.Join(filepath.Base(dir), below)
+		dir = parent
+	}
 }
 
-// recordedPrefix reads the prefix of the project's scaffold record.
+// recordedPrefix reads the project's file prefix from .reddington/scaffold.toml.
 func recordedPrefix(top string) (string, error) {
 	data, err := os.ReadFile(filepath.Join(top, ".reddington", "scaffold.toml")) //nolint:gosec // G304: the project's record
 	if err != nil {

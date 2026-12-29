@@ -179,6 +179,14 @@ func walkDataTable(obj *object.Object, segIdx int, offset, address, site uint32,
 	for _, fx := range seg.Fixups {
 		fixups[int(fx.Offset)] = fx
 	}
+	// The first fault is the verdict. A run that collects suggestions goes on past it: what follows holds names too.
+	first := ""
+	stop := func(detail string) bool {
+		if first == "" {
+			first = detail
+		}
+		return syms.suggest == nil
+	}
 	for p := int(offset); p < end; {
 		if seen[p] {
 			p++
@@ -199,7 +207,9 @@ func walkDataTable(obj *object.Object, segIdx int, offset, address, site uint32,
 				// covered by a fixup the gate cannot place: never skipped silently
 				st.mask(1, fmt.Sprintf("the byte at address 0x%08x, under a fixup the gate cannot place", at))
 			case seg.Data[p] != got[p-int(offset)]:
-				return fmt.Sprintf("%s: byte %d of the table (address 0x%08x) differs", where, p-int(offset), at)
+				if stop(fmt.Sprintf("%s: byte %d of the table (address 0x%08x) differs", where, p-int(offset), at)) {
+					return first
+				}
 			default:
 				st.dataBytes++
 			}
@@ -234,31 +244,37 @@ func walkDataTable(obj *object.Object, segIdx int, offset, address, site uint32,
 				break
 			}
 			if want := target + stored; found != want {
-				return fmt.Sprintf("%s: the pointer at address 0x%08x to %q should hold 0x%08x, the target holds 0x%08x",
-					where, at, fx.Symbol, want, found)
+				if stop(fmt.Sprintf("%s: the pointer at address 0x%08x to %q should hold 0x%08x, the target holds 0x%08x",
+					where, at, fx.Symbol, want, found)) {
+					return first
+				}
+				break
 			}
 			st.dataBytes += 4
 			// A type descriptor or other record the object defines itself: its bytes are compared too, not only its address.
-			if bad := verifyInline(obj, fx.Symbol, target, img, syms, dt.inline); bad != "" {
-				return bad
+			if bad := verifyInline(obj, fx.Symbol, target, img, syms, dt.inline); bad != "" && stop(bad) {
+				return first
 			}
 		case fx.TargetSegment-1 == segIdx:
 			want := base + stored
 			if found != want {
-				return fmt.Sprintf("%s: the pointer at address 0x%08x into the same data should hold 0x%08x, the target holds 0x%08x",
-					where, at, want, found)
+				if stop(fmt.Sprintf("%s: the pointer at address 0x%08x into the same data should hold 0x%08x, the target holds 0x%08x",
+					where, at, want, found)) {
+					return first
+				}
+				break
 			}
 			st.dataBytes += 4
 			if depth < maxDataDepth && uint64(stored) < uint64(len(seg.Data)) {
-				if bad := walkDataTable(obj, segIdx, stored, want, site, depth+1, img, syms, dt, st); bad != "" {
-					return bad
+				if bad := walkDataTable(obj, segIdx, stored, want, site, depth+1, img, syms, dt, st); bad != "" && stop(bad) {
+					return first
 				}
 			}
 		case fx.TargetSegment >= 1 && fx.TargetSegment <= len(obj.Segments) && isExceptionCode(obj.Segments[fx.TargetSegment-1]):
 			// An unwind table names the funclets of the function's exception code: they are compared with the target too.
 			st.dataBytes += 4
-			if bad := walkExceptionCode(obj, fx.TargetSegment-1, stored, found, at, maxCodeDepth, img, syms, dt, st); bad != "" {
-				return bad
+			if bad := walkExceptionCode(obj, fx.TargetSegment-1, stored, found, at, maxCodeDepth, img, syms, dt, st); bad != "" && stop(bad) {
+				return first
 			}
 		default:
 			name, placed, ok := namedPlace(obj, fx.TargetSegment-1, stored, syms)
@@ -272,14 +288,17 @@ func walkDataTable(obj *object.Object, segIdx int, offset, address, site uint32,
 				break
 			}
 			if found != placed {
-				return fmt.Sprintf("%s: the pointer at address 0x%08x into the module's %q should hold 0x%08x, the target holds 0x%08x",
-					where, at, name, placed, found)
+				if stop(fmt.Sprintf("%s: the pointer at address 0x%08x into the module's %q should hold 0x%08x, the target holds 0x%08x",
+					where, at, name, placed, found)) {
+					return first
+				}
+				break
 			}
 			st.dataBytes += 4
 		}
 		p += 4
 	}
-	return ""
+	return first
 }
 
 // namedPlace places offset off of the module's segment seg by the public symbol that starts at or before it, the nearest

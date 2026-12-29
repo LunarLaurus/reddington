@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -69,6 +70,31 @@ func TestAnExceptionTableIsComparedByContent(t *testing.T) {
 	v := tableCheck(t, loadTable(tableOffset), tableCode, tableModule(), loadTable(0x402010), tableImage(), tableSyms, 0)
 	if !v.Same || v.Masked != 0 || v.DataBytes != 48 || !strings.Contains(v.Reason, "48 data-table bytes checked") {
 		t.Fatalf("verdict = %+v", v)
+	}
+}
+
+func TestACollectorWalksOnAfterAFaultAndKeepsTheVerdict(t *testing.T) {
+	// The first literal byte of the table differs. The descriptor the map lacks is only reached after it, through the
+	// pointer back at the table's end.
+	img := tableImage()
+	img[16] ^= 1
+	plain := tableCheck(t, loadTable(tableOffset), tableCode, tableModule(), loadTable(0x402010), img, nil, 0)
+	cfg := workspace(t, loadTable(0x402010), "int f() { return 0; }")
+	if err := os.WriteFile("target.exe", x86fixture.PEWithData(0x400000, loadTable(0x402010), img), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg.Function.Size = len(loadTable(tableOffset))
+	cfg.Suggestions = &Suggestions{}
+	obj := x86fixture.OMFModule([]x86fixture.Func{{Name: "@f$qv", Code: loadTable(tableOffset), SelfRefs: tableCode}}, tableModule())
+	collected, err := Check(context.Background(), cfg, &stubRunner{object: obj})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plain.Same || collected.Same || collected.Reason != plain.Reason {
+		t.Fatalf("verdicts: %+v without a collector, %+v with one", plain, collected)
+	}
+	if got, want := cfg.Suggestions.Lines(), []string{"SUGGEST @$xt$T 0x00404000"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("lines = %q, want %q", got, want)
 	}
 }
 

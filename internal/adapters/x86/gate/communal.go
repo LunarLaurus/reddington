@@ -108,13 +108,23 @@ func verifyInline(obj *object.Object, name string, addr uint32, img imageReader,
 	st.bytes += n
 	st.functions++
 	masked := 0
+	// The first fault is the verdict. A run that collects suggestions goes on past it: what follows holds names too.
+	first := ""
+	stop := func(detail string) bool {
+		if first == "" {
+			first = detail
+		}
+		return syms.suggest == nil
+	}
 	for _, fx := range seg.Fixups {
 		if base, ok := st.placed[fx.TargetSegment]; ok && fx.Symbol == "" && !fx.Relative && fx.Width == 4 &&
 			int(fx.Offset)+4 <= n {
 			want := base + binary.LittleEndian.Uint32(seg.Data[fx.Offset:]) + fx.Displacement
 			if binary.LittleEndian.Uint32(got[fx.Offset:]) != want {
-				return fmt.Sprintf("the code it uses at 0x%08x (%s) points into the module's segment %s at an address that "+
-					"differs from the target at byte %d", addr, name, segmentName(obj, fx.TargetSegment), fx.Offset)
+				if stop(fmt.Sprintf("the code it uses at 0x%08x (%s) points into the module's segment %s at an address that "+
+					"differs from the target at byte %d", addr, name, segmentName(obj, fx.TargetSegment), fx.Offset)) {
+					return first
+				}
 			}
 			continue
 		}
@@ -140,12 +150,17 @@ func verifyInline(obj *object.Object, name string, addr uint32, img imageReader,
 			continue
 		}
 		if want := fixupValue(fx, seg.Data, addr, symAddr); binary.LittleEndian.Uint32(got[fx.Offset:]) != want {
-			return fmt.Sprintf("the code it uses at 0x%08x (%s) refers to an address that differs from the target at byte %d",
-				addr, name, fx.Offset)
+			if stop(fmt.Sprintf("the code it uses at 0x%08x (%s) refers to an address that differs from the target at byte %d",
+				addr, name, fx.Offset)) {
+				return first
+			}
 		}
-		if detail := verifyInline(obj, fx.Symbol, symAddr, img, syms, st); detail != "" {
-			return detail
+		if detail := verifyInline(obj, fx.Symbol, symAddr, img, syms, st); detail != "" && stop(detail) {
+			return first
 		}
+	}
+	if first != "" {
+		return first
 	}
 	st.proofs = append(st.proofs, InlineProof{Name: name, Address: addr, Size: n, Masked: masked})
 	return ""

@@ -41,6 +41,8 @@ type Image struct {
 	SectionAlignment uint32
 	// ImportRVA and ImportSize locate the import directory; both are 0 when the image has none.
 	ImportRVA, ImportSize uint32
+	// RelocRVA and RelocSize locate the base relocation directory; both are 0 when the image has none.
+	RelocRVA, RelocSize uint32
 	// Sections are the section table entries in file order.
 	Sections []Section
 	data     []byte
@@ -85,6 +87,10 @@ func Parse(data []byte) (*Image, error) {
 	const importDir = 96 + 8 // the second data directory
 	if optSize >= importDir+8 && le.Uint32(data[opt+92:]) >= 2 {
 		img.ImportRVA, img.ImportSize = le.Uint32(data[opt+importDir:]), le.Uint32(data[opt+importDir+4:])
+	}
+	const relocDir = 96 + 5*8 // the sixth data directory
+	if optSize >= relocDir+8 && le.Uint32(data[opt+92:]) >= 6 {
+		img.RelocRVA, img.RelocSize = le.Uint32(data[opt+relocDir:]), le.Uint32(data[opt+relocDir+4:])
 	}
 	for i := 0; i < n; i++ {
 		h := data[table+uint64(i)*40:]

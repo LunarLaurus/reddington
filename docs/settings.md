@@ -332,6 +332,7 @@ changed on the way, but anyone on the network can read them. project.repo always
 | scaffold.rights | --rights | REDDINGTON_SCAFFOLD_RIGHTS | empty | string | who holds the rights, for the disclaimer (default: the publisher) |
 | scaffold.title | --title | flag only: a per-run argument | empty | string | the game's name |
 | x86gate.add_symbols | --add-symbols | flag only: it writes a file of the project | empty | boolean | keep: add to --symbols the names a library (--lib) or another matched source proves, where the target agrees |
+| x86gate.addresses | --addresses | flag only: a per-run argument | empty | string | lint: the addresses of the program's code and data, LOW-HIGH in hexadecimal; no source may write one as a number |
 | x86gate.also | --also | flag only: it depends on the program | empty | list | search: another switch set some of the program's files were built with; a function is searched under the one its drafts come nearest with; repeat for several |
 | x86gate.callees | --callees | flag only: a per-run mode | empty | boolean | libmatch: also name the functions below the 8-byte floor that a named library function calls |
 | x86gate.candidate | --candidate | flag only: a per-run argument | empty | list | keep, score, diff, cleanups, unjump: a source, or a folder of sources, each headed with the function it describes; repeat for several |
@@ -352,6 +353,7 @@ changed on the way, but anyone on the network can read them. project.repo always
 | x86gate.end | --end | flag only: a per-run argument | empty | string | open: the address just past the code, 0x...; it bounds the last gap (default: code_end of the record) |
 | x86gate.exe_name | --exe-name | flag only: a per-run argument | empty | string | the program's file name as the game ships it (default: the --target file's name) |
 | x86gate.expect_moved | --expect-moved | flag only: a gate strictness: the environment must not loosen a verdict | empty | string | regress: a file of [[moved]] name and address entries whose SAME-MOVED verdict does not make the exit code 4; needs --moved-blocks |
+| x86gate.fails_csv | --fails-csv | flag only: a per-run output path | empty | string | also write the listed functions that do not pass (tables/check_fail.csv, which the progress figures read) |
 | x86gate.find_parents | --find-parents | flag only: a per-run mode | empty | boolean | open: read --target and mark each exception unwind funclet as matched with its parent function (lease = with-parent); nothing is left out of the list |
 | x86gate.flags | --flags | flag only: a switch set holds characters (a colon in /Zc:x) that a variable list would split | empty | list | a switch set to try; repeat for several (default: the three the list uses most) |
 | x86gate.flags_file | --flags-file | flag only: it selects the switch set the gate compares | .reddington/flags | string | switch override file, used when it exists |
@@ -415,6 +417,7 @@ changed on the way, but anyone on the network can read them. project.repo always
 | x86gate.tries | --tries | REDDINGTON_X86GATE_TRIES | 600 | integer | search: how many spellings in a row may bring no progress before a function is given up |
 | x86gate.twins | --twins | flag only: a per-run mode | empty | boolean | after the seed rounds, rewrite matched sources onto functions whose code differs only in addresses, until none is new |
 | x86gate.types | --types | flag only: a per-run argument | empty | string | adopt: the header with that project's types, prototypes and globals |
+| x86gate.verify_format | --verify-format | flag only: a per-run mode | empty | boolean | symbols: check the file named by --out as text and print its SHA-256; needs no program |
 | x86gate.with_matched | --with-matched | flag only: a per-run mode | empty | boolean | propose for matched functions too (to measure the generator) |
 | x86gate.write | --write | flag only: a per-run output path | empty | string | libmatch: write the table of address,name here |
 | x86gate.write_store | --write-store | flag only: a per-run output path | empty | string | libmatch: write the signature store of each library into this directory (names, lengths, relocation positions and hashes, no bytes); no target is needed |

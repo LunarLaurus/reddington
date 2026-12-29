@@ -161,6 +161,12 @@ var (
 	// X86Check writes nothing and reports whether files are current.
 	X86Check = define(Spec{Key: "x86gate.check", Command: "reddington-x86gate", Flag: "check", Kind: KindBool, FlagOnly: "a per-run mode",
 		Help: "write nothing; exit 1 when the files are not current"})
+	// X86Addresses is the addresses of the program's code and data.
+	X86Addresses = define(Spec{Key: "x86gate.addresses", Command: "reddington-x86gate", Flag: "addresses", FlagOnly: "a per-run argument",
+		Help: "lint: the addresses of the program's code and data, LOW-HIGH in hexadecimal; no source may write one as a number"})
+	// X86VerifyFormat checks a symbol file as text.
+	X86VerifyFormat = define(Spec{Key: "x86gate.verify_format", Command: "reddington-x86gate", Flag: "verify-format", Kind: KindBool,
+		FlagOnly: "a per-run mode", Help: "symbols: check the file named by --out as text and print its SHA-256; needs no program"})
 	// X86Report is an extra report file.
 	X86Report = define(Spec{Key: "x86gate.report", Command: "reddington-x86gate", Flag: "report", FlagOnly: "a per-run output path",
 		Help: "also write the report to this file"})
@@ -176,6 +182,9 @@ var (
 	// X86Scores writes the score table.
 	X86Scores = define(Spec{Key: "x86gate.scores", Command: "reddington-x86gate", Flag: "scores", FlagOnly: "a per-run output path",
 		Help: "also record each function's score in this table (tables/scores.csv), and the hand-written sign of each assembly source in asm.csv beside it"})
+	// X86FailsCSV writes the table of the functions that do not pass.
+	X86FailsCSV = define(Spec{Key: "x86gate.fails_csv", Command: "reddington-x86gate", Flag: "fails-csv", FlagOnly: "a per-run output path",
+		Help: "also write the listed functions that do not pass (tables/check_fail.csv, which the progress figures read)"})
 	// X86InlineCSV writes the inline functions table.
 	X86InlineCSV = define(Spec{Key: "x86gate.inline_csv", Command: "reddington-x86gate", Flag: "inline-csv", FlagOnly: "a per-run output path",
 		Help: "also write the inline functions the compiler wrote that SAME functions proved equal to the target"})

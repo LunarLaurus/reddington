@@ -39,6 +39,11 @@ with `.reddington/written.sha256`.
 | see what is left, by shape | `census` |
 | write or check the list of open functions | `open` |
 | read a Borland type descriptor | `typeinfo` |
+| write or check the symbol file | `symbols` |
+| read one function's disassembly | `disasm` |
+| find which compiler switches reproduce some functions | `switches` |
+| write the tables of a Borland program's classes and virtual tables | `tables` |
+| check the sources' text: no forced code, no fixed address | `lint` |
 | match getters, setters, wrappers, constructors and destructors | `rounds` (`seeds` writes one round of it) |
 | match code that equals a matched function except for addresses | `twins` |
 | find the matched source to learn from | `similar` |

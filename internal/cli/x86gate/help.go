@@ -42,8 +42,10 @@ func commandHelp() map[string]struct {
 		"score": {"List the open sources, nearest first.", gated(func() int {
 			return runScore(nil, io.Discard, io.Discard, nil)
 		})},
+		"disasm":   {"Show one function of the program as disassembly.", discard(runDisasm)},
 		"libmap":   {"Name the library functions of a 16-bit program.", discard(runLibmatch)},
 		"libmatch": {"Name library functions, which nobody needs to write.", discard(runLibmatch)},
+		"lint":     {"Check the text of the sources for forced code and fixed addresses.", discard(runLint)},
 		"map":      {"List the functions of a program and name what they call.", discard(runMap)},
 		"nearmiss": {"Gather the near misses of all searches and find the missing rewrite.", discard(runNearmiss)},
 		"open":     {"Write or check the list of open functions.", discard(runOpen)},
@@ -65,7 +67,14 @@ func commandHelp() map[string]struct {
 		"stitch": {"Write the compiled bytes of a list into a copy of the target and compare the image.", gated(func() int {
 			return runStitch(nil, io.Discard, io.Discard, nil)
 		})},
-		"survey":   {"List a game's modules.", discard(runSurvey)},
+		"survey": {"List a game's modules.", discard(runSurvey)},
+		"switches": {"Say which compiler switches reproduce the functions of a probe file.", gated(func() int {
+			return runSwitches(nil, io.Discard, io.Discard, nil)
+		})},
+		"symbols": {"Write or check the symbol file from the matched sources.", gated(func() int {
+			return runSymbols(nil, io.Discard, io.Discard, nil)
+		})},
+		"tables":   {"Write or check the tables of a Borland program's classes.", discard(runTables)},
 		"twins":    {"Match code that equals a matched function except for addresses.", discard(runTwins)},
 		"typeinfo": {"Read a Borland type descriptor.", discard(runTypeinfo)},
 	}
