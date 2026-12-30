@@ -31,7 +31,9 @@ RUN set -eu; \
     fi
 
 # ---- Stage 2: Debian 12 slim with Wine ------------------------------------
-FROM debian:13-slim
+# Debian 12 (Wine 8.0) on purpose: under Debian 13's Wine 10.0 the Borland C++
+# 4.5 compiler crashes on every source. renovate.json holds the image below 13.
+FROM debian:12-slim
 
 ARG WORKER_UID=10001
 ENV DEBIAN_FRONTEND=noninteractive
