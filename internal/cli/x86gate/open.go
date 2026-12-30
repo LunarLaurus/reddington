@@ -50,6 +50,7 @@ func runOpen(args []string, stdout, stderr io.Writer) int {
 	findParents := set.Bool(settings.X86FindParents)
 	keepMarks := set.Bool(settings.X86KeepMarks)
 	candidates := set.String(settings.X86Candidates)
+	drafted := set.Bool(settings.X86OpenDrafted)
 	if err := set.Parse(args); err != nil {
 		return usageError(stderr, "open: "+err.Error())
 	}
@@ -119,6 +120,11 @@ func runOpen(args []string, stdout, stderr io.Writer) int {
 	if err := readOpenExtras(&o, *last, *lastNote, *header); err != nil {
 		return usageError(stderr, "open: "+err.Error())
 	}
+	if *drafted {
+		if o.Draft, err = draftsOfProgram(*target); err != nil {
+			return usageError(stderr, "open: "+err.Error())
+		}
+	}
 	text, n, err := openlist.Generate(o)
 	if err != nil {
 		return usageError(stderr, "open: "+err.Error())
@@ -129,6 +135,47 @@ func runOpen(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	return finishOpen(*out, text, n, *check, stdout, stderr)
+}
+
+// draftsOfProgram reads what a source's header line, "// 1:0040 OPEN flags=/Ox size=12", says of its function. A header
+// with no size= leaves the program to say: the gap without the nop padding at its end.
+func draftsOfProgram(target string) (func(uint32, int, string) (openlist.Draft, bool), error) {
+	data, err := os.ReadFile(target) //nolint:gosec // G304: the program the operator names
+	if err != nil {
+		return nil, err
+	}
+	img, err := ne.Parse(data)
+	if err != nil {
+		return nil, fmt.Errorf("--drafted needs a 16-bit program: %w", err)
+	}
+	return func(address uint32, gap int, path string) (openlist.Draft, bool) {
+		raw, err := os.ReadFile(path) //nolint:gosec // G304: a source of the project, named by the list being written
+		if err != nil {
+			return openlist.Draft{}, false
+		}
+		d := openlist.Draft{Size: gap, BasedExterns: bytes.Contains(raw, []byte("__based(__segname"))}
+		if code, err := img.Bytes(int(address>>16), int(address&0xffff), gap); err == nil {
+			n := len(code)
+			for n > 0 && code[n-1] == 0x90 {
+				n--
+			}
+			if n > 0 {
+				d.Size = n
+			}
+		}
+		line, _, _ := strings.Cut(string(raw), "\n")
+		line = strings.TrimRight(line, "\r")
+		if _, rest, found := strings.Cut(line, " flags="); found {
+			d.Flags = strings.TrimSpace(rest[:gate.FlagsValueEnd(rest)])
+		}
+		if _, rest, found := strings.Cut(line, " size="); found {
+			value, _, _ := strings.Cut(rest, " ")
+			if n, err := strconv.Atoi(value); err == nil && n > 0 {
+				d.Size = n
+			}
+		}
+		return d, true
+	}, nil
 }
 
 // readMarks reads the with-parent marks of the open list on disk: the address of each marked entry and of its parent, which

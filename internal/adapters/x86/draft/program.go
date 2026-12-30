@@ -576,6 +576,28 @@ func (p *Program) takes(entry uint32, f *flow, r int) bool {
 	return false
 }
 
+// highDead reports whether the straight code after x overwrites edx, or returns, before anything reads it.
+func (p *Program) highDead(x *inst) bool {
+	for at, n := x.next, 0; n < 64; n++ {
+		y := p.inst(at)
+		if y == nil {
+			return false
+		}
+		if y.Op == x86asm.RET {
+			return true
+		}
+		reads, writes := touches(y)
+		if reads.has(edx) || y.Op == x86asm.CALL || y.rel {
+			return false
+		}
+		if writes.has(edx) {
+			return true
+		}
+		at = y.next
+	}
+	return false
+}
+
 // callsMember reports whether x calls, through its slot, an imported member function that is not static.
 func (p *Program) callsMember(x *inst) bool {
 	m, ok := x.Args[0].(x86asm.Mem)

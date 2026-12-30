@@ -472,7 +472,11 @@ func (l *lifter) arithmetic(x *inst) {
 		return
 	}
 	if x.Op == x86asm.IMUL && x.Args[1] == nil {
-		l.reciprocal(x)
+		if l.p.highDead(x) {
+			l.divide(x) // the low half is the int product
+		} else {
+			l.reciprocal(x)
+		}
 		return
 	}
 	if x.Op == x86asm.IMUL && x.Args[2] != nil {
@@ -704,7 +708,7 @@ func (l *lifter) divide(x *inst) {
 	if x.Op == x86asm.IDIV {
 		u = ""
 	}
-	if x.Op == x86asm.MUL {
+	if x.Op == x86asm.MUL || x.Op == x86asm.IMUL {
 		v := bin("*", a, b)
 		v.id = x.at
 		st.regs[eax], st.regs[edx] = cell{v: l.define(v, x)}, cell{}

@@ -96,7 +96,9 @@ func runPort(args []string, stdout, stderr io.Writer, runner gate.Runner) int {
 			}
 			f, err := csrc.Parse(string(text))
 			if err != nil {
-				continue // the search and the port take the same sources
+				// The search and the port take the same sources; one the reader cannot read is named, not dropped in silence.
+				_, _ = fmt.Fprintf(stderr, "port: %s skipped: %v\n", fn.Source, err)
+				continue
 			}
 			f.Lead = nil
 			shape := fn.Flags + "\n" + spelledAddress.ReplaceAllString(f.String(), "${1}_")

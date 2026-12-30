@@ -117,6 +117,10 @@ func verifyInline(obj *object.Object, name string, addr uint32, img imageReader,
 		return syms.suggest == nil
 	}
 	for _, fx := range seg.Fixups {
+		if fx.Symbol == "" && !fx.Relative && fx.Width == 4 && int(fx.Offset)+4 <= n {
+			suggestPlace(obj, fx.TargetSegment-1, binary.LittleEndian.Uint32(seg.Data[fx.Offset:])+fx.Displacement,
+				binary.LittleEndian.Uint32(got[fx.Offset:]), syms)
+		}
 		if base, ok := st.placed[fx.TargetSegment]; ok && fx.Symbol == "" && !fx.Relative && fx.Width == 4 &&
 			int(fx.Offset)+4 <= n {
 			off := binary.LittleEndian.Uint32(seg.Data[fx.Offset:]) + fx.Displacement

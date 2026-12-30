@@ -123,6 +123,11 @@ func localCall(obj *object.Object, f object.Function, i int, fn Function, target
 				continue
 			}
 			address, known := syms.resolve(p.Name)
+			if !known && syms.suggest.deriving() {
+				//nolint:gosec // G115: at is inside the function
+				syms.suggest.add(p.Name, binary.LittleEndian.Uint32(target[at:])+fn.Address+uint32(at)+4)
+				return at, true
+			}
 			//nolint:gosec // G115: at is inside the function
 			if known && binary.LittleEndian.Uint32(target[at:]) == address-(fn.Address+uint32(at)+4) {
 				return at, true

@@ -97,6 +97,8 @@ func run(args []string, stdout, stderr io.Writer, runner gate.Runner) int {
 			return runTables(args[1:], stdout, stderr)
 		case "lint":
 			return runLint(args[1:], stdout, stderr)
+		case "relink":
+			return runRelink(args[1:], stdout, stderr, runner)
 		case "disasm":
 			return runDisasm(args[1:], stdout, stderr)
 		case "switches":

@@ -108,3 +108,60 @@ func TestOpenNeedsTheProgramToBoundSegmentedGaps(t *testing.T) {
 		t.Fatalf("exit %d, %q", c, stderr.String())
 	}
 }
+
+func TestOpenDraftedTakesTheHeadersSizeAndMarksABasedSource(t *testing.T) {
+	dir := open16Fixture(t)
+	t.Chdir(dir)
+	if err := os.MkdirAll(filepath.Join(dir, "src", "g"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	draft := "// 1:0040 MATCH flags=/Ox size=7\nextern int __based(__segname(\"X\")) x;\nvoid __far Second(void)\n{\n}\n"
+	if err := os.WriteFile(filepath.Join(dir, "src", "g", "Second.c"), []byte(draft), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	if c := run(open16Args(dir, "--drafted"), &stdout, &stderr, gate.ExecRunner{}); c != 0 {
+		t.Fatalf("exit %d: %s", c, stderr.String())
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, ".reddington", "open.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text := string(raw); !strings.Contains(text, "size = 7\n") || !strings.Contains(text, "based_externs = true\n") {
+		t.Errorf("open.toml =\n%s", text)
+	}
+}
+
+func TestOpenDraftedListsOnlyTheFunctionsThatHaveASource(t *testing.T) {
+	dir := open16Fixture(t)
+	t.Chdir(dir)
+	if err := os.MkdirAll(filepath.Join(dir, "src", "g"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	draft := "// 1:0040 OPEN flags=/Oxaz\nvoid __far Second(void)\n{\n}\n"
+	if err := os.WriteFile(filepath.Join(dir, "src", "g", "Second.c"), []byte(draft), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// The function is one retf and then nop padding to the end of the segment.
+	code := bytes.Repeat([]byte{0x90}, 0x60)
+	code[0x40] = 0xcb
+	prog := fx.NE([]fx.NESegment{{Code: true, Data: code}, {Data: []byte{0, 0}}}, nil, nil, nil)
+	if err := os.WriteFile(filepath.Join(dir, "orig", "G.EXE"), prog, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	if c := run(open16Args(dir, "--drafted"), &stdout, &stderr, gate.ExecRunner{}); c != 0 {
+		t.Fatalf("exit %d: %s", c, stderr.String())
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, ".reddington", "open.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(raw)
+	if !strings.Contains(text, "size = 1\n") || strings.Contains(text, "gap = ") {
+		t.Errorf("open.toml lacks the size:\n%s", text)
+	}
+	if !strings.Contains(text, "name = \"Second\"") || !strings.Contains(text, "flags = \"/Oxaz\"") || strings.Contains(text, "First") {
+		t.Errorf("open.toml =\n%s", text)
+	}
+}

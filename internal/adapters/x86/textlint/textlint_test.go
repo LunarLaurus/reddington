@@ -105,6 +105,20 @@ func TestIncludedFilesAreRead(t *testing.T) {
 	}
 }
 
+func TestAnIncludeThatLeavesTheProjectIsRefusedAndNotRead(t *testing.T) {
+	files := map[string]string{"src/a.cpp": "#include \"../../outside.h\"\n", "include/b.h": "int b;\n"}
+	root := tree(t, files)
+	// The file exists, one level above the project: finding it must not make it part of the project.
+	if err := os.WriteFile(filepath.Join(root, "..", "outside.h"), []byte("#define Z __emit__\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Tree(Options{Root: root, Addresses: space})
+	text := strings.Join(got.Problems, "\n")
+	if err != nil || !strings.Contains(text, "from outside") || strings.Contains(text, "inline assembly") {
+		t.Errorf("%v %v", got.Problems, err)
+	}
+}
+
 const functionsCSV = "address,class,name_from,detail\n" +
 	"0x0041d2bd,cGadget,type record,\n" +
 	"0x0041e359,cGadget,type record,\n" +

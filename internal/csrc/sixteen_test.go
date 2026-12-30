@@ -100,3 +100,28 @@ func TestAVariableNamedLikeAStructTagIsNotACast(t *testing.T) {
 		t.Errorf("written back as\n%s", text)
 	}
 }
+
+func TestSixteenBitSpellingsTheSearchMustRead(t *testing.T) {
+	for name, src := range map[string]string{
+		"a cast to a far function": "void __far F(void)\n{\n\tg = (void (__far *)())h(1);\n\t(*(void (__far *)())g)();\n}\n",
+		"a cast to a far struct":   "void __far F(void)\n{\n\tg = (struct entry __far *)(h + 1);\n}\n",
+		"a register local":         "int __far F(void)\n{\n\tregister int n = g;\n\treturn n;\n}\n",
+		"sizeof without brackets":  "void __far F(char __far *p)\n{\n\tcopy(p, sizeof *p);\n}\n",
+	} {
+		f, err := Parse(src)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		text := f.String()
+		again, err := Parse(text)
+		if err != nil || again.String() != text {
+			t.Errorf("%s, reading it again: %v\n%s", name, err, text)
+		}
+		for _, want := range []string{"(void (__far *)())", "(struct entry __far *)", "register int n", "sizeof(*p)"} {
+			if strings.Contains(src, strings.Replace(want, "sizeof(*p)", "sizeof *p", 1)) && !strings.Contains(text, want) {
+				t.Errorf("%s: %q is missing from\n%s", name, want, text)
+			}
+		}
+	}
+}

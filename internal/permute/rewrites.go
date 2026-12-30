@@ -14,9 +14,33 @@ import (
 // Mutate returns a copy of f with one random rewrite, and the rewrite's name, or nil when none applied.
 func Mutate(f *csrc.File, r *rand.Rand) (*csrc.File, string) { return mutate(f, nil, r, false) }
 
-// mutate is Mutate that prefers the places with the most heat. With keep it makes no rewrite that may change what the
-// function does.
+// mostDraws is how many changes mutate draws to find one that reaches a wrong statement.
+const mostDraws = 6
+
+// mutate is Mutate that prefers the places with the most heat. Many rewrites choose their own place, so beside aiming
+// those that ask, a change that leaves every wrong statement as it was is drawn again. With keep it makes no rewrite
+// that may change what the function does.
 func mutate(f *csrc.File, heat []float64, r *rand.Rand, keep bool) (*csrc.File, string) {
+	var want []string
+	if heat != nil && r.Intn(4) != 0 { // one change in four goes anywhere: the cause can lie far from what is wrong
+		want = wrongStatements(f, heat)
+	}
+	var out *csrc.File
+	var by string
+	for draw := 0; draw < mostDraws; draw++ {
+		g, name := mutateOnce(f, heat, r, keep)
+		if name == "" {
+			continue
+		}
+		if out, by = g, name; len(want) == 0 || touches(g, want) {
+			break
+		}
+	}
+	return out, by
+}
+
+// mutateOnce draws one rewrite of f.
+func mutateOnce(f *csrc.File, heat []float64, r *rand.Rand, keep bool) (*csrc.File, string) {
 	tries := 12
 	if keep {
 		tries = 60 // most picks fall on a rewrite that is left out
@@ -40,6 +64,51 @@ func mutate(f *csrc.File, heat []float64, r *rand.Rand, keep bool) (*csrc.File, 
 		}
 	}
 	return nil, ""
+}
+
+// inPlace gives each statement of a file as text, together with the one before it, so that a move counts as a change.
+func inPlace(f *csrc.File) []string {
+	ps := (&change{f: f}).places()
+	out, before := make([]string, len(ps)), ""
+	for i, p := range ps {
+		text := csrc.StmtText([]*csrc.Stmt{p.stmt()})
+		out[i], before = before+"\x00"+text, text
+	}
+	return out
+}
+
+// wrongStatements are the statements with at least half the most heat.
+func wrongStatements(f *csrc.File, heat []float64) []string {
+	most := 0.0
+	for _, h := range heat {
+		most = max(most, h)
+	}
+	if most == 0 {
+		return nil
+	}
+	all := inPlace(f)
+	var out []string
+	for i, h := range heat {
+		if i < len(all) && h >= most/2 {
+			out = append(out, all[i])
+		}
+	}
+	return out
+}
+
+// touches reports whether g no longer holds one of the wanted statements where it stood.
+func touches(g *csrc.File, want []string) bool {
+	have := map[string]int{}
+	for _, s := range inPlace(g) {
+		have[s]++
+	}
+	for _, s := range want {
+		if have[s] == 0 {
+			return true
+		}
+		have[s]--
+	}
+	return false
 }
 
 // mergeCopy: "x = y;" of two locals makes them one variable.

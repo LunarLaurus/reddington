@@ -36,6 +36,8 @@ func runTwins(args []string, stdout, stderr io.Writer) int {
 	root := set.String(settings.X86Root)
 	out := set.String(settings.X86Out)
 	withMatched := set.Bool(settings.X86WithMatched)
+	donors := set.List(settings.X86Donors)
+	moved := set.Bool(settings.X86Retarget)
 	if err := set.Parse(args); err != nil {
 		return usageError(stderr, "twins: "+err.Error())
 	}
@@ -71,6 +73,12 @@ func runTwins(args []string, stdout, stderr io.Writer) int {
 		known = append(known, twins.Known{Address: f.Address, Size: f.Size, Source: f.Source})
 		matched[f.Address] = true
 	}
+	// another program's matched functions serve as well; their source paths are absolute
+	var others twinSources
+	if err := others.addDonors(*donors); err != nil {
+		return usageError(stderr, "twins: "+err.Error())
+	}
+	known = append(known, others.known...)
 	var targets []twins.Target
 	for _, r := range rows {
 		if matched[r.Address] && !*withMatched {
@@ -108,6 +116,10 @@ func runTwins(args []string, stdout, stderr io.Writer) int {
 		return usageError(stderr, "twins: "+err.Error())
 	}
 	_, _ = fmt.Fprintf(stdout, "%d twins: %d written, %d refused\n", len(props), written, refused)
+	if *moved {
+		n, functions := retarget(*root, *out, img, known, targets, props)
+		_, _ = fmt.Fprintf(stdout, "retarget: %d candidates for %d functions\n", n, functions)
+	}
 	return 0
 }
 
@@ -117,7 +129,11 @@ func writeTwin(root, out string, p twins.Proposal) (name string, from uint32, st
 	firstReason := ""
 	for _, m := range p.Matches {
 		n := candidateName(m.Known.Source, p.To)
-		src, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(m.Known.Source))) //nolint:gosec // G304: a path from the project's own list
+		path := filepath.FromSlash(m.Known.Source)
+		if !filepath.IsAbs(path) {
+			path = filepath.Join(root, path)
+		}
+		src, err := os.ReadFile(path) //nolint:gosec // G304: a path from the project's or a donor's list
 		if err == nil {
 			var text string
 			if text, err = twins.Rewrite(string(src), m.Known.Address, p.To, p.Size, m.Pairs); err == nil {

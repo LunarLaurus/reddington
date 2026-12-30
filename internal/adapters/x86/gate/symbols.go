@@ -108,18 +108,12 @@ func (r symbolResolver) resolve(name string) (uint32, bool) {
 	if a, ok := r.explicit[name]; ok {
 		return a, true
 	}
-	if r.imports != nil {
-		if a, ok := r.imports(name); ok {
-			return a, true
+	for _, program := range []func(string) (uint32, bool){r.imports, r.thunks, r.absolute} {
+		if program == nil {
+			continue
 		}
-	}
-	if r.thunks != nil {
-		if a, ok := r.thunks(name); ok {
-			return a, true
-		}
-	}
-	if r.absolute != nil {
-		if a, ok := r.absolute(name); ok {
+		if a, ok := program(name); ok {
+			r.suggest.placed(name, a)
 			return a, true
 		}
 	}

@@ -353,7 +353,7 @@ changed on the way, but anyone on the network can read them. project.repo always
 | x86gate.csv | --csv | flag only: a per-run output path | empty | string | also write the gate table, for a repository's progress page |
 | x86gate.depth | --depth | flag only: a per-run argument | 0 | integer | search: try every rewrite, and combinations this deep, on each draft instead of random ones; leaves out the random search, so it is refused together with a --shake above 0, given as the flag or as REDDINGTON_X86GATE_SHAKE |
 | x86gate.dir | --dir | flag only: a per-run argument | empty | string | the program's folder, as installed (read only) |
-| x86gate.donor | --donor | flag only: a per-run argument | empty | list | another project's matched functions for the twin passes, as PROJECTDIR=TARGET; repeatable, implies --twins |
+| x86gate.donor | --donor | flag only: a per-run argument | empty | list | another project's matched functions for twins and the twin passes of rounds, as PROJECTDIR=TARGET; repeatable; rounds then implies --twins |
 | x86gate.draft_unknown | --draft-unknown | flag only: an approximated draft is asked for by hand | empty | boolean | adopt: also write functions that read values the decompiler has no source for, marked approximated, which keep refuses |
 | x86gate.drafts | --drafts | flag only: a per-run argument | empty | string | nearmiss: a function list of first drafts; those of the near misses go into the new list too |
 | x86gate.end | --end | flag only: a per-run argument | empty | string | open: the address just past the code, 0x...; it bounds the last gap (default: code_end of the record) |
@@ -366,6 +366,7 @@ changed on the way, but anyone on the network can read them. project.repo always
 | x86gate.flags_from_header | --flags-from-header | flag only: it selects what the gate compares | empty | boolean | take the switch set from the source header (flags=) instead of the function list |
 | x86gate.floor | --floor | flag only: a floor is given by hand for one run, so no other run takes it up | 10 | integer | keep: the percent of the target's bytes a first attempt needs right (10, the least there is, to 100) |
 | x86gate.from | --from | flag only: a per-run argument | empty | string | adopt: the folder of another project's decompiled C, one function in each .c file |
+| x86gate.from_library | --from-library | flag only: a per-run mode | empty | boolean | relink: take the run-time library from the compiler's files, not from the program |
 | x86gate.from_zero | --from-zero | flag only: a per-run mode | empty | boolean | start from an image whose function ranges are zero-filled |
 | x86gate.function | --function | flag only: a per-run argument | empty | string | name of the entry in the function list |
 | x86gate.function_list | --functions | REDDINGTON_X86GATE_FUNCTION_LIST | empty | string | the function list of matched functions, .reddington/functions.toml |
@@ -396,13 +397,17 @@ changed on the way, but anyone on the network can read them. project.repo always
 | x86gate.max_rounds | --max-rounds | REDDINGTON_X86GATE_MAX_ROUNDS | 32 | integer | the most candidates of each function to try |
 | x86gate.min_score | --min-score | REDDINGTON_X86GATE_MIN_SCORE | 60 | integer | basedon: the least score, in percent, of the matched function a draft is written from |
 | x86gate.moved_blocks | --moved-blocks | flag only: a gate strictness: the environment must not loosen a verdict | empty | boolean | compare a function that is not SAME again, following blocks a tool moved after linking; an equal one is SAME-MOVED, never SAME, and exits 4 |
+| x86gate.no_src | --none | flag only: a per-run mode | empty | boolean | relink: link with no source at all, to check the link itself |
 | x86gate.note | --note | flag only: a per-run argument | empty | string | keep: what still differs, written on the OPEN line of a source that does not match |
 | x86gate.obj_format | --obj-format | flag only: it selects what the gate compares | empty | string | omf (Borland, the default) or coff (MSVC); a --compiler profile implies it |
+| x86gate.only_src | --only-src | flag only: a per-run mode | empty | boolean | relink: check the sources against the program without linking |
+| x86gate.open_drafted | --drafted | flag only: a per-run mode | empty | boolean | open: a 16-bit program: list only the functions that have a source already, with its header's switches |
 | x86gate.out | --out | flag only: a per-run output path | empty | string | where the subcommand writes its output (a file or a new folder, see docs/X86-GATE.md) |
 | x86gate.passes | --passes | flag only: a per-run argument | 1 | integer | sweep: the most rounds, each with its own seed; it stops when a round writes nothing |
 | x86gate.record | --record | flag only: a per-run argument | .reddington/scaffold.toml | string | open: the scaffold record to read prefix and code_end from, when the flags are not given |
 | x86gate.refresh | --refresh | flag only: a per-run argument | empty | string | a scaffolded project: write the template's own files again from its record |
 | x86gate.report | --report | flag only: a per-run output path | empty | string | also write the report to this file |
+| x86gate.retarget | --retarget | flag only: a per-run mode | empty | boolean | twins: also move a matched source onto functions with its instructions but other offsets and sizes |
 | x86gate.root | --root | REDDINGTON_X86GATE_ROOT | . | string | the working tree the list's source paths are relative to |
 | x86gate.round | --round | flag only: a per-run argument | 0 | integer | which candidate of each function to write, from 0 |
 | x86gate.rtl | --rtl | flag only: a per-run argument | empty | string | optional tables/rtl_symbols.csv: address,name of the run-time library's functions |

@@ -12,7 +12,7 @@ type token struct {
 	kind       byte // 'n' a name, '0' a literal, 'p' punctuation, 0 the end
 }
 
-var tokenRE = regexp.MustCompile(`^(?:([A-Za-z_]\w*)|(0[xX][0-9a-fA-F]+[uUlL]*|\d+\.\d*(?:[eE][-+]?\d+)?[fFlL]?|\.\d+[fFlL]?|\d+[eE][-+]?\d+[fFlL]?|\d+[uUlL]*|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')|(<<=|>>=|->\*|\.\.\.|->|\+\+|--|<<|>>|<=|>=|==|!=|&&|\|\||[-+*/%&|^]=|::|[-+*/%&|^~!<>=?:;,.(){}\[\]]))`)
+var tokenRE = regexp.MustCompile(`^(?:([A-Za-z_]\w*)|(0[xX][0-9a-fA-F]+[uUlL]*|\d+\.\d*(?:[eE][-+]?\d+)?[fFlL]?|\.\d+[fFlL]?|\d+[eE][-+]?\d+[fFlL]?|\d+[uUlL]*|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*')|(<<=|>>=|->\*|\.\*|\.\.\.|->|\+\+|--|<<|>>|<=|>=|==|!=|&&|\|\||[-+*/%&|^]=|::|[-+*/%&|^~!<>=?:;,.(){}\[\]]))`)
 
 // types are the words a type can start with. A file adds the names it declares.
 var types = map[string]bool{"void": true, "char": true, "short": true, "int": true, "long": true, "float": true, "double": true,
@@ -449,8 +449,8 @@ func (p *parser) typeName(pointerToFunction bool) string {
 		from := p.at
 		p.at++
 		conv := ""
-		if conventions[p.cur().text] {
-			conv = p.name() + " "
+		for conventions[p.cur().text] || isDistance(p.cur().text) {
+			conv += p.name() + " "
 		}
 		if !p.accept("*") {
 			p.at = from
@@ -601,6 +601,15 @@ func (p *parser) statement() []*Stmt {
 		p.at += 2
 		return one(&Stmt{Kind: Label, Label: t.text})
 	}
+	// register is a storage class of a local: it stays in front of the type.
+	if t.kind == 'n' && t.text == "register" && p.isType(p.peek(1)) {
+		p.at++
+		out := p.declaration()
+		for _, s := range out {
+			s.Type = "register " + s.Type
+		}
+		return out
+	}
 	if t.kind == 'n' {
 		switch t.text {
 		case "if":
@@ -670,7 +679,7 @@ func (p *parser) statement() []*Stmt {
 				return out
 			}
 			p.fail("%q inside the function", t.text)
-		case "extern", "register", "try", "throw", "class", "typedef", "__asm", "_asm", "asm":
+		case "extern", "try", "throw", "class", "typedef", "__asm", "_asm", "asm":
 			p.fail("%q inside the function", t.text)
 		}
 		if p.isType(t) && p.peek(1).text != "::" && p.peek(1).text != "(" && !usesAValue(p.peek(1).text) {
@@ -845,6 +854,12 @@ func (p *parser) postfix() *Expr {
 	var e *Expr
 	t := p.cur()
 	switch {
+	case t.text == "sizeof" && t.kind == 'n' && p.peek(1).text != "(":
+		// sizeof of an expression needs no brackets; they are written again.
+		p.at++
+		from := p.at
+		p.unary()
+		e = &Expr{Op: Sizeof, Text: p.src[p.toks[from].start:p.toks[p.at-1].end]}
 	case t.text == "sizeof" && t.kind == 'n':
 		p.at++
 		p.want("(")

@@ -56,6 +56,17 @@ func TestMergeLeavesOutANameTwoSourcesPlaceApart(t *testing.T) {
 	}
 }
 
+func TestDeriveStopsWhenACheckOnlyNamesWhatItWasGiven(t *testing.T) {
+	checks := 0
+	got, err := Derive(func(map[string]uint32) (Step, error) {
+		checks++
+		return Step{Same: true, Found: map[string]uint32{"a": 1}}, nil
+	})
+	if err != nil || checks != 2 || !maps.Equal(got, map[string]uint32{"a": 1}) {
+		t.Fatalf("%v after %d checks: %v", got, checks, err)
+	}
+}
+
 func TestDeriveFollowsTheNamesOfAFunctionWhoseBytesAreEqual(t *testing.T) {
 	// The second name shows only once the first is known, as a name inside an inline function does.
 	steps := func(last Step) func(map[string]uint32) (Step, error) {

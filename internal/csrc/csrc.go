@@ -212,11 +212,13 @@ var precedence = map[string]int{
 	",": 1, "=": 2, "+=": 2, "-=": 2, "*=": 2, "/=": 2, "%=": 2, "&=": 2, "|=": 2, "^=": 2, "<<=": 2, ">>=": 2,
 	"||": 4, "&&": 5, "|": 6, "^": 7, "&": 8, "==": 9, "!=": 9, "<": 10, ">": 10, "<=": 10, ">=": 10,
 	"<<": 11, ">>": 11, "+": 12, "-": 12, "*": 13, "/": 13, "%": 13,
+	"->*": precMember, ".*": precMember,
 }
 
 const (
 	precCond    = 3
 	precAssign  = 2
+	precMember  = 14 // the pointer-to-member operators, tighter than any arithmetic
 	precUnary   = 14
 	precPostfix = 15
 	precPrimary = 16
@@ -306,6 +308,12 @@ func (e *Expr) write(b *strings.Builder) {
 		e.sub(b, e.Kids[0], precPostfix)
 		b.WriteString(e.Text)
 	case Binary:
+		if e.Text == "->*" || e.Text == ".*" {
+			e.sub(b, e.Kids[0], precMember)
+			b.WriteString(e.Text)
+			e.sub(b, e.Kids[1], precPostfix)
+			return
+		}
 		p := e.prec()
 		l, r := p, p+1
 		if p == precAssign {

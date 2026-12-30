@@ -58,3 +58,22 @@ func TestAMethodCalledOnTheAddressOfAParameterIsCastToTheClass(t *testing.T) {
 		t.Errorf("%s", body)
 	}
 }
+
+// A one-operand IMUL whose high half nobody reads is an ordinary int product, not a long multiplication.
+func TestASignedProductWhoseHighHalfIsDroppedIsAnIntProduct(t *testing.T) {
+	// mov eax,[esp+4]; imul dword [esp+8]; ret
+	code := []byte{0x8b, 0x44, 0x24, 0x04, 0xf7, 0x6c, 0x24, 0x08, 0xc3}
+	_, body := drafted(t, program(false, map[uint32][]byte{0: code}))
+	if !strings.Contains(body, "return p1 * p2;") {
+		t.Errorf("%s", body)
+	}
+}
+
+// When the high half is read the product is long, which this does not read: the division by a constant does so.
+func TestAProductWhoseHighHalfIsReadIsStillRefused(t *testing.T) {
+	// mov eax,[esp+4]; imul dword [esp+8]; mov eax,edx; ret
+	code := []byte{0x8b, 0x44, 0x24, 0x04, 0xf7, 0x6c, 0x24, 0x08, 0x8b, 0xc2, 0xc3}
+	if _, err := program(false, map[uint32][]byte{0: code}).Draft(0x401000); err == nil {
+		t.Error("a long product was read as an int product")
+	}
+}

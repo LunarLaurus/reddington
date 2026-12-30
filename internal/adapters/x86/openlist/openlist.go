@@ -73,6 +73,19 @@ type Options struct {
 	// with the function that owns it) to that function's address. The start stays in the list with its gap, so no count
 	// changes, but it is marked lease = "with-parent" and a worker does not lease it alone. 32-bit programs only.
 	Parents map[uint32]uint32
+	// Draft, when set, keeps only the functions of a 16-bit program that have a source already: it is given the function's
+	// address, its gap and the source's path as the list names it, and ok is false when there is no such file.
+	Draft func(address uint32, gap int, source string) (d Draft, ok bool)
+}
+
+// Draft is what a function's source and the program say about its entry.
+type Draft struct {
+	// Flags are the switches of the source's header, or "".
+	Flags string
+	// Size is the function's size, which takes the place of the gap.
+	Size int
+	// BasedExterns marks a source that declares based externs.
+	BasedExterns bool
 }
 
 // Entry is one open function.
@@ -203,6 +216,15 @@ func commentBlock(text string) string {
 	return b.String()
 }
 
+// sourcePath is where the source of a 16-bit function of this name lies.
+func sourcePath(o Options, name string) string {
+	dir := o.SourceDir
+	if dir == "" {
+		dir = "src"
+	}
+	return strings.TrimRight(dir, "/") + "/" + name + ".c"
+}
+
 // Render writes the list as TOML text. The text depends only on the options and the entries.
 func Render(o Options, entries []Entry) string {
 	header := o.Header
@@ -240,8 +262,21 @@ func Render(o Options, entries []Entry) string {
 		dir = strings.TrimRight(dir, "/")
 		if e.Segmented {
 			n := picked[e.Address]
-			fmt.Fprintf(&b, "[[function]]\nname = \"%s\"\nsource = \"%s/%s.c\"\naddress = \"%x:%04x\"\ngap = %d\nsymbol = \"%s\"\n",
-				n[0], dir, n[0], e.Address>>16, e.Address&0xffff, e.Gap, n[1])
+			source := sourcePath(o, n[0])
+			var d Draft
+			extent := fmt.Sprintf("gap = %d", e.Gap)
+			if o.Draft != nil {
+				d, _ = o.Draft(e.Address, e.Gap, source)
+				extent = fmt.Sprintf("size = %d", d.Size)
+			}
+			fmt.Fprintf(&b, "[[function]]\nname = \"%s\"\nsource = \"%s\"\naddress = \"%x:%04x\"\n%s\nsymbol = \"%s\"\n",
+				n[0], source, e.Address>>16, e.Address&0xffff, extent, n[1])
+			if d.Flags != "" {
+				fmt.Fprintf(&b, "flags = %q\n", d.Flags)
+			}
+			if d.BasedExterns {
+				b.WriteString("based_externs = true\n")
+			}
 			blocks = append(blocks, b.String())
 			continue
 		}
@@ -266,6 +301,19 @@ func Generate(o Options) (string, int, error) {
 	entries, err := Build(o)
 	if err != nil {
 		return "", 0, err
+	}
+	if o.Draft != nil {
+		kept := entries[:0]
+		picked := segmentedNames(o.Prefix, o.Names, entries)
+		for _, e := range entries {
+			if !e.Segmented {
+				return "", 0, errors.New("only a 16-bit program's drafts are listed by their sources")
+			}
+			if _, ok := o.Draft(e.Address, e.Gap, sourcePath(o, picked[e.Address][0])); ok {
+				kept = append(kept, e)
+			}
+		}
+		entries = kept
 	}
 	text := Render(o, entries)
 	if _, err := gate.ParseFunctions([]byte(text)); err != nil {

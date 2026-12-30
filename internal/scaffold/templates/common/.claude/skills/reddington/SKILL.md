@@ -54,6 +54,7 @@ choice and not yours.
 | find which compiler switches reproduce some functions | `switches` |
 | write the tables of a Borland program's classes and virtual tables | `tables` |
 | check the sources' text: no forced code, no fixed address | `lint` |
+| link a Borland program again with the matched sources and compare every byte | `relink` |
 | match getters, setters, wrappers, constructors and destructors | `rounds` (`seeds` writes one round of it) |
 | match code that equals a matched function except for addresses | `twins` |
 | find the matched source to learn from | `similar` |

@@ -164,6 +164,15 @@ var (
 	// X86Addresses is the addresses of the program's code and data.
 	X86Addresses = define(Spec{Key: "x86gate.addresses", Command: "reddington-x86gate", Flag: "addresses", FlagOnly: "a per-run argument",
 		Help: "lint: the addresses of the program's code and data, LOW-HIGH in hexadecimal; no source may write one as a number"})
+	// X86OnlySource checks the sources of a relink without linking.
+	X86OnlySource = define(Spec{Key: "x86gate.only_src", Command: "reddington-x86gate", Flag: "only-src", Kind: KindBool,
+		FlagOnly: "a per-run mode", Help: "relink: check the sources against the program without linking"})
+	// X86NoSource links the original alone.
+	X86NoSource = define(Spec{Key: "x86gate.no_src", Command: "reddington-x86gate", Flag: "none", Kind: KindBool,
+		FlagOnly: "a per-run mode", Help: "relink: link with no source at all, to check the link itself"})
+	// X86WithLibrary takes the run-time library from the compiler's own files.
+	X86WithLibrary = define(Spec{Key: "x86gate.from_library", Command: "reddington-x86gate", Flag: "from-library", Kind: KindBool,
+		FlagOnly: "a per-run mode", Help: "relink: take the run-time library from the compiler's files, not from the program"})
 	// X86VerifyFormat checks a symbol file as text.
 	X86VerifyFormat = define(Spec{Key: "x86gate.verify_format", Command: "reddington-x86gate", Flag: "verify-format", Kind: KindBool,
 		FlagOnly: "a per-run mode", Help: "symbols: check the file named by --out as text and print its SHA-256; needs no program"})
@@ -238,9 +247,12 @@ var (
 	// X86Twins adds the twin passes to the rounds.
 	X86Twins = define(Spec{Key: "x86gate.twins", Command: "reddington-x86gate", Flag: "twins", Kind: KindBool,
 		FlagOnly: "a per-run mode", Help: "after the seed rounds, rewrite matched sources onto functions whose code differs only in addresses, until none is new"})
+	// X86Retarget also proposes matched sources for functions that differ in offsets and sizes.
+	X86Retarget = define(Spec{Key: "x86gate.retarget", Command: "reddington-x86gate", Flag: "retarget", Kind: KindBool,
+		FlagOnly: "a per-run mode", Help: "twins: also move a matched source onto functions with its instructions but other offsets and sizes"})
 	// X86Donors are other projects whose matched sources the twin passes also use.
 	X86Donors = define(Spec{Key: "x86gate.donor", Command: "reddington-x86gate", Flag: "donor", Kind: KindList,
-		FlagOnly: "a per-run argument", Help: "another project's matched functions for the twin passes, as PROJECTDIR=TARGET; repeatable, implies --twins"})
+		FlagOnly: "a per-run argument", Help: "another project's matched functions for twins and the twin passes of rounds, as PROJECTDIR=TARGET; repeatable; rounds then implies --twins"})
 	// X86Dir is the program's folder.
 	X86Dir = define(Spec{Key: "x86gate.dir", Command: "reddington-x86gate", Flag: "dir", FlagOnly: "a per-run argument",
 		Help: "the program's folder, as installed (read only)"})
@@ -305,6 +317,9 @@ var (
 	// X86KeepMarks keeps the with-parent marks of the open list on disk.
 	X86KeepMarks = define(Spec{Key: "x86gate.keep_marks", Command: "reddington-x86gate", Flag: "keep-marks", Kind: KindBool,
 		FlagOnly: "a per-run mode", Help: "open: take the lease = with-parent marks from the file on disk instead of reading the program, so a check needs no program"})
+	// X86OpenDrafted lists only the functions that have a source.
+	X86OpenDrafted = define(Spec{Key: "x86gate.open_drafted", Command: "reddington-x86gate", Flag: "drafted", Kind: KindBool,
+		FlagOnly: "a per-run mode", Help: "open: a 16-bit program: list only the functions that have a source already, with its header's switches"})
 	// X86Refresh refreshes a scaffolded project.
 	X86Refresh = define(Spec{Key: "x86gate.refresh", Command: "reddington-x86gate", Flag: "refresh", FlagOnly: "a per-run argument",
 		Help: "a scaffolded project: write the template's own files again from its record"})

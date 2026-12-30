@@ -53,6 +53,11 @@ func Derive(check func(known map[string]uint32) (Step, error)) (map[string]uint3
 			}
 			return nil, fmt.Errorf("%s is placed at two addresses inside one function", strings.Join(step.Conflicts, ", "))
 		}
+		// A check may name again what it was given: only an address it did not have is a reason to check once more.
+		maps.DeleteFunc(step.Found, func(name string, address uint32) bool {
+			at, ok := known[name]
+			return ok && at == address
+		})
 		if len(step.Found) == 0 {
 			return known, nil
 		}

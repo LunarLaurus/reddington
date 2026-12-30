@@ -9,6 +9,11 @@ import (
 // suggestion never resolves anything: a verdict is the same with or without the collector. A person adds the entry to
 // the symbol file after checking that the address is the routine or object the name means.
 type Suggestions struct {
+	// Derive is set by a run that writes a symbol file and judges no function: the collector then also takes the names
+	// the program itself places (imports, thunks, absolute symbols), and a direct call into the file whose callee is not
+	// known counts as one more unknown name. A verdict of a run that sets it is not an acceptance.
+	Derive bool
+
 	addr     map[string]uint32
 	conflict map[string]bool
 }
@@ -27,6 +32,16 @@ func (s *Suggestions) add(name string, address uint32) {
 	}
 	s.addr[name] = address
 }
+
+// placed records, for a name the program itself places, its address, when the run writes a symbol file.
+func (s *Suggestions) placed(name string, address uint32) {
+	if s != nil && s.Derive {
+		s.add(name, address)
+	}
+}
+
+// deriving reports whether the run writes a symbol file.
+func (s *Suggestions) deriving() bool { return s != nil && s.Derive }
 
 // Found returns the address of each name seen at one place, and the names seen at two, sorted.
 func (s *Suggestions) Found() (addresses map[string]uint32, conflicts []string) {

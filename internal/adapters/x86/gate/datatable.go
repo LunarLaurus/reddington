@@ -278,6 +278,7 @@ func walkDataTable(obj *object.Object, segIdx int, offset, address, site uint32,
 			}
 		default:
 			name, placed, ok := namedPlace(obj, fx.TargetSegment-1, stored, syms)
+			suggestPlace(obj, fx.TargetSegment-1, stored, found, syms)
 			if !ok {
 				if lacking, any := nearestPublic(obj, fx.TargetSegment-1, stored); any {
 					st.mask(4, fmt.Sprintf("the pointer at address 0x%08x into the module's segment %s, at %q, which the symbol map does not hold",
@@ -299,6 +300,38 @@ func walkDataTable(obj *object.Object, segIdx int, offset, address, site uint32,
 		p += 4
 	}
 	return first
+}
+
+// suggestPlace gives the collector the names a pointer into the module's segment seg stands for, when the symbol map does
+// not place them: the pointer is to offset off and the target holds found there. In code it is the public that starts at or
+// before off, such as the method a virtual table names or the function that holds a catch handler; in data every public at
+// off itself. It resolves nothing.
+func suggestPlace(obj *object.Object, seg int, off, found uint32, syms symbolResolver) {
+	if syms.suggest == nil || seg < 0 || seg >= len(obj.Segments) {
+		return
+	}
+	code := obj.Segments[seg].Code
+	var nearest *object.Public
+	for i := range obj.Publics {
+		p := &obj.Publics[i]
+		switch {
+		case p.Segment != seg || p.Offset > off:
+		case code:
+			if nearest == nil || p.Offset > nearest.Offset {
+				nearest = p
+			}
+		case p.Offset == off:
+			if _, known := syms.resolve(p.Name); !known {
+				syms.suggest.add(p.Name, found)
+			}
+		}
+	}
+	if nearest != nil {
+		// A symbol file holds this name even when it spells its own address.
+		if _, known := syms.resolve(nearest.Name); !known || syms.suggest.deriving() {
+			syms.suggest.add(nearest.Name, found-(off-nearest.Offset))
+		}
+	}
 }
 
 // namedPlace places offset off of the module's segment seg by the public symbol that starts at or before it, the nearest

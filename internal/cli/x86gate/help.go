@@ -53,6 +53,9 @@ func commandHelp() map[string]struct {
 		"map":      {"List the functions of a program and name what they call.", discard(runMap)},
 		"nearmiss": {"Gather the near misses of all searches and find the missing rewrite.", discard(runNearmiss)},
 		"open":     {"Write or check the list of open functions.", discard(runOpen)},
+		"relink": {"Link a Borland program again with the matched sources in it, and compare every byte.", gated(func() int {
+			return runRelink(nil, io.Discard, io.Discard, nil)
+		})},
 		"port": {"Reuse the matches of another release or program.", gated(func() int {
 			return runPort(nil, io.Discard, io.Discard, nil)
 		})},

@@ -98,7 +98,7 @@ func runSymbols(args []string, stdout, stderr io.Writer, runner gate.Runner) int
 			symbols, err := symbolmap.Derive(func(known map[string]uint32) (symbolmap.Step, error) {
 				one := cfg
 				// Each check has its own collector: the collector is not safe for two checks at once.
-				one.Function, one.Symbols, one.Suggestions = fn, known, &gate.Suggestions{}
+				one.Function, one.Symbols, one.Suggestions = fn, known, &gate.Suggestions{Derive: true}
 				v, err := gate.Check(context.Background(), one, runner)
 				if err != nil {
 					return symbolmap.Step{}, err

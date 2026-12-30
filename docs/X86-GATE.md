@@ -308,8 +308,73 @@ conflict. It covers 32-bit targets only.
 they include from the project, and `config/link_names.txt`. It needs no program and no compiler. It refuses inline
 assembly and emitted bytes, registers used by name, `#pragma`s that change the compiler, arrays that look like machine
 code, data called as a function, numbers inside `--addresses`, switches in `flags=` that are not for code, and includes
-from outside the project. With `tables/vtables.csv` it checks each virtual table slot a header names, and with
-`tables/functions.csv` and `tables/globals.csv` it checks `config/link_names.txt`. Exit 0 pass, 1 fail, 3 bad arguments.
+from outside the project: a file that an `#include` reaches outside the project's folder, directly or through a link,
+is refused and not read. The switches it knows are Borland's only. With `tables/vtables.csv` it checks each virtual table
+slot a header names, and with `tables/functions.csv` and `tables/globals.csv` it checks `config/link_names.txt`. Exit 0
+pass, 1 fail, 3 bad arguments.
+
+## Linking a Borland program again
+
+`reddington x86gate relink --target EXE --compiler-dir DIR [--runner wine]` links the whole program again with Borland's
+own linker, with the compiled sources of `src/` in place of the bytes they claim, and compares every byte. Run it from
+the project's folder. The first line is `IDENTICAL`, `DIFF` with the first place that differs, or `SETUP`; exit 0, 1
+or 2. Name source files to take only those; everything else is cut out of the original. `--only-src` checks the sources
+without linking (`SOURCE-OK`), `--none` links with no source to check the link itself, `--from-library` takes the run-time
+library from the compiler's `LIB` folder, `--out DIR` (default `build/relink`) holds the objects, the map and the new
+program.
+
+A source takes part when it has a line `// 0xADDRESS MATCH flags=... [size=N]` above each finished function. It is first
+held to the rules for the text, then compiled as the gate compiles it, then each claimed function and all data it points
+to is compared at its address. A file that fails is reported and left out. Names resolve as the source spells them:
+`fn_ADDRESS` and `g_ADDRESS`, the claimed functions, and `config/link_names.txt` and `config/library_names.txt`. A name
+with no known address is read from the program, listed in `build/open_names.txt` and reported as not proven.
+
+The facts about one program are in `.reddington/relink.toml`. Each area is one part of the image that came from objects,
+in address order:
+
+```toml
+image = "widget.exe"            # the name in the export table
+def = "NAME WIDGET"             # the module definition file
+link_time = 0x64121f33          # DOS date and time of the original link
+resource_time = 0x305ec66a      # the same moment, in seconds since 1970
+default_flags = "-3 -r- -O1 -Ov"
+
+[areas]
+code  = { start = 0x410000, end = 0x484793 }
+data  = { start = 0x490000, end = 0x4a20b4 }
+init  = { start = 0x4a20b4, end = 0x4a22e2 }
+exit  = { start = 0x4a22e2, end = 0x4a2408 }
+const = { start = 0x4a2408, end = 0x4a2450 }
+bss   = { start = 0x4a2450, end = 0x4a47ac }
+
+[thunks]                        # the import jumps the linker makes
+start = 0x484793
+end = 0x485099
+
+[export]
+name = "__GetExceptDLLinfo"
+address = 0x41006e
+
+[import_names]                  # imports whose object name differs
+wsprintfA = "_wsprintfA"
+
+[library]                       # only for --from-library
+startup = "C0W32.OBJ"
+file = "CW32.LIB"
+startup_names = ["__acrtused", "__GetExceptDLLinfo", "__TLS_index", "__TLS_index4", "___isGUI", "___isDLL", "__hInstance"]
+patch = [{ module = "vdel.cpp", old = "8bd3b802000000", new = "ba020000008bc3" }]
+
+[library.own]                   # what is left for the program's own files in each area
+code  = { start = 0x410073, end = 0x47bb50 }
+data  = { start = 0x49006e, end = 0x4a0914 }
+init  = { start = 0x4a20b4, end = 0x4a229a }
+exit  = { start = 0x4a22e2, end = 0x4a23fc }
+const = { start = 0x4a2408, end = 0x4a2408 }
+bss   = { start = 0x4a2450, end = 0x4a4320 }
+```
+
+The link time, the subsystem version and the resource folder times are written into the new program after the link. It
+ports `tools/relink.py`; that script's `--selftest` is not ported.
 
 ## Classes and virtual tables of a Borland program
 
@@ -328,22 +393,27 @@ Quote each set: `"-3 -r- -O1 -Ov"`. Exit 0 when the first set reproduces all of 
 
 `reddington-x86gate disasm ADDRESS SIZE [EXE]` prints the instructions of SIZE bytes at ADDRESS in Intel syntax, one a
 line: address, bytes, instruction. EXE may be given with `--target` instead. Exit 1 when the program cannot be read or
-does not hold those bytes. The listing is for reading while you work: never commit it. It replaces `tools/disasm.py`
-and needs no other tool.
+does not hold those bytes. The listing is for reading while you work: never commit it. It needs no other tool. It ports
+`tools/disasm.py`; the two have not been compared on a real program.
 
 ## Writing the symbol file
 
 `reddington-x86gate symbols --target EXE --compiler-dir DIR` writes `.reddington/symbols.toml` (`--out`) from the
-sources under `--src`: every header that declares `size=` and switches, `MATCH` or `OPEN`. Each function is checked with no symbol file, unknown names masked. A function whose own bytes differ is reported and
+sources under `--src`: every header that declares `size=` and switches, `MATCH` or `OPEN`. Each function is checked with no
+symbol file, unknown names masked. A function whose own bytes differ is reported and
 gives nothing; so is one whose references place one name at two addresses. Otherwise the address the target implies for
 each unknown name is given back to the gate, again while new names appear (names inside the records and inline functions
 the compiler wrote); a record that differs from the target ends that walk and keeps the names found before it.
+The walk is the gate's own. For this command it also gives the names the program places by itself (imports and their
+thunks), the callee of a direct call into the same file, and the function a virtual table or a catch handler points
+into. Pass `--symbols-from-names` when the project's sources spell addresses in their names.
 A name that two functions place at two addresses is reported and left out. Exit 0 when nothing was skipped or left
 out, 1 otherwise (the file is still written). `--jobs` sets how many functions are checked at once.
 
 `reddington-x86gate symbols --verify-format` checks the file as text (names unique and sorted, addresses `0x` and one
 to eight hex digits, not zero), needs no program, and prints its SHA-256, the value a project pins with
-`--symbols-sha256`. It replaces `tools/symbols_list.py`.
+`--symbols-sha256`. It ports `tools/symbols_list.py`: on one Borland program, with `--symbols-from-names`, it wrote
+the project's committed file byte for byte.
 
 ## References into the module's own segments
 
@@ -1029,6 +1099,7 @@ instructions, and reads there what each `fn_XXXXXXXX` and `g_XXXXXXXX` of the so
 would have to be two addresses rules the function out. The renamed source goes through the whole gate like any other;
 `accepted/` holds the ones it called `SAME` (or `SAME-MOVED`, with `--moved-blocks`), and `port.csv` says which source each
 came from. Sources that differ only in their addresses are tried once. Run it again after a search has found more.
+A source the C reader cannot read is not ported; `port` names it and the reason on standard error.
 
 A source of a `--solved` list is looked for under the folder that holds the list's `.reddington` folder (or beside the
 list). When it is not there, `port` looks for the same path from the working directory, for a repository that holds several

@@ -258,11 +258,46 @@ func Tree(o Options) (Report, error) {
 	return report, nil
 }
 
+// File checks one source and every file it includes from the project, and returns the first place that breaks a rule, or
+// "". path is relative to the project's folder.
+func File(o Options, path string) (string, error) {
+	root, err := filepath.Abs(o.Root)
+	if err != nil {
+		return "", err
+	}
+	o.Root = root
+	o.Src, o.Tables, o.Config = cmp.Or(o.Src, "src"), cmp.Or(o.Tables, "tables"), cmp.Or(o.Config, "config")
+	l := &linter{Options: o, seen: map[string]bool{}}
+	if err := l.tables(); err != nil {
+		return "", err
+	}
+	full := filepath.Join(root, filepath.FromSlash(path))
+	found, err := l.file(full, filepath.Dir(full))
+	if err != nil || len(found) == 0 {
+		return "", err
+	}
+	return found[0], nil
+}
+
 func (l *linter) rel(path string) string {
 	if r, err := filepath.Rel(l.Root, path); err == nil && filepath.IsLocal(r) {
 		return filepath.ToSlash(r)
 	}
 	return path
+}
+
+// outside reports whether a file, followed through its links, stands outside the project's folder.
+func (l *linter) outside(path string) bool {
+	root, err := filepath.EvalSymlinks(l.Root)
+	if err != nil {
+		return true
+	}
+	real, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return true
+	}
+	r, err := filepath.Rel(root, real)
+	return err != nil || !filepath.IsLocal(r)
 }
 
 // inside is folder/name when that is a file, whatever the case of the letters: Windows and Wine do not look at the case.
@@ -324,7 +359,8 @@ func (l *linter) file(path, base string) ([]string, error) {
 					found = append(found, p)
 				}
 			}
-			if strings.Contains(name, ":") || strings.HasPrefix(name, "/") || (len(found) == 0 && strings.Contains(name, "..")) {
+			if strings.Contains(name, ":") || strings.HasPrefix(name, "/") || (len(found) == 0 && strings.Contains(name, "..")) ||
+				slices.ContainsFunc(found, l.outside) {
 				findings = append(findings, Finding{line, "an #include from outside: " + name + ". Put the header in include/"})
 				continue
 			}
