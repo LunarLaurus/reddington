@@ -1,6 +1,7 @@
 package foreign
 
 import (
+	"cmp"
 	"fmt"
 	"regexp"
 	"sort"
@@ -23,6 +24,13 @@ var placed = regexp.MustCompile(`^_?(?:DAT|PTR\w*|s_\w+|u_\w+|UNK)_([0-9a-f]{8})
 
 var part = regexp.MustCompile(`^_(\d+)_([124])_$`)
 
+// ramNamed matches the name a decompiler gives a global of which it knows the address, with a prefix for what it took
+// it for; ramTypes are the C types those prefixes stand for.
+var ramNamed = regexp.MustCompile(`^([a-z]{1,3})Ram([0-9a-f]{8})$`)
+
+var ramTypes = map[string]string{"i": "int", "u": "unsigned int", "c": "char", "s": "short", "x": "int", "f": "float",
+	"pc": "char *", "pi": "int *", "pu": "unsigned int *", "px": "int *", "ps": "short *"}
+
 var library = map[string]string{}
 
 func init() {
@@ -43,11 +51,24 @@ type File struct {
 	ret  []token
 	args []token
 	body []token // with its braces
+	// Unwind is set where the function has local objects whose destructors need an exception frame: MSVC builds one
+	// only with /GX.
+	Unwind bool
+	// globals are the types that the way the function uses its globals shows.
+	globals map[string]string
+	// Approximated is set by Source when what it wrote stands in for something the decompiler has no C for.
+	Approximated bool
 }
 
 // NewFile finds the function in a source.
 func NewFile(src string) (*File, error) {
+	unwind := false
+	if strings.Contains(src, "ExceptionList") {
+		src, unwind = localObjects(src)
+	}
+	src, globals := prepare(src)
 	l := lex(src)
+	unreserve(l)
 	for i, t := range l {
 		if t.text != "(" || i < 2 || l[i-1].kind != 'a' {
 			continue
@@ -60,7 +81,7 @@ func NewFile(src string) (*File, error) {
 		if last < 0 {
 			break
 		}
-		return &File{Name: l[i-1].text, ret: l[:i-1], args: l[i+1 : end], body: l[end+1 : last+1]}, nil
+		return &File{Name: l[i-1].text, ret: l[:i-1], args: l[i+1 : end], body: l[end+1 : last+1], globals: globals, Unwind: unwind}, nil
 	}
 	return nil, fmt.Errorf("there is no function in it")
 }
@@ -77,7 +98,33 @@ func (h *Header) Source(f *File, names Names) (*csrc.File, error) {
 	}
 	args := list(h.plain(f.args))
 	locals := variables(args, f.body)
-	body, err := h.rewrite(f.body, locals)
+	source := f.body
+	if h.Family == "msvc" && h.protos[f.Name] == nil { // what the project declares stands
+		var ret string
+		if source, ret = byteResult(resultType(mine.ret), source); ret != "" {
+			for i, t := range mine.ret {
+				if !strings.HasPrefix(t.text, "__") {
+					mine.ret = append(lex(ret), mine.ret[i+1:]...)
+					break
+				}
+			}
+		}
+	}
+	if h.Family == "borland" {
+		source = borlandTypes(source)
+	}
+	source, classes := virtualCalls(h.Family, source)
+	source, imported, declaredByImport := h.imports(source)
+	classes = append(imported, classes...)
+	source = spelled(h.Family, composition(source))
+	if h.Unknown {
+		var standIns []string
+		source, standIns, f.Approximated = declareUnknown(source, locals)
+		for _, n := range standIns {
+			classes = append(classes, "int "+n+"(...);")
+		}
+	}
+	body, err := h.rewrite(source, locals)
 	if err != nil {
 		return nil, err
 	}
@@ -144,7 +191,7 @@ func (h *Header) Source(f *File, names Names) (*csrc.File, error) {
 		body, args = out, args[1:]
 	}
 	body = untypedCalls(h.values(h.methods(body, locals), locals), args)
-	return h.assemble(f, mine, args, body, locals, names)
+	return h.assemble(f, mine, args, body, locals, names, classes, declaredByImport)
 }
 
 // variables are the names of a function's parameters and of what it declares at its start.
@@ -214,7 +261,15 @@ func (h *Header) rewrite(l []token, locals map[string]bool) ([]token, error) {
 				continue
 			}
 		}
-		if leftover.MatchString(t.text) {
+		if s, ok := strings.CutPrefix(t.text, "func_0x"); ok && len(s) == 8 {
+			t.text = "FUN_" + s
+		} else if m := ramNamed.FindStringSubmatch(t.text); m != nil {
+			t.text = "g_" + m[2]
+			if kind := ramTypes[m[1]]; kind != "" && h.globals[t.text] == nil { // the prefix says what it was taken for
+				h.globals[t.text] = lex("extern " + kind + " " + t.text)
+			}
+		}
+		if leftover.MatchString(t.text) && (!h.Unknown || !locals[t.text]) {
 			return nil, fmt.Errorf("the decompiler's %s has no C", strings.TrimRight(t.text, "0123456789abcdef"))
 		}
 		if m := placed.FindStringSubmatch(t.text); m != nil {
@@ -404,7 +459,7 @@ func (n *needs) usesFunctions() bool {
 	return false
 }
 
-func (h *Header) assemble(f *File, mine *proto, args [][]token, body []token, locals map[string]bool, names Names) (*csrc.File, error) {
+func (h *Header) assemble(f *File, mine *proto, args [][]token, body []token, locals map[string]bool, names Names, classes []string, declared map[string]bool) (*csrc.File, error) {
 	used := words(body)
 	n := &needs{h: h, members: map[string]bool{}, done: map[string]bool{}, named: map[string]bool{}}
 	for i, t := range body {
@@ -434,6 +489,9 @@ func (h *Header) assemble(f *File, mine *proto, args [][]token, body []token, lo
 			continue
 		}
 		p := h.protos[w]
+		if p != nil && h.Family == "borland" && resultType(p.ret) == "void" && valueUsed(body, w) {
+			p = p.returningInt()
+		}
 		switch {
 		case library[w] != "":
 			includes[library[w]] = true
@@ -448,6 +506,9 @@ func (h *Header) assemble(f *File, mine *proto, args [][]token, body []token, lo
 			} else {
 				decls.WriteString(p.declare(w) + "\n")
 			}
+		case callee.MatchString(w): // no head says how it is called
+			spelled[w] = fmt.Sprintf("fn_%08x", names.Function(w))
+			decls.WriteString("int " + w + "(...);\n")
 		case h.globals[w] != nil:
 			spelled[w] = fmt.Sprintf("g_%08x", names.Global(w))
 			n.want(h.globals[w])
@@ -462,7 +523,7 @@ func (h *Header) assemble(f *File, mine *proto, args [][]token, body []token, lo
 			}
 			decls.WriteString("extern int " + w + array + ";\n")
 		case placedGlobal.MatchString(w):
-			decls.WriteString("extern int " + w + ";\n")
+			decls.WriteString("extern " + cmp.Or(f.globals[w], "int") + " " + w + ";\n")
 		}
 	}
 	for t := range methods {
@@ -512,11 +573,15 @@ func (h *Header) assemble(f *File, mine *proto, args [][]token, body []token, lo
 		}
 		b.WriteString(a.kind + " " + t + " { " + inside + strings.Join(methods[t], " ") + " };\n")
 	}
-	b.WriteString(decls.String())
 	var params []string
 	for _, a := range args {
 		params = append(params, text(a))
 	}
+	typed := lex(strings.Join(classes, " ") + decls.String() + text(mine.ret) + " f(" + strings.Join(params, ", ") + ")" + text(body))
+	for _, c := range append(h.unnamedTypes(typed, declared), classes...) {
+		b.WriteString(c + "\n")
+	}
+	b.WriteString(decls.String())
 	b.WriteString(text(mine.ret) + " ")
 	if mine.this != "" {
 		b.WriteString(mine.this + "::")

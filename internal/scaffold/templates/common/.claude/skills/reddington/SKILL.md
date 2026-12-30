@@ -64,6 +64,8 @@ choice and not yours.
 | gather the near misses of all searches, find the missing rewrite | `nearmiss`, then `search --shake` or `--depth` |
 | keep the best of many attempts at a function: a match, or strictly nearer than the one kept | `keep` |
 | see which open sources now match, and which come nearest | `score` |
+| try the search on every open function, or on a folder of drafts, and keep what improves | `sweep` |
+| tell a decompiler how each function is called | `shapes` |
 | see where a source's instructions differ from the target's | `diff` |
 | add the exception clean-up routines that come with matched parents | `cleanups` |
 | write a draft again with fewer gotos, doing the same | `unjump` |

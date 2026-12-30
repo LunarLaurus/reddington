@@ -16,5 +16,6 @@ func AsC(text string) (string, bool) {
 	if strings.Contains(out, "::") || strings.Contains(out, "class ") || strings.Contains(out, "this") {
 		return "", false
 	}
-	return out, true
+	// C takes "..." only after a named parameter; "()" says the same of a function there
+	return strings.ReplaceAll(out, "(...)", "()"), true
 }

@@ -165,7 +165,8 @@ var statementWords = map[string]bool{"if": true, "else": true, "while": true, "d
 // headerPointers are header types that sources often use only with a star behind them.
 var headerPointers = map[string]bool{"FILE": true, "va_list": true, "BOOL": true, "BYTE": true, "WORD": true, "DWORD": true,
 	"UINT": true, "LONG": true, "HANDLE": true, "HWND": true, "LPSTR": true, "LPCSTR": true, "LPVOID": true, "WCHAR": true,
-	"FILETIME": true, "time_t": true}
+	"FILETIME": true, "time_t": true, "ATOM": true, "BITMAPINFO": true, "BITMAPINFOHEADER": true, "DEVMODEA": true, "HHOOK": true,
+	"MSG": true, "PAINTSTRUCT": true, "POINT": true, "RECT": true, "SIZE": true, "WNDCLASSA": true}
 
 func (p *parser) cur() token { return p.toks[min(p.at, len(p.toks)-1)] }
 func (p *parser) peek(n int) token {

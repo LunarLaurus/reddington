@@ -3,6 +3,8 @@ package foreign
 import (
 	"strconv"
 	"strings"
+
+	"reddington/internal/adapters/x86/draft"
 )
 
 // aggregate is a structure or a union with its members as written.
@@ -20,6 +22,12 @@ type proto struct {
 
 // Header is what the project's header declares.
 type Header struct {
+	// Unknown takes a function that has values without a source, for a first draft.
+	Unknown bool
+	// Family is the compiler family of the target, "borland" or "msvc"; the rules of one family apply only under it.
+	Family string
+	// System reports a type that a system header declares, which a source must not declare again.
+	System     func(name string) bool
 	alias      map[string][]token
 	aggregates map[string]*aggregate
 	opaque     map[string]string // declared, never defined: "struct" or "union"
@@ -27,6 +35,7 @@ type Header struct {
 	pointers   map[string][]token // types of pointers to functions
 	protos     map[string]*proto
 	globals    map[string][]token
+	imported   map[string][]*draft.ImportedFunction // by Class::Method, or by the name of a function of no class
 }
 
 // scalars are the names that decompilers give plain types.
@@ -35,8 +44,12 @@ var scalars = map[string]string{"uint": "unsigned int", "ushort": "unsigned shor
 	"undefined8": "__int64", "longlong": "__int64", "ulonglong": "unsigned __int64", "code": "int", "size_t": "unsigned int",
 	"wchar_t": "unsigned short", "int8_t": "char", "uint8_t": "unsigned char", "int16_t": "short", "uint16_t": "unsigned short",
 	"int32_t": "int", "uint32_t": "unsigned int", "int64_t": "__int64", "uint64_t": "unsigned __int64", "float10": "double",
+	"word": "unsigned short", "dword": "unsigned int", "CHAR": "char", "UCHAR": "unsigned char",
 	"HMODULE": "void *", "HINSTANCE": "void *", "HANDLE": "void *", "BOOL": "int", "DWORD": "unsigned int", "UINT": "unsigned int", "va_list": "char *",
-	"LPSTR": "char *", "LPCSTR": "char *"}
+	"LPSTR": "char *", "LPCSTR": "char *",
+	"int1": "char", "int2": "short", "int4": "int", "int8": "__int64", "uint1": "unsigned char", "uint2": "unsigned short",
+	"uint4": "unsigned int", "uint8": "unsigned __int64", "xunknown1": "char", "xunknown2": "short", "xunknown4": "int",
+	"xunknown8": "__int64", "float4": "float", "float8": "double"}
 
 var ignored = map[string]bool{"noreturn": true, "__noreturn": true, "inline": true, "__inline": true}
 

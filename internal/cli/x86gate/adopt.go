@@ -40,13 +40,15 @@ func runAdopt(args []string, stdout, stderr io.Writer) int {
 	prefix := set.String(settings.ScaffoldPrefix)
 	switches := set.List(settings.X86SwitchSets)
 	compiler := set.String(settings.X86Compiler)
+	learnFrom := set.List(settings.X86Learn)
+	unknown := set.Bool(settings.X86DraftUnknown)
 	fail := func(err error) int { return usageError(stderr, "adopt: "+err.Error()) }
 	if err := set.Parse(args); err != nil {
 		return fail(err)
 	}
 	dialect := lift.DialectFor(*compiler)
-	if *target == "" || *table == "" || *from == "" || *types == "" || *out == "" || len(*switches) != 1 {
-		return fail(fmt.Errorf("needs --target, --table, --from, --types, --out and one --flags"))
+	if *target == "" || *table == "" || *from == "" || *out == "" || len(*switches) != 1 {
+		return fail(fmt.Errorf("needs --target, --table, --from, --out and one --flags"))
 	}
 	if _, err := os.Stat(*out); err == nil {
 		return fail(fmt.Errorf("%s exists; each run writes a new folder", *out))
@@ -84,11 +86,25 @@ func runAdopt(args []string, stdout, stderr io.Writer) int {
 	if name == "" {
 		name = "fn"
 	}
-	declared, err := os.ReadFile(*types)
+	// A decompiler's own export needs no header: each function's head declares it.
+	var declared []byte
+	if *types != "" {
+		if declared, err = os.ReadFile(*types); err != nil {
+			return fail(err)
+		}
+	}
+	learned, err := learnedHeader(*learnFrom)
 	if err != nil {
 		return fail(err)
 	}
-	header := foreign.NewHeader(string(declared))
+	// What --types says comes last, so that it wins.
+	header := foreign.NewHeader(learned + string(declared))
+	header.Unknown = *unknown
+	header.Family = dialect.Name
+	mfc := false // known once the imports are read
+	header.System = func(name string) bool {
+		return windowsType(name) || mfc && mfcClasses[name] || dialect.Name == "borland" && borlandNames.FindString(name) == name
+	}
 	var refused strings.Builder
 	refused.WriteString("file,reason\n")
 	why := map[string]int{}
@@ -140,10 +156,24 @@ func runAdopt(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	functions, globals := header.Pairs(files, code)
+	// A name made of an address, and an exported file named by one, need no other evidence.
+	for _, f := range files {
+		a, ok := foreign.OwnAddress(f.Name)
+		if !ok {
+			a, ok = foreign.FileAddress(strings.TrimSuffix(filepath.Base(where[f.Name]), filepath.Ext(where[f.Name])))
+		}
+		if ok {
+			functions[f.Name] = a
+			header.Declare(f)
+		}
+	}
 	invented := map[string]uint32{}
 	address := func(known map[string]uint32) func(string) uint32 {
 		return func(n string) uint32 {
 			if a, ok := known[n]; ok {
+				return a
+			}
+			if a, ok := foreign.OwnAddress(n); ok {
 				return a
 			}
 			if invented[n] == 0 {
@@ -155,6 +185,22 @@ func runAdopt(args []string, stdout, stderr io.Writer) int {
 	names := foreign.Names{Function: address(functions), Global: address(globals)}
 	if err := os.MkdirAll(filepath.Join(*out, "src"), 0o750); err != nil {
 		return fail(err)
+	}
+	if learned != "" {
+		if err := os.WriteFile(filepath.Join(*out, "learned.h"), []byte(learned), 0o644); err != nil { //nolint:gosec // G306: a report
+			return fail(err)
+		}
+	}
+	slots, err := img.Imports()
+	if err != nil {
+		return fail(err)
+	}
+	imports := importedNames(slots)
+	mfc = usesMFC(slots) && dialect.Name == "msvc"
+	if dialect.Name == "msvc" { // these names are MSVC's
+		for name := range imports {
+			header.Import(name)
+		}
 	}
 	var open, all, said strings.Builder
 	said.WriteString("name,address,kind,file\n")
@@ -183,6 +229,9 @@ func runAdopt(args []string, stdout, stderr io.Writer) int {
 		if known && size[at] > 0 {
 			bytesInTarget, _ = img.ReadAt(at, size[at])
 		}
+		if f.Unwind && dialect.Name == "msvc" {
+			fn.Flags += " /GX"
+		}
 		sources, flags := dialectSources(dialect, fn.Flags, bytesInTarget, withStructure([]*csrc.File{file}))
 		fn.Flags = flags
 		for i, src := range sources {
@@ -195,7 +244,19 @@ func runAdopt(args []string, stdout, stderr io.Writer) int {
 				entry += fmt.Sprintf("_%d", i)
 			}
 			srcPath := filepath.Join(*out, "src", entry+src.ext)
-			text := []byte(sourceHeader(fn, "OPEN") + src.text)
+			head := sourceHeader(fn, "OPEN")
+			if f.Approximated {
+				head += foreign.ApproximatedMarker + " a value the decompiler had no source for is a variable nothing sets\n"
+			}
+			included := systemHeaders(src.text, imports, mfc)
+			if dialect.Name == "borland" {
+				included = borlandHeaders(included, src.text)
+			}
+			head += included
+			if dialect.NoBool {
+				head += boolFor(src.text)
+			}
+			text := []byte(head + src.text)
 			err := os.WriteFile(srcPath, text, 0o644) //nolint:gosec // G306: a source
 			if err != nil {
 				return fail(err)

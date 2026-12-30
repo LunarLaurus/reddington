@@ -118,7 +118,7 @@ func TestAFunctionBecomesASourceOfItsOwn(t *testing.T) {
 }
 
 func TestWhatHasNoCIsRefused(t *testing.T) {
-	f, err := NewFile("int __cdecl f(int a)\n{\n  return CONCAT31(a,1);\n}\n")
+	f, err := NewFile("int __cdecl f(int a)\n{\n  return CONCAT44(a,1);\n}\n")
 	if err != nil {
 		t.Fatal(err)
 	}

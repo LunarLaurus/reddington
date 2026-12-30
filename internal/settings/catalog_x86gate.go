@@ -210,6 +210,31 @@ var (
 	// X86Note is what an attempt that still differs says on its OPEN line.
 	X86Note = define(Spec{Key: "x86gate.note", Command: "reddington-x86gate", Flag: "note", FlagOnly: "a per-run argument",
 		Help: "keep: what still differs, written on the OPEN line of a source that does not match"})
+	// X86Learn names folders of matched sources whose declarations are used.
+	X86Learn = define(Spec{Key: "x86gate.learn", Command: "reddington-x86gate", Flag: "learn", Kind: KindList, FlagOnly: "it depends on the program",
+		Help: "search, adopt, draft, shapes: a folder of the project's sources; what its MATCH files and headers declare is used; repeat for several"})
+	// X86DraftUnknown lets adopt write functions that it cannot write honestly.
+	X86DraftUnknown = define(Spec{Key: "x86gate.draft_unknown", Command: "reddington-x86gate", Flag: "draft-unknown", Kind: KindBool,
+		FlagOnly: "an approximated draft is asked for by hand",
+		Help:     "adopt: also write functions that read values the decompiler has no source for, marked approximated, which keep refuses"})
+	// X86SweepDrafts names the drafts sweep starts from.
+	X86SweepDrafts = define(Spec{Key: "x86gate.sweep_drafts", Command: "reddington-x86gate", Flag: "drafts", Kind: KindList,
+		FlagOnly: "a per-run argument", Help: "sweep: a folder of drafts, each headed with its function, to start from; repeat for several"})
+	// X86Passes is how many rounds sweep makes.
+	X86Passes = define(Spec{Key: "x86gate.passes", Command: "reddington-x86gate", Flag: "passes", Kind: KindInt, Default: "1",
+		FlagOnly: "a per-run argument", Help: "sweep: the most rounds, each with its own seed; it stops when a round writes nothing"})
+	// X86AnyMeaning lets sweep search with every rewrite.
+	X86AnyMeaning = define(Spec{Key: "x86gate.any_meaning", Command: "reddington-x86gate", Flag: "any-meaning", Kind: KindBool,
+		FlagOnly: "a mode of one run",
+		Help:     "sweep: search with every rewrite from the start, run all the passes and name the near misses"})
+	// X86LearnedHeader is the header of the project that sweep adds learned declarations to.
+	X86LearnedHeader = define(Spec{Key: "x86gate.learned_header", Command: "reddington-x86gate", Flag: "learned-header",
+		Kind: KindString, FlagOnly: "a run that writes into a header of the project is asked for by hand",
+		Help: "sweep: the header, inside the project, given each declaration of --learn that every matched function using it is still SAME with"})
+	// X86Floor is how much of the target a first kept attempt must have right.
+	X86Floor = define(Spec{Key: "x86gate.floor", Command: "reddington-x86gate", Flag: "floor", Kind: KindInt, Default: "10",
+		FlagOnly: "a floor is given by hand for one run, so no other run takes it up",
+		Help:     "keep: the percent of the target's bytes a first attempt needs right (10, the least there is, to 100)"})
 	// X86Twins adds the twin passes to the rounds.
 	X86Twins = define(Spec{Key: "x86gate.twins", Command: "reddington-x86gate", Flag: "twins", Kind: KindBool,
 		FlagOnly: "a per-run mode", Help: "after the seed rounds, rewrite matched sources onto functions whose code differs only in addresses, until none is new"})

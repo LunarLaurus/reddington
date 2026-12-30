@@ -4,6 +4,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"reddington/internal/adapters/x86/x86fixture"
 )
 
 func TestScoreListsOpenSourcesNearestFirstAndWritesNothing(t *testing.T) {
@@ -47,6 +49,27 @@ func TestScoreListsOpenSourcesNearestFirstAndWritesNothing(t *testing.T) {
 	}
 	if _, err := os.Stat("src/f.cpp"); err == nil {
 		t.Error("score made the kept source")
+	}
+}
+
+// The fault is the gate's own, so a change to its wording fails here and not silently.
+func TestScoreNamesWhereAGuessedDataNameShouldPoint(t *testing.T) {
+	keepTree(t, map[string]string{
+		"cand/a.cpp":   openHead + "int f() { return 1; }\n",
+		"symbols.toml": "[[symbol]]\nname = \"_g_00401004\"\naddress = \"0x00401004\"\n",
+	})
+	object := x86fixture.OMF([]x86fixture.Func{{Name: "@f$qv", Code: code,
+		Refs: []x86fixture.Ref{{Offset: 4, Symbol: "_g_00401004", Rel: true}}}})
+	c := &byPath{objects: map[string][]byte{"cand/a.cpp": object}}
+	got, out, errText := runCommand(t, c, "score", "--candidate", "cand", "--symbols", "symbols.toml")
+	if got != 0 || !strings.Contains(out, "; try g_00401008") {
+		t.Fatalf("exit %d, stdout %q, stderr %q", got, out, errText)
+	}
+}
+
+func TestRetargetHintSaysNothingOfAByteDifference(t *testing.T) {
+	if got := retargetHint("byte 3 differs"); got != "" {
+		t.Fatalf("hint %q", got)
 	}
 }
 

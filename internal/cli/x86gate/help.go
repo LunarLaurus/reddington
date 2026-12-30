@@ -39,6 +39,10 @@ func commandHelp() map[string]struct {
 		"keep": {"Keep the nearest attempt at every function.", gated(func() int {
 			return runKeep(nil, io.Discard, io.Discard, nil)
 		})},
+		"shapes": {"Write how each function is called, for a decompiler.", discard(runShapes)},
+		"sweep": {"Gate, search and keep every open function, or a folder of drafts.", gated(func() int {
+			return runSweep(nil, io.Discard, io.Discard, nil)
+		})},
 		"score": {"List the open sources, nearest first.", gated(func() int {
 			return runScore(nil, io.Discard, io.Discard, nil)
 		})},

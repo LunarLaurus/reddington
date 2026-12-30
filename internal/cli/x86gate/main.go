@@ -83,6 +83,10 @@ func run(args []string, stdout, stderr io.Writer, runner gate.Runner) int {
 			return runCleanups(args[1:], stdout, stderr, runner)
 		case "keep":
 			return runKeep(args[1:], stdout, stderr, runner)
+		case "shapes":
+			return runShapes(args[1:], stdout, stderr)
+		case "sweep":
+			return runSweep(args[1:], stdout, stderr, runner)
 		case "score":
 			return runScore(args[1:], stdout, stderr, runner)
 		case "diff":

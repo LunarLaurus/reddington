@@ -19,6 +19,34 @@ type Option func(*Program)
 // in ecx.
 func StackThis() Option { return func(p *Program) { p.stackThis = true } }
 
+// Known says how a function is called, as the project's own declaration of it has it.
+type Known struct {
+	Object bool // it is a method: its object arrives in ecx
+	Stack  int  // arguments on the stack
+	Pops   bool // it takes them off the stack itself
+}
+
+// Declared tells the drafts how functions are called where the project already says. The code of a function does not
+// show everything: a method that only hands ecx on reads it nowhere.
+func Declared(known map[uint32]Known) Option {
+	return func(p *Program) {
+		for a, k := range known {
+			s := p.calls[a]
+			if s == nil {
+				continue
+			}
+			s.ecx = s.ecx || k.Object && !p.stackThis
+			s.stack = max(s.stack, k.Stack)
+			if s.pops < 0 {
+				s.pops = 0
+				if k.Pops {
+					s.pops = 4 * k.Stack
+				}
+			}
+		}
+	}
+}
+
 // Image is the program the drafts are read from.
 type Image interface {
 	ReadAt(address uint32, n int) ([]byte, error)

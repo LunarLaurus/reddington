@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"reddington/internal/adapters/x86/gate"
+	"reddington/internal/foreign"
 	"reddington/internal/settings"
 )
 
@@ -22,8 +23,8 @@ var stateWord = regexp.MustCompile(`^(//\s*(?:0x[0-9a-fA-F]{8}|[0-9a-fA-F]{1,4}:
 
 // runKeep holds the rule "keep the best attempt at every function". Every source named by --candidate is gated where it
 // is, and so is the source the function list keeps for each function. The best candidate of a function replaces the kept
-// source only when it matches, or measures strictly nearer than the kept source, or there is no kept source and a tenth
-// of the target's bytes are right. Nothing is written until the gate has answered, and a source headed MATCH is never
+// source only when it matches, or measures strictly nearer than the kept source, or there is no kept source and --floor
+// percent (a tenth unless given) of the target's bytes are right. Nothing is written until the gate has answered, and a source headed MATCH is never
 // replaced. The header of what is written says MATCH only when the gate said SAME for exactly that text, which the
 // command then asks the gate once more of the file it wrote.
 func runKeep(args []string, stdout, stderr io.Writer, runner gate.Runner) int {
@@ -32,6 +33,7 @@ func runKeep(args []string, stdout, stderr io.Writer, runner gate.Runner) int {
 	c := addCommon(fl)
 	candidates := c.set.List(settings.X86Candidate)
 	note := c.set.String(settings.X86Note)
+	floor := c.set.Int(settings.X86Floor)
 	jobs := c.set.Int(settings.X86Jobs)
 	flagsFile := c.set.String(settings.X86FlagsFile)
 	addSymbols := c.set.Bool(settings.X86AddSymbols)
@@ -47,6 +49,9 @@ func runKeep(args []string, stdout, stderr io.Writer, runner gate.Runner) int {
 	if err := checkNote(*note); err != nil {
 		return fail(err)
 	}
+	if *floor < leastFloor || *floor > 100 {
+		return fail(fmt.Errorf("--floor must be from %d to 100", leastFloor))
+	}
 	if *addSymbols {
 		if err := checkSymbolFile(*c.symbolsFile, *c.symbolsSHA); err != nil {
 			return fail(err)
@@ -61,11 +66,66 @@ func runKeep(args []string, stdout, stderr io.Writer, runner gate.Runner) int {
 		return fail(err)
 	}
 
+	in := keepInput{cfg: cfg, list: list, paths: paths, note: *note, jobs: *jobs, floor: *floor, runner: runner}
+	if *addSymbols {
+		in.symbols = &keepSymbols{file: *c.symbolsFile, table: *table, libs: *libs}
+	}
+	if _, err := keepSources(in, stdout, stderr); err != nil {
+		return fail(err)
+	}
+	return 0
+}
+
+// keepInput is what keeping the best attempts needs.
+type keepInput struct {
+	cfg  gate.Config
+	list []gate.Function
+	// paths are the candidate sources.
+	paths  []string
+	note   string
+	jobs   int
+	floor  int
+	runner gate.Runner
+	// quiet leaves out the line that sums the run up, for a caller that sums up its own.
+	quiet bool
+	// exact writes only a candidate that matches: a source that a rewrite may have changed the meaning of is never kept
+	// for being nearer.
+	exact bool
+	// symbols, when not nil, lets the run add proven names to the symbol file (keep --add-symbols).
+	symbols *keepSymbols
+	// dry gates and decides, and writes and prints nothing.
+	dry bool
+}
+
+// keepSymbols is where keep --add-symbols reads its proofs and writes its entries.
+type keepSymbols struct {
+	file, table string
+	libs        []string
+}
+
+// keepDecision is what was decided for one function.
+type keepDecision struct {
+	address uint32
+	// best is the candidate that matches or measures nearest, or nil. kept is the source kept before the run, or nil.
+	best, kept *attempt
+	group      []*attempt
+	// verdict is the line's words, and replace whether best is to be written.
+	verdict string
+	replace bool
+	// written is true once best was written and passed the gate where it is.
+	written bool
+}
+
+// keepSources gates the candidates of each function and its kept source, and writes over the kept source what is better.
+func keepSources(in keepInput, stdout, stderr io.Writer) ([]keepDecision, error) {
+	cfg, list, runner := in.cfg, in.list, in.runner
 	byAddress := map[uint32][]*attempt{}
 	var problems []*attempt
-	var asked []*attempt
-	for _, path := range paths {
+	for _, path := range in.paths {
 		a := readAttempt(list, path)
+		if a.ready() && foreign.Approximated(a.text) {
+			a.problem = "it is marked approximated, and is never kept"
+		}
 		switch {
 		case !a.ready():
 			problems = append(problems, a)
@@ -73,13 +133,40 @@ func runKeep(args []string, stdout, stderr io.Writer, runner gate.Runner) int {
 			// The kept source itself, named among the candidates by a folder that holds it.
 		default:
 			byAddress[a.fn.Address] = append(byAddress[a.fn.Address], a)
-			asked = append(asked, a)
 		}
 	}
-	// The kept source of each function that has a candidate, read once.
-	kept := map[uint32]*attempt{}
-	for address, group := range byAddress {
-		if _, err := os.Stat(group[0].listed); err == nil {
+	learned := map[*attempt][]proof{}
+	added := map[string]proof{}
+	var decisions []keepDecision
+	var written, same, nearer, first, stayed, failed int
+	addresses := make([]uint32, 0, len(byAddress))
+	for address := range byAddress {
+		addresses = append(addresses, address)
+	}
+	sort.Slice(addresses, func(i, j int) bool { return addresses[i] < addresses[j] })
+	if !in.dry {
+		for _, p := range problems {
+			_, _ = fmt.Fprintf(stdout, "%s %s\n", p.path, p.says())
+		}
+	}
+	// The functions are gated a few at a time and each is written as soon as it is decided, so that a run which is
+	// stopped keeps what it had decided. Names proven by one attempt serve the others, so with --add-symbols all are
+	// gated together.
+	chunk := max(in.jobs, 1)
+	if in.symbols != nil {
+		chunk = max(len(addresses), 1)
+	}
+	for from := 0; from < len(addresses); from += chunk {
+		part := addresses[from:min(from+chunk, len(addresses))]
+		// The kept source of each function that has a candidate, read once.
+		kept := map[uint32]*attempt{}
+		var asked []*attempt
+		for _, address := range part {
+			group := byAddress[address]
+			asked = append(asked, group...)
+			if _, err := os.Stat(group[0].listed); err != nil {
+				continue
+			}
 			k := readAttempt(list, filepath.ToSlash(filepath.Clean(group[0].listed)))
 			if k.ready() && k.fn.Address != address {
 				k.problem = "its header names another function"
@@ -89,68 +176,69 @@ func runKeep(args []string, stdout, stderr io.Writer, runner gate.Runner) int {
 				asked = append(asked, k)
 			}
 		}
-	}
-	gateAttempts(context.Background(), cfg, asked, *jobs, runner)
-	learned := map[*attempt][]proof{}
-	if *addSymbols {
-		l, err := newLearner(cfg.Target, *table, *libs, list, stderr)
-		if err != nil {
-			return fail(err)
-		}
-		cfg.Symbols = learnAttempts(l, cfg, asked, learned, runner, stdout)
-	}
-	added := map[string]proof{}
-
-	addresses := make([]uint32, 0, len(byAddress))
-	for address := range byAddress {
-		addresses = append(addresses, address)
-	}
-	sort.Slice(addresses, func(i, j int) bool { return addresses[i] < addresses[j] })
-
-	for _, p := range problems {
-		_, _ = fmt.Fprintf(stdout, "%s %s\n", p.path, p.says())
-	}
-	var written, same, nearer, first, stayed, failed int
-	for _, address := range addresses {
-		group := byAddress[address]
-		want := comparedSize(group, kept[address])
-		best := bestOf(group, want)
-		verdict, replace := judgeKeep(list, kept[address], best, group)
-		if left := notCompared(group, want); left != "" {
-			verdict += "; " + left
-		}
-		line := fmt.Sprintf("0x%08x %s", address, verdict)
-		if !replace {
-			stayed++
-			_, _ = fmt.Fprintln(stdout, line)
-			continue
-		}
-		if err := writeKept(cfg, best, kept[address], *note, runner); err != nil {
-			failed++
-			_, _ = fmt.Fprintf(stdout, "0x%08x FAILED %s: %s\n", address, best.listed, oneLine(err.Error()))
-			continue
-		}
-		written++
-		switch {
-		case best.matches():
-			same++
-			for _, p := range learned[best] {
-				added[p.name] = p
+		gateAttempts(context.Background(), cfg, asked, in.jobs, runner)
+		if in.symbols != nil {
+			l, err := newLearner(cfg.Target, in.symbols.table, in.symbols.libs, list, stderr)
+			if err != nil {
+				return nil, err
 			}
-		case kept[address] != nil:
-			nearer++
-		default:
-			first++
+			cfg.Symbols = learnAttempts(l, cfg, asked, learned, runner, stdout)
 		}
-		_, _ = fmt.Fprintln(stdout, line)
+		for _, address := range part {
+			group := byAddress[address]
+			want := comparedSize(group, kept[address])
+			d := keepDecision{address: address, best: bestOf(group, want), kept: kept[address], group: group}
+			d.verdict, d.replace = judgeKeep(list, d.kept, d.best, group, in.floor)
+			if in.exact && d.replace && !d.best.matches() {
+				d.verdict, d.replace = "STAYS "+group[0].listed+": only an exact match is kept from a rewrite that may change meaning", false
+			}
+			if left := notCompared(group, want); left != "" {
+				d.verdict += "; " + left
+			}
+			line := fmt.Sprintf("0x%08x %s", address, d.verdict)
+			switch {
+			case in.dry:
+			case !d.replace:
+				stayed++
+				_, _ = fmt.Fprintln(stdout, line)
+			default:
+				if err := writeKept(cfg, d.best, d.kept, in.note, runner); err != nil {
+					failed++
+					_, _ = fmt.Fprintf(stdout, "0x%08x FAILED %s: %s\n", address, d.best.listed, oneLine(err.Error()))
+					break
+				}
+				d.written = true
+				written++
+				switch {
+				case d.best.matches():
+					same++
+					for _, p := range learned[d.best] {
+						added[p.name] = p
+					}
+				case d.kept != nil:
+					nearer++
+				default:
+					first++
+				}
+				_, _ = fmt.Fprintln(stdout, line)
+			}
+			decisions = append(decisions, d)
+		}
+	}
+	if in.dry {
+		return decisions, nil
 	}
 	// An entry is written down only for a source that was kept and passed the gate again.
-	if err := writeSymbols(*c.symbolsFile, added, stdout); err != nil {
-		return fail(err)
+	if in.symbols != nil {
+		if err := writeSymbols(in.symbols.file, added, stdout); err != nil {
+			return nil, err
+		}
 	}
-	_, _ = fmt.Fprintf(stdout, "%d functions: %d written (%d SAME, %d nearer, %d first attempts), %d stay, %d failed, %d sources unread\n",
-		len(addresses), written, same, nearer, first, stayed, failed, len(problems))
-	return 0
+	if !in.quiet {
+		_, _ = fmt.Fprintf(stdout, "%d functions: %d written (%d SAME, %d nearer, %d first attempts), %d stay, %d failed, %d sources unread\n",
+			len(addresses), written, same, nearer, first, stayed, failed, len(problems))
+	}
+	return decisions, nil
 }
 
 // learnAttempts gates again, one at a time, every attempt that differs, with the names that can be proven. It records
@@ -264,8 +352,9 @@ func bestOf(group []*attempt, want int) *attempt {
 }
 
 // judgeKeep says what keep does with a function's best candidate, and whether it writes it. kept is nil when nothing is
-// kept yet. best is nil when no candidate matches or could be measured.
-func judgeKeep(list []gate.Function, kept, best *attempt, group []*attempt) (string, bool) {
+// kept yet. best is nil when no candidate matches or could be measured. floor is the percent of the target's bytes a first
+// attempt needs right, leastFloor or more.
+func judgeKeep(list []gate.Function, kept, best *attempt, group []*attempt, floor int) (string, bool) {
 	where := group[0].listed
 	stays := func(why string) (string, bool) { return "STAYS " + where + ": " + why, false }
 	switch {
@@ -291,10 +380,14 @@ func judgeKeep(list []gate.Function, kept, best *attempt, group []*attempt) (str
 	d := *best.distance()
 	switch {
 	case kept == nil:
-		// The compiled length is known only to within d.Size, so a tenth of the target's bytes must be right. An open
-		// function's target is the gap to the next function, so a short stub cannot pass for a tenth of itself.
-		if (best.size()-d.Size-d.Bytes)*10 < best.extent() {
-			return stays("a first attempt needs a tenth of the target's bytes right: DISTANCE " + d.String())
+		// The compiled length is known only to within d.Size, so only what is left after it counts as right. An open
+		// function's target is the gap to the next function, so a short stub cannot pass for a part of itself.
+		if (best.size()-d.Size-d.Bytes)*100 < best.extent()*floor {
+			need := "a tenth"
+			if floor != leastFloor {
+				need = fmt.Sprintf("%d percent", floor)
+			}
+			return stays("a first attempt needs " + need + " of the target's bytes right: DISTANCE " + d.String())
 		}
 		return "KEPT first attempt " + where + " <- " + best.path + ": DISTANCE " + d.String(), true
 	case d.Nearer(*kept.distance()):

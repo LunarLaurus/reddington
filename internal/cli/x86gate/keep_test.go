@@ -172,6 +172,37 @@ func TestKeepNeedsATenthOfTheBytesForAFirstAttempt(t *testing.T) {
 	}
 }
 
+func TestKeepFloorIsTheOneGivenAndATenthOtherwise(t *testing.T) {
+	for _, tc := range []struct {
+		floor  []string
+		object []byte
+		says   string
+		kept   bool
+	}{
+		{nil, hopelessBytes, "a first attempt needs a tenth", false},
+		{[]string{"--floor", "10"}, hopelessBytes, "a first attempt needs a tenth", false},
+		{[]string{"--floor", "100"}, nearBytes, "a first attempt needs 100 percent", false},
+		{[]string{"--floor", "50"}, nearBytes, "KEPT first attempt", true},
+	} {
+		keepTree(t, map[string]string{"cand/a.cpp": openHead + "int f() { return 1; }\n"})
+		c := &byPath{objects: map[string][]byte{"cand/a.cpp": objectOf(tc.object)}}
+		_, out, errText := runCommand(t, c, "keep", append([]string{"--candidate", "cand"}, tc.floor...)...)
+		if !strings.Contains(out, tc.says) || (read(t, "src/f.cpp") != "(absent)") != tc.kept {
+			t.Errorf("floor %v: stdout %q, stderr %q", tc.floor, out, errText)
+		}
+	}
+}
+
+func TestKeepRefusesAFloorOutOfRange(t *testing.T) {
+	keepTree(t, map[string]string{"cand/a.cpp": openHead + "int f();\n"})
+	for _, floor := range []string{"-1", "0", "9", "101"} {
+		if got, _, errText := runCommand(t, &byPath{}, "keep", "--candidate", "cand", "--floor", floor); got != 3 ||
+			!strings.Contains(errText, "--floor") {
+			t.Errorf("floor %s: exit %d, stderr %q", floor, got, errText)
+		}
+	}
+}
+
 func TestKeepTakesTheNearerAndLeavesWhatIsNotNearer(t *testing.T) {
 	kept := openHead + "// OPEN: kept words\nint f() { return 2; }\n"
 	keepTree(t, map[string]string{"src/f.cpp": kept, "cand/a.cpp": openHead + "int f() { return 1; }\n"})

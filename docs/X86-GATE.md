@@ -795,6 +795,43 @@ distance, so the ones a search can finish come first. A function whose source ca
 `__huge` as part of a type and keeps a `static __inline` helper function beside the function as it is written.
 
 
+## `sweep`: gate, search and keep in one run
+
+```sh
+reddington-x86gate sweep --functions .reddington/open.toml --out work/sweep1 [--drafts DIR] [--passes N]
+```
+
+`sweep` works every open function of the list that has a source headed `OPEN`. With `--drafts DIR` it works the
+functions the drafts in that folder describe: the drafts are gated, the best of them (or the source already kept) is
+searched from, and `keep` takes what is better. It searches with `--keep-meaning`; what that leaves unmatched it searches
+again with every rewrite, and keeps from that walk only exact matches. It takes the switches of `search`.
+A round that writes something is followed by another, up to `--passes`. A new rewrite reaches a whole project in one
+command.
+
+What it writes into the project is what `keep` writes, at a floor of a tenth: it takes neither `--add-symbols` nor
+`--floor`. With `--symbols-from-names` an address name such as `fn_00401000` is a symbol, as for `search` and `keep`. A file that holds more than one function is
+left alone, and the last line counts them. A draft with a line starting `// APPROXIMATED:` is not taken, and `keep`
+refuses it too. Comment lines at the head of the source a search started from are carried into what it found. `--out`
+is a new folder inside the project; the run's lists, starting sources and search results are left there.
+
+The drafts are kept first, then each function in turn is searched and kept before the next is begun, with a line saying
+how far the run is. A run that is stopped keeps what it had written. `keep` writes a few functions at a time in the same
+way (with `--add-symbols` it decides them all together), and `score` says each answer on standard error as it comes.
+
+A rewrite that may change meaning can come nearer with code that does something else, so nothing it finds is kept unless
+it matches. `--any-meaning` leaves out the `--keep-meaning` walk and searches with every rewrite from the start. A near
+miss `keep` would have taken from it is named with the words "read before keeping" and is not written. It runs all the
+`--passes` given.
+
+`--learn DIR --learned-header include/learned.h` adds what the matched sources under `DIR` declare to that header of the
+project, after the passes, one declaration at a time. A declaration is added only when a matched function uses its name
+and includes the header, and every matched function that uses it, or includes the header, is still `SAME` with the
+declaration in place; else the header is put back as it was. A name the header already declares is left alone. The matched functions are those of
+`.reddington/functions.toml` and those this run matched. A header that no matched source includes is given nothing. A
+function that reaches the header only through another header, and does not name the declaration, is not gated again.
+
+`sweep` does not run git. Read what it kept before committing it.
+
 ## `keep`, `score` and `diff`: work on attempts at open functions
 
 Drafts, search results and hand work give many sources for one function. Three commands keep the best of them, show
@@ -815,7 +852,8 @@ in the order of the tuple; a tie goes to the first path. It is written over the 
 - it is `SAME` with nothing masked, or
 - the kept source also measures, and the candidate is strictly nearer, or
 - nothing is kept and at least a tenth of the target's bytes are right. The target's bytes are the gap to the next
-  function for an open function, so a stub that declares a short size cannot pass.
+  function for an open function, so a stub that declares a short size cannot pass. `--floor N` asks for more, from 10
+  to 100 percent, for one run; nothing lowers the floor below a tenth. It is a flag only, so no other run takes it up.
 
 Sources are compared by `DISTANCE` over one size only. An open function takes its size from each source's own `size=`,
 so two sources may be measured over different stretches of the target, and the shorter stretch is the easier one. The
@@ -909,6 +947,21 @@ put in. `adopt` makes sources of it that `port` and `search` take:
 reddington-x86gate adopt --target <exe> --functions .reddington/functions.toml --table tables/functions.csv \
   --from ../other/src --types ../other/types.h --flags "/O2" --out adopted
 ```
+
+`--types` is optional: a decompiler's own export, one file for each function with the function named by its address, needs
+none. `scripts/ghidra/ExportDecompiled.java` writes such an export from Ghidra. Tell it first how each function is called,
+so that it shows the arguments of each call:
+
+```sh
+reddington-x86gate shapes --target <exe> --table tables/functions.csv --out shapes.tsv
+analyzeHeadless <project> x -import <exe> -scriptPath scripts/ghidra -postScript ExportDecompiled.java <folder> shapes=shapes.tsv
+```
+
+`--learn <folder>` (also on `search`, `draft` and `shapes`) uses what the project's `MATCH` sources and headers declare:
+signatures, globals and, for `adopt`, structures. `adopt` includes the system headers for a source that names their types or
+calls an imported function by name, and defines `bool` for a compiler that has none. `--draft-unknown` also writes a
+function that reads a value the decompiler had no source for; the source says `// APPROXIMATED:`, and `keep` and `sweep`
+never keep it.
 
 Each `.c` file under `--from` holds one function. It becomes one source with the declarations it needs from `--types`: structures
 whole only where a member is used, decompiler types as plain ones, `__thiscall` functions as methods. A function with something in it that

@@ -21,6 +21,7 @@ import (
 	"reddington/internal/adapters/x86/object"
 	"reddington/internal/adapters/x86/pe"
 	"reddington/internal/csrc"
+	"reddington/internal/learn"
 	"reddington/internal/permute"
 	"reddington/internal/settings"
 )
@@ -47,6 +48,7 @@ func runSearch(args []string, stdout, stderr io.Writer, runner gate.Runner) int 
 	shake := c.set.Int(settings.X86Shake)
 	near := c.set.Int(settings.X86Close)
 	shard := c.set.String(settings.X86Shard)
+	learnFrom := c.set.List(settings.X86Learn)
 	fail := func(err error) int { return usageError(stderr, "search: "+err.Error()) }
 	if err := parse(fs, args, c, namedFlag{"--out", out}); err != nil {
 		return fail(err)
@@ -82,6 +84,13 @@ func runSearch(args []string, stdout, stderr io.Writer, runner gate.Runner) int 
 	}
 	// The sources and headers are read before the working directory changes.
 	work := draftsOf(fns)
+	if len(*learnFrom) > 0 {
+		learned, err := learn.Load(*learnFrom)
+		if err != nil {
+			return fail(err)
+		}
+		teach(work, learned)
+	}
 	headers, err := readHeaders(*c.includeDirs)
 	if err != nil {
 		return fail(err)

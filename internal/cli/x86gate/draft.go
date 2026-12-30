@@ -34,6 +34,7 @@ func runDraft(args []string, stdout, stderr io.Writer) int {
 	prefix := set.String(settings.ScaffoldPrefix)
 	switches := set.List(settings.X86SwitchSets)
 	compiler := set.String(settings.X86Compiler)
+	learnFrom := set.List(settings.X86Learn)
 	fail := func(err error) int { return usageError(stderr, "draft: "+err.Error()) }
 	if err := set.Parse(args); err != nil {
 		return fail(err)
@@ -105,6 +106,11 @@ func runDraft(args []string, stdout, stderr io.Writer) int {
 	if dialect.StackThis {
 		options = append(options, draft.StackThis())
 	}
+	known, err := declaredCalls(*learnFrom)
+	if err != nil {
+		return fail(err)
+	}
+	options = append(options, draft.Declared(known))
 	prog := draft.NewProgram(img, starts, slots, fast, options...)
 	if err := os.MkdirAll(filepath.Join(*out, "src"), 0o750); err != nil {
 		return fail(err)

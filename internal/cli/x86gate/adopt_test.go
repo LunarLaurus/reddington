@@ -22,7 +22,7 @@ func TestAdoptWritesSourcesAndFindsTheirFunctions(t *testing.T) {
 		"other/t.h":     "int __cdecl top(void);\nint __cdecl leaf(void);\n",
 		"other/a/top.c": "int __cdecl top(void)\n{\n  int i;\n  i = leaf();\nLAB_00401015:\n  return i + 1;\n}\n",
 		"other/leaf.c":  "int __cdecl leaf(void)\n{\n  return 0x7b;\n}\n",
-		"other/bad.c":   "int __cdecl bad(int a)\n{\n  return CONCAT31(a,1);\n}\n",
+		"other/bad.c":   "int __cdecl bad(int a)\n{\n  return CONCAT44(a,1);\n}\n",
 	} {
 		if err := os.MkdirAll(filepath.Dir(name), 0o750); err != nil {
 			t.Fatal(err)
