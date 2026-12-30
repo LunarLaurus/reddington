@@ -383,8 +383,8 @@ func Write(dir string, o Options) (Result, error) {
 
 // The release the scaffolded workflows download, and the SHA-256 of its linux-amd64 binary.
 const (
-	releaseVersion = "v0.108.0"
-	releaseSHA256  = "d23a8cbc411bdbbf029d90d8b6a9ed846fba6c0999a0a9f259decb90609e98e3"
+	releaseVersion = "v0.114.0"
+	releaseSHA256  = "1fd4c650e1b3559cc94919d6ee7e3a7ef9f67946d3c45ea424119c57b705dafc"
 )
 
 // values are the template values of a project.

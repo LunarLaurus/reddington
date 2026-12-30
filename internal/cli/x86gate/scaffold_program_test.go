@@ -57,10 +57,11 @@ func TestScaffoldWritesASecondProgramFromProgram(t *testing.T) {
 	}
 }
 
-func TestScaffoldMigrateIsSwitchedOff(t *testing.T) {
+// A folder that is no git checkout is refused by the move itself: the command is on.
+func TestScaffoldMigrateRunsTheMove(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	if code := run([]string{"scaffold", "--migrate", t.TempDir()}, &stdout, &stderr, gate.ExecRunner{}); code == 0 ||
-		!strings.Contains(stderr.String(), "switched off until the next release") {
+		!strings.Contains(stderr.String(), "is not a git checkout") {
 		t.Fatalf("exit %d, %q", code, stderr.String())
 	}
 }

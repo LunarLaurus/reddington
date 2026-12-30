@@ -114,16 +114,8 @@ func runScaffold(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// migrateOn switches --migrate on. It goes on in the release that moves the workflows' pin to one that reads versions.
-const migrateOn = false
-
 // runMigrate moves the repository at dir into the version folders and lists what it moved.
 func runMigrate(dir string, stdout, stderr io.Writer) int {
-	if !migrateOn {
-		return usageError(stderr, "scaffold: --migrate is switched off until the next release: the workflows of a scaffolded "+
-			"project still download a release that cannot read the version folders, so a moved repository would fail its "+
-			"checks; nothing was moved")
-	}
 	moved, err := scaffold.Migrate(dir)
 	if err != nil {
 		return usageError(stderr, "scaffold: "+err.Error())

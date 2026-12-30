@@ -18,6 +18,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -30,6 +31,9 @@ import (
 
 // made are the words of functions.csv's detail column for a function the compiler writes; nobody is given one.
 var made = []string{"inline or made by the compiler", "static init", "static exit"}
+
+// addressFile is the name of a source file written for one function: any project's prefix and the address.
+var addressFile = regexp.MustCompile(`_[0-9a-fA-F]{8}\.[A-Za-z]+$`)
 
 type area struct {
 	Dir  string `toml:"dir"`
@@ -146,7 +150,7 @@ func (p *project) sources() error {
 		return err
 	}
 	// A file named for one address counts after every other file that holds the same function.
-	own := func(path string) bool { return strings.HasPrefix(filepath.Base(path), "ww_") }
+	own := func(path string) bool { return addressFile.MatchString(filepath.Base(path)) }
 	slices.SortStableFunc(entries, func(a, b headers.Entry) int {
 		switch {
 		case own(a.Path) == own(b.Path):

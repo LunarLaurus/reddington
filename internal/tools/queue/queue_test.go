@@ -55,6 +55,22 @@ func want(t *testing.T, root string, code int, word string, args ...string) {
 	}
 }
 
+// A file named for one address is that function's own, whatever the project's prefix: it starts no file for the others
+// of the original's file.
+func TestAFileNamedForAnAddressStartsNoFileUnderAnyPrefix(t *testing.T) {
+	for _, name := range []string{"ww_00410200.cpp", "tl_00410200.cpp", "loa_00410200.c"} {
+		root := project1(t)
+		path := filepath.Join(root, "src", "lone", name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("// 0x00410200 OPEN flags=-3 size=50\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		want(t, root, 0, "src/game/known.cpp", "claim", "0x00410300", "ann")
+	}
+}
+
 func TestClaimsKeepAFileToOnePerson(t *testing.T) {
 	root := project1(t)
 	want(t, root, 2, "needs a name", "claim", "0x00410200", "")
