@@ -241,9 +241,9 @@ var (
 	// X86Donors are other projects whose matched sources the twin passes also use.
 	X86Donors = define(Spec{Key: "x86gate.donor", Command: "reddington-x86gate", Flag: "donor", Kind: KindList,
 		FlagOnly: "a per-run argument", Help: "another project's matched functions for the twin passes, as PROJECTDIR=TARGET; repeatable, implies --twins"})
-	// X86Dir is the game's folder.
+	// X86Dir is the program's folder.
 	X86Dir = define(Spec{Key: "x86gate.dir", Command: "reddington-x86gate", Flag: "dir", FlagOnly: "a per-run argument",
-		Help: "the game's folder, as installed (read only)"})
+		Help: "the program's folder, as installed (read only)"})
 	// X86Segment is the code segment libmatch searches in a 16-bit program.
 	X86Segment = define(Spec{Key: "x86gate.segment", Command: "reddington-x86gate", Flag: "segment", Kind: KindInt, Default: "0",
 		FlagOnly: "a per-run argument", Help: "the number of the code segment to search"})
@@ -310,7 +310,7 @@ var (
 		Help: "a scaffolded project: write the template's own files again from its record"})
 	// X86ExeName is the program's file name.
 	X86ExeName = define(Spec{Key: "x86gate.exe_name", Command: "reddington-x86gate", Flag: "exe-name", FlagOnly: "a per-run argument",
-		Help: "the program's file name as the game ships it (default: the --target file's name)"})
+		Help: "the program's file name as it is shipped (default: the --target file's name)"})
 )
 
 // Settings of reddington-x86gate scaffold: the facts about the project and who hosts it.
@@ -318,12 +318,12 @@ var (
 	// ScaffoldID is the repository name.
 	ScaffoldID = define(Spec{Key: "scaffold.id", Command: "reddington-x86gate", Flag: "id", FlagOnly: "a per-run argument",
 		Help: "repository name, for example simant-decomp"})
-	// ScaffoldTitle is the game's name.
+	// ScaffoldTitle is the program's name.
 	ScaffoldTitle = define(Spec{Key: "scaffold.title", Command: "reddington-x86gate", Flag: "title", FlagOnly: "a per-run argument",
-		Help: "the game's name"})
-	// ScaffoldPublisher is the game's publisher.
+		Help: "the program's name"})
+	// ScaffoldPublisher is the program's publisher.
 	ScaffoldPublisher = define(Spec{Key: "scaffold.publisher", Command: "reddington-x86gate", Flag: "publisher", Env: "REDDINGTON_SCAFFOLD_PUBLISHER",
-		Help: "the game's publisher"})
+		Help: "the program's publisher"})
 	// ScaffoldBuild is the build of the program.
 	ScaffoldBuild = define(Spec{Key: "scaffold.build", Command: "reddington-x86gate", Flag: "build", Env: "REDDINGTON_SCAFFOLD_BUILD",
 		Default: "Win95 build", Help: "which build of the program"})
@@ -338,8 +338,8 @@ var (
 		Help: "source file prefix: src/<prefix>_<address>.cpp"})
 	// ScaffoldPrograms are the repository's other game programs.
 	ScaffoldPrograms = define(Spec{Key: "scaffold.program", Command: "reddington-x86gate", Flag: "program", Kind: KindList,
-		FlagOnly: "a per-run argument", Help: "another game program of the repository, as EXE,title=TITLE,prefix=P,compiler=ID," +
-			"ghidra=LIST with optional flags=SWITCHES and name=NAME (its file name, or its path below the game's folder " +
+		FlagOnly: "a per-run argument", Help: "another program of the repository, as EXE,title=TITLE,prefix=P,compiler=ID," +
+			"ghidra=LIST with optional flags=SWITCHES and name=NAME (its file name, or its path below the program's folder " +
 			"as a survey writes it); its files go below targets/VERSION/P/; repeat for several"})
 	// ScaffoldMigrate moves a repository into the version folders.
 	ScaffoldMigrate = define(Spec{Key: "scaffold.migrate", Command: "reddington-x86gate", Flag: "migrate",
@@ -350,7 +350,7 @@ var (
 		Help: "a repository with versions: add each --program to the version --game-version names"})
 	// ScaffoldGameVersion names the version's folder.
 	ScaffoldGameVersion = define(Spec{Key: "scaffold.game_version", Command: "reddington-x86gate", Flag: "game-version",
-		FlagOnly: "a per-run argument", Help: "the version of the game the programs belong to, which names its folder below " +
+		FlagOnly: "a per-run argument", Help: "the release the programs belong to, which names its folder below " +
 			"targets/"})
 	// ScaffoldGameVersionTitle is the version's title on the page.
 	ScaffoldGameVersionTitle = define(Spec{Key: "scaffold.game_version_title", Command: "reddington-x86gate",

@@ -216,14 +216,15 @@ shared program lists it in its own `[[version.file]]`, with the same exe, compil
 - `--output` writes `progress.json` (the totals and every version), `targets/<version>/progress.json` and
   `targets/<version>/<prefix>/progress.json`. The page shows them at `/`, `?version=4.0` and `?version=4.0&target=c1`.
   Folders of a removed version or program are removed.
-- A version adds up the programs it ships; the totals count each distinct program once. A module of kind `game` with no
+- A version adds up the programs it ships; the totals count each distinct program once. A module of kind `binary` (`game` in files from before the rename) with no
   folder yet adds its `code_bytes` to the byte totals and nothing to the function totals; the page lists it as not started.
 - With more than one program, `--status` asks for the `Matched functions:` line of the totals and a table of each version,
   and prints the lines that are missing. With one it asks for what it always did.
 - `old_src` of a file is where its sources lay before, so that the page's history carries on.
 - `function-list` with no `--src` and `--out` handles every program's own list.
 - `claims/`, `config/` and `link.order` are a program's own, in its folder; `link-order` writes there. `--migrate` moves
-  them when the repository has one program, and names them for a person to place when it has several.
+  those in a program's `programs/PREFIX/` folder, and those at the top when the repository has one program; at the top
+  with several programs it names them for a person to place.
 - `lint`, `tables`, `symbols`, `next` and `link-order` act on one program: the one whose folder they run in (`lint` also takes the
   folder as its argument), else the only one. They read its `src/` and `tables/`; `symbols` writes its `symbols.toml` and
   `next` reads its `queue.toml`. `include/` stays at the top.

@@ -18,9 +18,12 @@ import (
 // person.
 type Modules map[string]any
 
+// kindBinary is the kind of the product's own programs. A module file from before the rename says "game".
+const kindBinary = "binary"
+
 var (
-	counted  = []string{"game", "third-party", "launcher"} // kinds that get progress; a system file is listed, never counted
-	optional = []string{"third-party", "launcher"}         // counted on their own and in the second total, never in the game's
+	counted  = []string{kindBinary, "third-party", "launcher"} // kinds that get progress; a system file is listed, never counted
+	optional = []string{"third-party", "launcher"}             // counted on their own and in the second total, never in the program's
 )
 
 // LoadModules reads the module file, or returns nil when the project has none.
@@ -35,6 +38,11 @@ func LoadModules(path string) (Modules, error) {
 	var m Modules
 	if err := toml.Unmarshal(data, &m); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	for _, mod := range m.list() {
+		if str(mod["kind"]) == "game" {
+			mod["kind"] = kindBinary
+		}
 	}
 	return m, nil
 }
@@ -508,6 +516,6 @@ func programsReport(m Modules, root, tablesProgram string, project func(map[stri
 		rowsOut = append(rowsOut, row)
 	}
 	return Obj{{"target", str(m["target"])}, {"tables_program", tablesProgram}, {"rows", rowsOut},
-		{"game", programTotal(rs, []string{"game"})}, {"with_optional", programTotal(rs, append([]string{"game"}, optional...))},
+		{"game", programTotal(rs, []string{kindBinary})}, {"with_optional", programTotal(rs, append([]string{kindBinary}, optional...))},
 		{"rebuildable", nil}}, nil
 }

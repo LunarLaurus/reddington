@@ -10,7 +10,7 @@ Before any matching work, and before you write a tool, use the skill
 ## Start of a session
 
 Put your own `@@EXE@@` in `orig/`. If it is missing, say so. Do not do matching work against another file.
-Bring your own copy of the game and of the compiler. Do not download either.
+Bring your own copy of the program and of the compiler. Do not download either.
 
 ## This repository is public
 

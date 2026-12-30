@@ -58,25 +58,25 @@ func TestThePageLeadsWithTheGamesOwnCodeAndNamesWhatIsNotSeparated(t *testing.T)
 	if len(p.Headline) != 4 {
 		t.Fatalf("headline: %q", p.Headline)
 	}
-	if first := p.Headline[0]; first[0] != "0.76%" || !strings.Contains(first[1], "game's own code") ||
+	if first := p.Headline[0]; first[0] != "0.76%" || !strings.Contains(first[1], "program's own code") ||
 		!strings.Contains(first[1], "ENGINE.DLL still counts whole, its libraries") {
 		t.Errorf("first tile %q: 40 of at most 5,246 bytes, an upper bound naming what is not separated", first)
 	}
 	if b := p.Headline[2]; b[0] != "40 of at most 5,246" {
 		t.Errorf("bytes tile %q", b)
 	}
-	if o := p.Headline[3]; !strings.Contains(o[1], "LAUNCH.EXE") || !strings.Contains(o[1], "apart from the game") {
+	if o := p.Headline[3]; !strings.Contains(o[1], "LAUNCH.EXE") || !strings.Contains(o[1], "apart from the program") {
 		t.Errorf("optional tile %q", o)
 	}
 	rows := map[string][]string{}
 	for _, r := range p.Rows {
 		rows[r[0]] = r
 	}
-	if r := rows["ENGINE.DLL"]; r[1] != "the game's (proposed)" || !strings.HasPrefix(r[5], "N/A: ") ||
+	if r := rows["ENGINE.DLL"]; r[1] != "the program's (proposed)" || !strings.HasPrefix(r[5], "N/A: ") ||
 		!strings.Contains(r[5], "not separated yet") || r[6] != "notices of MFC" {
 		t.Errorf("ENGINE.DLL row %q", r)
 	}
-	if r := rows["GAME.EXE"]; r[1] != "the game's" ||
+	if r := rows["GAME.EXE"]; r[1] != "the program's" ||
 		r[4] != "1 function, 32 bytes; the gate confirms 1 (2026-12-23 10:00 UTC)" || r[5] != "4,128 bytes (0.78% matched)" ||
 		r[6] != "64 bytes of libraries" {
 		t.Errorf("GAME.EXE row %q", r)

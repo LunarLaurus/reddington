@@ -255,6 +255,10 @@ func sortedKeys(m map[uint32]Claim) []uint32 {
 	return keys
 }
 
+// ofProgram reports whether a row of the function table is the program's own code: kind "program", or "game" in tables
+// written before `map`.
+func (r Row) ofProgram() bool { return r["kind"] == "program" || r["kind"] == "game" }
+
 // checkQueue returns what is wrong with a queue, none when it is sound.
 func checkQueue(queue []Row, functions map[uint32]Row) []string {
 	var bad []string
@@ -265,7 +269,7 @@ func checkQueue(queue []Row, functions map[uint32]Row) []string {
 			bad = append(bad, r["address"]+" is there twice")
 		}
 		switch f := functions[a]; {
-		case f == nil || f["kind"] != "game":
+		case f == nil || !f.ofProgram():
 			bad = append(bad, r["address"]+" is no function of the program")
 		case f.madeByCompiler():
 			bad = append(bad, r["address"]+" is written by the compiler")
@@ -322,7 +326,7 @@ func (p *project) list(w io.Writer, queue []Row, n int) {
 	var compiler, compilerBytes, mfc, mfcBytes, mfcDone int
 	for _, r := range p.order {
 		switch {
-		case r["kind"] == "game" && r.madeByCompiler():
+		case r.ofProgram() && r.madeByCompiler():
 			compiler++
 			compilerBytes += r.size()
 		case r["kind"] == "mfc":
@@ -346,7 +350,7 @@ func (p *project) claim(w io.Writer, address uint32, state, who, note, today str
 	case who == "":
 		_, _ = fmt.Fprintln(w, "SETUP a claim needs a name: a handle or the name of the agent")
 		return 2, nil
-	case row == nil || row["kind"] != "game" || row.madeByCompiler():
+	case row == nil || !row.ofProgram() || row.madeByCompiler():
 		_, _ = fmt.Fprintf(w, "FAIL 0x%08x is no item of the queue. Do: reddington tools next list\n", address)
 		return 1, nil
 	case state == "stuck" && note == "":

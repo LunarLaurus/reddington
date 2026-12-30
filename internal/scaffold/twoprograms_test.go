@@ -53,11 +53,11 @@ func TestASecondProgramGetsItsOwnFolderAndModuleEntry(t *testing.T) {
 		t.Fatalf("modules.toml: %+v", f)
 	}
 	game, ex := f.Modules[0], f.Modules[1]
-	if game.File != "GAME.EXE" || game.Kind != "game" || !game.Confirmed || game.Tables != "targets/base/gm/tables" ||
+	if game.File != "GAME.EXE" || game.Kind != "binary" || !game.Confirmed || game.Tables != "targets/base/gm/tables" ||
 		game.Sources != "targets/base/gm/src/**/*.cpp" || game.Compiler != "msvc-6.0-8168" || game.CodeBytes != 0x9000 {
 		t.Errorf("the target's entry: %+v", game)
 	}
-	if ex.File != "EXPANSION.EXE" || ex.Kind != "game" || !ex.Confirmed || ex.Tables != "targets/base/ex/tables" ||
+	if ex.File != "EXPANSION.EXE" || ex.Kind != "binary" || !ex.Confirmed || ex.Tables != "targets/base/ex/tables" ||
 		ex.Sources != "targets/base/ex/src/**/*.cpp" || ex.Description != "The Expansion" || ex.CodeBytes != 0x5000 {
 		t.Errorf("the second program's entry: %+v", ex)
 	}
@@ -190,7 +190,7 @@ func TestASurveyKeepsAProgramOnlyWhenItsFolderHoldsIt(t *testing.T) {
 		t.Fatalf("a survey of both: %+v", both)
 	}
 	for _, e := range both.Modules {
-		if !e.Confirmed || e.Kind != "game" || e.Compiler != "msvc-6.0-8168" || e.Sources == "" || e.Tables == "" {
+		if !e.Confirmed || e.Kind != "binary" || e.Compiler != "msvc-6.0-8168" || e.Sources == "" || e.Tables == "" {
 			t.Errorf("a survey of both lost what the scaffold wrote for %s: %+v", e.File, e)
 		}
 	}

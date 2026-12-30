@@ -93,6 +93,17 @@ func TestClaimsKeepAFileToOnePerson(t *testing.T) {
 	want(t, root, 1, "is no item", "claim", "0x00410700", "ann")
 }
 
+// Tables written by `map` call the program's own code "program"; older ones say "game".
+func TestARowOfKindProgramIsAnItem(t *testing.T) {
+	root := project1(t)
+	path := filepath.Join(root, "tables", "functions.csv")
+	if err := os.WriteFile(path, []byte(strings.ReplaceAll(functionsCSV, ",game,", ",program,")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	want(t, root, 0, "OK tables/queue.csv: 4 functions", "check")
+	want(t, root, 0, "src/game/known.cpp", "claim", "0x00410200", "ann")
+}
+
 func TestCheckRefusesAnUnsoundQueue(t *testing.T) {
 	root := project1(t)
 	want(t, root, 0, "OK tables/queue.csv: 4 functions", "check")

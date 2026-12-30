@@ -1,6 +1,8 @@
 package scaffold
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -188,6 +190,111 @@ func TestMigrateUndoesAMoveThatFails(t *testing.T) {
 	out, err := exec.Command("git", "-C", dir, "status", "--porcelain").Output()
 	if err != nil || len(out) != 0 {
 		t.Fatalf("the tree is not as it was: %v\n%s", err, out)
+	}
+}
+
+// addRelease adds a later release of the record's own program, in the old layout: its own folder, the same file name and a
+// symbol file beside its sources.
+func addRelease(t *testing.T, dir, release string) (exe string) {
+	t.Helper()
+	record := read(t, dir, RecordFile)
+	_, after, _ := strings.Cut(record, "\nexe = '")
+	exe, _, _ = strings.Cut(after, "'")
+	_, after, _ = strings.Cut(record, "\ncode_end = '")
+	end, _, _ := strings.Cut(after, "'")
+	record = strings.Replace(record, strings.Repeat("b", 64)+"'", strings.Repeat("b", 64)+"', '"+strings.Repeat("c", 64)+"'", 1)
+	record += "\n[[program]]\ntitle = 'Later'\nexe = '" + exe + "'\nprefix = 'fb'\ncompiler = 'msvc-6.0-8168'\nflags = '/O2'\n" +
+		"code_end = '" + end + "'\n"
+	if release != "" {
+		record += "release = '" + release + "'\n"
+	}
+	putFiles(t, dir, map[string]string{
+		RecordFile:                         record,
+		"programs/fb/ghidra_functions.txt": read(t, dir, "ghidra_functions.txt"),
+		"programs/fb/src/fb_00401000.cpp":  "// 0x00401000 MATCH flags=/O2 size=64\nvoid h() {}\n",
+		"programs/fb/symbols.toml":         "# names\n",
+		".reddington/modules.toml": read(t, dir, ".reddington/modules.toml") + "\n[[module]]\nfile = '" + exe + "'\n" +
+			"kind = 'game'\nsources = 'programs/fb/src/*.cpp'\n\n[[module]]\nfile = 'SHIPPED.DLL'\nkind = 'system'\n",
+	})
+	if _, errs, code := toolIn(t, dir, "function-list", "--write", "--src", "programs/fb/src", "--out",
+		"programs/fb/.reddington/functions.toml", "--prefix", "fb"); code != 0 {
+		t.Fatalf("function-list: exit %d\n%s", code, errs)
+	}
+	return exe
+}
+
+func TestMigrateKeepsTwoReleasesApart(t *testing.T) {
+	dir := migrationProject(t)
+	addOldProgram(t, dir)
+	exe := addRelease(t, dir, "1.1")
+	// The later release's program file is in orig, as in a working checkout, and the record names its hash.
+	const later = "the later program"
+	sum := sha256.Sum256([]byte(later))
+	putFiles(t, dir, map[string]string{
+		RecordFile: strings.Replace(read(t, dir, RecordFile), strings.Repeat("c", 64), hex.EncodeToString(sum[:]), 1),
+	})
+	putFiles(t, dir, map[string]string{
+		".reddington/symbols_fa.toml":        "# names of the record's own\n",
+		".reddington/symbols_loa.toml":       "# names of loa\n",
+		"programs/loa/claims/0x00401000.txt": "state: claimed\nwho: ann\nfile: programs/loa/src/loa_00401000.cpp\n",
+		"programs/loa/link.order":            "loa_00401000.cpp\n",
+	})
+	commit(t, dir)
+	putFiles(t, dir, map[string]string{"orig/LOA.SYM": "names\n", "orig/" + exe: later})
+	if _, err := Migrate(dir); err != nil {
+		t.Fatal(err)
+	}
+	var r layout.Record
+	if err := toml.Unmarshal([]byte(read(t, dir, RecordFile)), &r); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Versions) != 2 || r.Versions[0].Name != "base" || r.Versions[1].Name != "1.1" || len(r.Versions[0].Files) != 2 ||
+		len(r.Versions[1].Files) != 1 {
+		t.Fatalf("versions: %+v", r.Versions)
+	}
+	for name, want := range map[string]string{
+		"targets/1.1/fb/functions.toml":          `"targets/1.1/fb/src/fb_00401000.cpp"`,
+		"targets/1.1/fb/symbols.toml":            "# names",
+		"targets/base/loa/symbols.toml":          "# names of loa",
+		"targets/base/loa/claims/0x00401000.txt": "file: targets/base/loa/src/loa_00401000.cpp",
+		"targets/base/loa/link.order":            "loa_00401000.cpp",
+		"targets/1.1/modules.toml":               "sources = 'targets/1.1/fb/src/*.cpp'",
+		"targets/base/modules.toml":              "sources = 'targets/base/loa/src/*.cpp'",
+		"orig/base/LOA.SYM":                      "names",
+		"orig/1.1/" + exe:                        later,
+		"targets/base/fa/symbols.toml":           "# names of the record's own",
+	} {
+		if got := read(t, dir, name); !strings.Contains(got, want) {
+			t.Errorf("%s has no %q:\n%s", name, want, got)
+		}
+	}
+	for name, other := range map[string]string{"targets/base/modules.toml": "/fb/", "targets/1.1/modules.toml": "/loa/"} {
+		got := read(t, dir, name)
+		if strings.Contains(got, other) || !strings.Contains(got, "SHIPPED.DLL") || !strings.Contains(got, exe) {
+			t.Errorf("%s:\n%s", name, got)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "programs")); err == nil {
+		t.Error("programs is still there")
+	}
+	for _, args := range [][]string{{"function-list", "--check"}, {"progress", "--check"}} {
+		if out, errs, code := toolIn(t, dir, args...); code != 0 {
+			t.Errorf("%v: exit %d\n%s%s", args, code, out, errs)
+		}
+	}
+}
+
+func TestMigrateDoesNotMergeTwoReleases(t *testing.T) {
+	dir := migrationProject(t)
+	addOldProgram(t, dir)
+	addRelease(t, dir, "")
+	commit(t, dir)
+	_, err := Migrate(dir)
+	if err == nil || !strings.Contains(err.Error(), "would be one version") || !strings.Contains(err.Error(), "release = ") {
+		t.Fatalf("err = %v", err)
+	}
+	if out, gitErr := exec.Command("git", "-C", dir, "status", "--porcelain").Output(); gitErr != nil || len(out) != 0 {
+		t.Fatalf("the tree changed: %v\n%s", gitErr, out)
 	}
 }
 

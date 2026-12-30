@@ -23,7 +23,7 @@ import (
 
 // The kinds of module.
 const (
-	KindGame       = "game"        // the game's own code: to be matched and counted in the game's total
+	KindBinary     = "binary"      // the product's own code: to be matched and counted in its total
 	KindThirdParty = "third-party" // another maker's module: counted on its own, outside the game's total
 	KindLauncher   = "launcher"    // another maker's program that starts the game
 	KindSystem     = "system"      // part of Windows: listed, never counted
@@ -231,7 +231,7 @@ func classify(mods []Module, target string) {
 		m := &mods[i]
 		switch {
 		case m.File == target:
-			m.Kind, m.Why = KindGame, "the game's program"
+			m.Kind, m.Why = KindBinary, "the product's main program"
 		case strings.Contains(strings.ToLower(m.Maker), "microsoft"):
 			m.Kind, m.Why = KindSystem, "its version resource names "+m.Maker
 		case m.Maker != "" && contains(m.Uses, target):
@@ -260,9 +260,9 @@ func classify(mods []Module, target string) {
 			continue
 		}
 		if from, ok := reached[m.File]; ok {
-			m.Kind, m.Why = KindGame, fmt.Sprintf("no maker in its version resource, and %s uses it", from)
+			m.Kind, m.Why = KindBinary, fmt.Sprintf("no maker in its version resource, and %s uses it", from)
 		} else {
-			m.Kind, m.Why = KindUnknown, "no maker in its version resource, and the game does not use it"
+			m.Kind, m.Why = KindUnknown, "no maker in its version resource, and the main program does not use it"
 		}
 	}
 }

@@ -8,7 +8,7 @@ import (
 )
 
 // fileHeader opens every module file, so whoever reads one knows which parts a person owns.
-const fileHeader = `# The modules of this game, written by "reddington-x86gate survey" from the game's folder. Do not edit the facts by
+const fileHeader = `# The modules of this program, written by "reddington-x86gate survey" from its folder. Do not edit the facts by
 # hand: they are read from each file again on every survey. A person owns "kind" once "confirmed = true", and owns
 # "compiler", "tables" and "sources"; the survey keeps those as they are.
 `
@@ -77,6 +77,10 @@ func Merge(old *File, target string, mods []Module) File {
 			Description: m.Description, Version: m.Version, Linker: m.Linker, Date: m.Date, CodeBytes: m.CodeBytes,
 			Uses: nonNil(m.Uses), Notices: nonNil(m.Notices), Segments: m.Segments}
 		if p, ok := earlier[m.File]; ok {
+			// A file from before the kind was renamed says "game".
+			if p.Kind == "game" {
+				p.Kind = KindBinary
+			}
 			if p.Confirmed {
 				e.Confirmed = true
 				if p.Kind != m.Kind {

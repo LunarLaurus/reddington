@@ -71,7 +71,7 @@ func commandHelp() map[string]struct {
 		"stitch": {"Write the compiled bytes of a list into a copy of the target and compare the image.", gated(func() int {
 			return runStitch(nil, io.Discard, io.Discard, nil)
 		})},
-		"survey": {"List a game's modules.", discard(runSurvey)},
+		"survey": {"List a program's modules.", discard(runSurvey)},
 		"switches": {"Say which compiler switches reproduce the functions of a probe file.", gated(func() int {
 			return runSwitches(nil, io.Discard, io.Discard, nil)
 		})},

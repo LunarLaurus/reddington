@@ -45,7 +45,7 @@
     return box;
   }
 
-  // The figures at the top, as [value, label] pairs. With the game's programs (.reddington/modules.toml) the game's own
+  // The figures at the top, as [value, label] pairs. With a modules file (.reddington/modules.toml) the program's own
   // code leads, and the other makers' programs follow apart; without them, the one program's code.
   function headline(data) {
     var t = data.totals || (data.version && data.version.totals);
@@ -65,22 +65,22 @@
     }
     var g = p.game;
     var bound = g.complete ? '' : 'at most ';
-    var out = [[percent(g.matched_pct_bytes), 'of the game\'s own code matched, by bytes' + (g.complete ? '' :
+    var out = [[percent(g.matched_pct_bytes), 'of the program\'s own code matched, by bytes' + (g.complete ? '' :
         ', an upper bound: ' + g.missing.join(', ') + (g.missing.length === 1 ? ' still counts whole, its libraries' :
         ' still count whole, their libraries') + ' not yet separated')],
-      [number(g.matched), 'functions matched in ' + plural(g.programs.length, 'program') + ' of the game'],
-      [number(g.matched_bytes) + ' of ' + bound + number(g.at_most_bytes), 'bytes of the game\'s own code matched']];
+      [number(g.matched), 'functions matched in ' + plural(g.programs.length, 'program') + ' of the product'],
+      [number(g.matched_bytes) + ' of ' + bound + number(g.at_most_bytes), 'bytes of the program\'s own code matched']];
     var others = p.with_optional.programs.filter(function (f) { return g.programs.indexOf(f) < 0; });
     if (others.length) {
       out.push([percent(p.with_optional.matched_pct_bytes), 'with the other makers\' programs (' + others.join(', ') +
-        '), which are counted apart from the game']);
+        '), which are counted apart from the program']);
     } else {
-      out.push(['N/A', 'with the other makers\' programs: the game has none, so there is nothing to count apart from it']);
+      out.push(['N/A', 'with the other makers\' programs: the product has none, so there is nothing to count apart from it']);
     }
     return out;
   }
 
-  var KINDS = {'game': 'the game\'s', 'third-party': 'another maker\'s', 'launcher': 'another maker\'s launcher',
+  var KINDS = {'binary': 'the program\'s', 'game': 'the program\'s', 'third-party': 'another maker\'s', 'launcher': 'another maker\'s launcher',
     'system': 'part of Windows', 'unknown': 'not known'};
 
   // One table row per program, as text cells: program, kind, maker, code, matched, own code, built in. A cell whose
@@ -195,7 +195,7 @@
 
   function renderPrograms(data) {
     if (!data.programs || !data.programs.rows.length) {
-      unavailable('programs', 'this project has no .reddington/modules.toml listing the game\'s programs, so they are not listed');
+      unavailable('programs', 'this project has no .reddington/modules.toml listing the programs, so they are not listed');
       return;
     }
     var body = document.querySelector('#programs tbody');
@@ -214,9 +214,9 @@
       });
     });
     var p = data.programs;
-    document.getElementById('programs-note').textContent = 'The game is ' + (p.target || 'not named') +
+    document.getElementById('programs-note').textContent = 'The main program is ' + (p.target || 'not named') +
       ' and the programs it uses. ' +
-      'Another maker\'s program is counted on its own and never in the game\'s total. A kind marked proposed comes ' +
+      'Another maker\'s program is counted on its own and never in the program\'s total. A kind marked proposed comes ' +
       'from fixed rules over what each file says about itself; the others a person confirmed.';
   }
 

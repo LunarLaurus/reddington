@@ -231,7 +231,7 @@ func (o *Options) checkPrograms() []string {
 		}
 		prefixes[p.Prefix] = true
 		if !programName.MatchString(p.Target.Name) || strings.Contains(p.Target.Name, "..") {
-			bad = append(bad, fmt.Sprintf("%s: give a file name, or a path below the game's folder with forward slashes: "+
+			bad = append(bad, fmt.Sprintf("%s: give a file name, or a path below the program's folder with forward slashes: "+
 				"letters, digits, '.', '_' and '-', no part starting with a dot", who))
 		}
 		if names[strings.ToUpper(p.Target.Name)] {
@@ -267,7 +267,7 @@ func (o *Options) checkPrograms() []string {
 	return bad
 }
 
-// programName is the form of another program's executable name: a file name, or a path below the game's folder with
+// programName is the form of another program's executable name: a file name, or a path below the program's folder with
 // forward slashes as a survey writes it (LOA/DSLOA.EXE). No part starts with a dot, so none is "..", and none is empty.
 var programName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*(/[A-Za-z0-9_][A-Za-z0-9_.-]*)*$`)
 

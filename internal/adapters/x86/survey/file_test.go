@@ -42,7 +42,7 @@ func TestAConfirmedKindAndThePersonsFieldsSurviveASurvey(t *testing.T) {
 		m := &first.Modules[i]
 		switch m.File {
 		case "TOOL.EXE":
-			m.Kind, m.Confirmed = KindGame, true
+			m.Kind, m.Confirmed = KindBinary, true
 		case "GAME.EXE":
 			m.Compiler, m.Tables, m.Sources = "msvc-5.0-sp3", "tables", "src/gm_*.cpp"
 			m.Library = []Range{{Start: "0x00401000", End: "0x00401010", Name: "the C library", Basis: "a test"}}
@@ -62,7 +62,7 @@ func TestAConfirmedKindAndThePersonsFieldsSurviveASurvey(t *testing.T) {
 	for _, e := range again.Modules {
 		got[e.File] = e
 	}
-	if e := got["TOOL.EXE"]; e.Kind != KindGame || !e.Confirmed || !strings.Contains(e.Why, "confirmed") {
+	if e := got["TOOL.EXE"]; e.Kind != KindBinary || !e.Confirmed || !strings.Contains(e.Why, "confirmed") {
 		t.Errorf("TOOL.EXE: %+v; a confirmed kind must stay", e)
 	}
 	if e := got["GAME.EXE"]; e.Compiler != "msvc-5.0-sp3" || e.Tables != "tables" || e.Sources != "src/gm_*.cpp" ||
@@ -74,13 +74,32 @@ func TestAConfirmedKindAndThePersonsFieldsSurviveASurvey(t *testing.T) {
 	}
 }
 
+// A module file from before the rename says "game": the confirmed kind stays, under its new name.
+func TestAnEarlierFileThatSaysGameIsRead(t *testing.T) {
+	mods, err := Read(gameFolder(t), "GAME.EXE")
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := Merge(nil, "GAME.EXE", mods)
+	for i := range old.Modules {
+		if old.Modules[i].File == "GAME.EXE" {
+			old.Modules[i].Kind, old.Modules[i].Confirmed = "game", true
+		}
+	}
+	for _, e := range Merge(&old, "GAME.EXE", mods).Modules {
+		if e.File == "GAME.EXE" && (e.Kind != KindBinary || !e.Confirmed || strings.Contains(e.Why, "proposes")) {
+			t.Errorf("GAME.EXE: %+v", e)
+		}
+	}
+}
+
 func TestAModuleNoLongerInTheFolderIsDropped(t *testing.T) {
 	mods, err := Read(gameFolder(t), "GAME.EXE")
 	if err != nil {
 		t.Fatal(err)
 	}
 	old := Merge(nil, "GAME.EXE", mods)
-	old.Modules = append(old.Modules, Entry{File: "GONE.DLL", Kind: KindGame, Confirmed: true})
+	old.Modules = append(old.Modules, Entry{File: "GONE.DLL", Kind: KindBinary, Confirmed: true})
 	if f := Merge(&old, "GAME.EXE", mods); len(f.Modules) != len(mods) || len(f.Dropped) != 1 || f.Dropped[0] != "GONE.DLL" {
 		t.Fatalf("modules %d (want %d), dropped %v", len(f.Modules), len(mods), f.Dropped)
 	}

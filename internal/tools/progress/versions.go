@@ -26,7 +26,7 @@ import (
 const targetsDir = "targets"
 
 // unstartedKind is the kind of a module that is the product's own program: with no folder yet, its bytes still count.
-const unstartedKind = "game"
+const unstartedKind = kindBinary
 
 // compilerName is the name a reader knows a compiler profile by; an id with no profile stands for itself.
 func compilerName(id string) string {

@@ -98,7 +98,7 @@ func TestEachKindIsProposedByAFixedRule(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := byFile(t, mods)
-	for file, kind := range map[string]string{"GAME.EXE": KindGame, "ENGINE.DLL": KindGame, "HEAP.DLL": KindThirdParty,
+	for file, kind := range map[string]string{"GAME.EXE": KindBinary, "ENGINE.DLL": KindBinary, "HEAP.DLL": KindThirdParty,
 		"LAUNCH.EXE": KindLauncher, "TOOL.EXE": KindUnknown, "SIGVERIF.EXE": KindSystem, "OLD/CODEC.DLL": KindThirdParty} {
 		if m[file].Kind != kind {
 			t.Errorf("%s: kind %q (%s), want %q", file, m[file].Kind, m[file].Why, kind)
@@ -147,7 +147,7 @@ func TestASixteenBitTargetIsRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := byFile(t, mods)
-	if g := m["GAMEW.EXE"]; g.Format != "ne" || g.CodeBytes != 40 || g.Kind != KindGame || len(g.Segments) != 1 ||
+	if g := m["GAMEW.EXE"]; g.Format != "ne" || g.CodeBytes != 40 || g.Kind != KindBinary || len(g.Segments) != 1 ||
 		g.Segments[0] != (Segment{Number: 1, Bytes: 40}) {
 		t.Errorf("GAMEW.EXE: %+v", g)
 	}

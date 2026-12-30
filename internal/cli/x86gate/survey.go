@@ -76,13 +76,13 @@ func runSurvey(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// surveySummary counts the modules by kind, in a fixed order: "25 modules: 6 game, 15 third-party, ...".
+// surveySummary counts the modules by kind, in a fixed order: "25 modules: 6 binary, 15 third-party, ...".
 func surveySummary(f survey.File) string {
 	counts := map[string]int{}
 	for _, m := range f.Modules {
 		counts[m.Kind]++
 	}
-	order := []string{survey.KindGame, survey.KindThirdParty, survey.KindLauncher, survey.KindSystem, survey.KindUnknown}
+	order := []string{survey.KindBinary, survey.KindThirdParty, survey.KindLauncher, survey.KindSystem, survey.KindUnknown}
 	var parts []string
 	for _, k := range order {
 		if counts[k] > 0 {

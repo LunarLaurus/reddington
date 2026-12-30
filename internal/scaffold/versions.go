@@ -85,7 +85,7 @@ func recordFile(p Program) layout.File {
 
 func moduleEntry(version string, p Program) survey.Entry {
 	dir := path.Join("targets", version, p.Prefix)
-	return survey.Entry{File: p.Target.Name, Format: "pe", Kind: "game", Confirmed: true, Why: "given to the scaffold",
+	return survey.Entry{File: p.Target.Name, Format: "pe", Kind: survey.KindBinary, Confirmed: true, Why: "given to the scaffold",
 		Description: p.Title, CodeBytes: int(p.Target.CodeEnd - p.Target.CodeStart), Uses: []string{}, Notices: []string{},
 		Compiler: p.Profile.ID, Tables: dir + "/tables", Sources: dir + "/src/**/*.cpp"}
 }
@@ -196,7 +196,7 @@ func Add(dir string, a Addition) ([]string, error) {
 			modules.Modules = append(modules.Modules, entry)
 		} else {
 			e := &modules.Modules[i]
-			e.Kind, e.Confirmed, e.Compiler, e.Tables, e.Sources = "game", true, entry.Compiler, entry.Tables, entry.Sources
+			e.Kind, e.Confirmed, e.Compiler, e.Tables, e.Sources = survey.KindBinary, true, entry.Compiler, entry.Tables, entry.Sources
 		}
 		list, err := fill(map[string][]byte{"list": empty},
 			values(Options{Prefix: p.Prefix, Profile: p.Profile, Target: p.Target}, 0))

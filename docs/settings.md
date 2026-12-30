@@ -325,16 +325,16 @@ changed on the way, but anyone on the network can read them. project.repo always
 | scaffold.add | --add | flag only: a per-run argument | empty | string | a repository with versions: add each --program to the version --game-version names |
 | scaffold.build | --build | REDDINGTON_SCAFFOLD_BUILD | Win95 build | string | which build of the program |
 | scaffold.flags | --flags | REDDINGTON_SCAFFOLD_FLAGS | the family's starting switches | string | compiler switches |
-| scaffold.game_version | --game-version | flag only: a per-run argument | empty | string | the version of the game the programs belong to, which names its folder below targets/ |
+| scaffold.game_version | --game-version | flag only: a per-run argument | empty | string | the release the programs belong to, which names its folder below targets/ |
 | scaffold.game_version_title | --game-version-title | flag only: a per-run argument | empty | string | the version's title on the page |
 | scaffold.id | --id | flag only: a per-run argument | empty | string | repository name, for example simant-decomp |
 | scaffold.migrate | --migrate | flag only: a per-run argument | empty | string | a repository that keeps its files at the top: move them into the version folders and leave the changes uncommitted |
 | scaffold.owner | --owner | REDDINGTON_SCAFFOLD_OWNER | empty | string | the account that hosts the repository, for links |
 | scaffold.prefix | --prefix | REDDINGTON_SCAFFOLD_PREFIX | empty | string | source file prefix: src/<prefix>_<address>.cpp |
-| scaffold.program | --program | flag only: a per-run argument | empty | list | another game program of the repository, as EXE,title=TITLE,prefix=P,compiler=ID,ghidra=LIST with optional flags=SWITCHES and name=NAME (its file name, or its path below the game's folder as a survey writes it); its files go below targets/VERSION/P/; repeat for several |
-| scaffold.publisher | --publisher | REDDINGTON_SCAFFOLD_PUBLISHER | empty | string | the game's publisher |
+| scaffold.program | --program | flag only: a per-run argument | empty | list | another program of the repository, as EXE,title=TITLE,prefix=P,compiler=ID,ghidra=LIST with optional flags=SWITCHES and name=NAME (its file name, or its path below the program's folder as a survey writes it); its files go below targets/VERSION/P/; repeat for several |
+| scaffold.publisher | --publisher | REDDINGTON_SCAFFOLD_PUBLISHER | empty | string | the program's publisher |
 | scaffold.rights | --rights | REDDINGTON_SCAFFOLD_RIGHTS | empty | string | who holds the rights, for the disclaimer (default: the publisher) |
-| scaffold.title | --title | flag only: a per-run argument | empty | string | the game's name |
+| scaffold.title | --title | flag only: a per-run argument | empty | string | the program's name |
 | x86gate.add_symbols | --add-symbols | flag only: it writes a file of the project | empty | boolean | keep: add to --symbols the names a library (--lib) or another matched source proves, where the target agrees |
 | x86gate.addresses | --addresses | flag only: a per-run argument | empty | string | lint: the addresses of the program's code and data, LOW-HIGH in hexadecimal; no source may write one as a number |
 | x86gate.also | --also | flag only: it depends on the program | empty | list | search: another switch set some of the program's files were built with; a function is searched under the one its drafts come nearest with; repeat for several |
@@ -352,12 +352,12 @@ changed on the way, but anyone on the network can read them. project.repo always
 | x86gate.compiler_program | --compiler-program | flag only: it selects what the gate compiles with | REDDINGTON_COMPILER_<PROFILE>, then the profile's programs under the compiler directory | string | the program that runs the compiler, original or an Anachron-R -r build |
 | x86gate.csv | --csv | flag only: a per-run output path | empty | string | also write the gate table, for a repository's progress page |
 | x86gate.depth | --depth | flag only: a per-run argument | 0 | integer | search: try every rewrite, and combinations this deep, on each draft instead of random ones; leaves out the random search, so it is refused together with a --shake above 0, given as the flag or as REDDINGTON_X86GATE_SHAKE |
-| x86gate.dir | --dir | flag only: a per-run argument | empty | string | the game's folder, as installed (read only) |
+| x86gate.dir | --dir | flag only: a per-run argument | empty | string | the program's folder, as installed (read only) |
 | x86gate.donor | --donor | flag only: a per-run argument | empty | list | another project's matched functions for the twin passes, as PROJECTDIR=TARGET; repeatable, implies --twins |
 | x86gate.draft_unknown | --draft-unknown | flag only: an approximated draft is asked for by hand | empty | boolean | adopt: also write functions that read values the decompiler has no source for, marked approximated, which keep refuses |
 | x86gate.drafts | --drafts | flag only: a per-run argument | empty | string | nearmiss: a function list of first drafts; those of the near misses go into the new list too |
 | x86gate.end | --end | flag only: a per-run argument | empty | string | open: the address just past the code, 0x...; it bounds the last gap (default: code_end of the record) |
-| x86gate.exe_name | --exe-name | flag only: a per-run argument | empty | string | the program's file name as the game ships it (default: the --target file's name) |
+| x86gate.exe_name | --exe-name | flag only: a per-run argument | empty | string | the program's file name as it is shipped (default: the --target file's name) |
 | x86gate.expect_moved | --expect-moved | flag only: a gate strictness: the environment must not loosen a verdict | empty | string | regress: a file of [[moved]] name and address entries whose SAME-MOVED verdict does not make the exit code 4; needs --moved-blocks |
 | x86gate.fails_csv | --fails-csv | flag only: a per-run output path | empty | string | also write the listed functions that do not pass (tables/check_fail.csv, which the progress figures read) |
 | x86gate.find_parents | --find-parents | flag only: a per-run mode | empty | boolean | open: read --target and mark each exception unwind funclet as matched with its parent function (lease = with-parent); nothing is left out of the list |

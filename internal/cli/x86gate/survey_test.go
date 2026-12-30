@@ -39,7 +39,7 @@ func TestSurveyWritesTheModuleFileAndChecksIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(body), "file = 'ENGINE.DLL'") || !strings.Contains(stdout.String(), "2 modules: 2 game") {
+	if !strings.Contains(string(body), "file = 'ENGINE.DLL'") || !strings.Contains(stdout.String(), "2 modules: 2 binary") {
 		t.Fatalf("file:\n%s\nstdout: %s", body, stdout.String())
 	}
 	stdout.Reset()

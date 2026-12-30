@@ -1,5 +1,5 @@
 # Checks every push and pull request with Reddington's tools: nothing that must not be public in any commit, the status
-# figures agree with the source headers, and the function list is current. No game files or compiler here. Reddington
+# figures agree with the source headers, and the function list is current. No program files or compiler here. Reddington
 # is downloaded at the release pinned below and checked against its SHA-256.
 name: check
 

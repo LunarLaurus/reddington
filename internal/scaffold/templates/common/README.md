@@ -3,7 +3,7 @@
 C++ that the original compiler turns back into the bytes of @@TITLE@@'s program, `@@EXE@@`
 (@@PUBLISHER@@, @@BUILD@@).
 
-You need your own copy of the game. This repository holds no game files and no compiler.
+You need your own copy of the program. This repository holds no program files and no compiler.
 
 ## State
 
