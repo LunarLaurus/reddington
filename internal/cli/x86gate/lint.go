@@ -56,6 +56,7 @@ func runLint(args []string, stdout, stderr io.Writer) int {
 			return usageError(stderr, "lint: "+err.Error())
 		}
 		options.Root, options.Src, options.Tables = place.Up, unit.Src(), unit.Tables()
+		options.Config = unit.Path("config")
 	}
 	report, err := textlint.Tree(options)
 	if err != nil {

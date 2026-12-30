@@ -84,6 +84,8 @@ type Options struct {
 	// Programs are the repository's other game programs, for example an expansion's executable beside the original's. Each
 	// is matched on its own, in a folder of its own.
 	Programs []Program
+	// oldPrograms are the [[program]] entries of a record from before versions, read by refresh.
+	oldPrograms []oldProgram
 	// Version names the folder of the version the repository starts with, and VersionTitle its title (the build when
 	// empty). A repository with a version or a second program keeps each program below targets/<version>/<prefix>/; one
 	// with neither keeps its one program's files at the top.

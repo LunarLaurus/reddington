@@ -8,6 +8,8 @@ import (
 	"testing"
 )
 
+// link.order and the claims are the program's own, beside its sources.
+
 func TestNextReadsTheQueueOfTheProgramOfTheFolder(t *testing.T) {
 	t.Chdir(t.TempDir())
 	record := "sha256 = [\"" + strings.Repeat("a", 64) + "\", \"" + strings.Repeat("b", 64) + "\"]\n\n" +
@@ -45,5 +47,15 @@ func TestNextReadsTheQueueOfTheProgramOfTheFolder(t *testing.T) {
 	}
 	if got, text := next("claim", "0x00410100", "ann"); got != 0 || !strings.Contains(text, "targets/base/ex/src/game/small.cpp") {
 		t.Errorf("claim: %d %s", got, text)
+	}
+	if _, err := os.Stat("claims/0x00410100.txt"); err != nil {
+		t.Errorf("the claim is not in the program's folder: %v", err)
+	}
+	var out, errs bytes.Buffer
+	if got := Main([]string{"link-order"}, &out, &errs); got != 0 {
+		t.Errorf("link-order: %d %s", got, out.String()+errs.String())
+	}
+	if _, err := os.Stat("link.order"); err != nil {
+		t.Errorf("link.order is not in the program's folder: %v", err)
 	}
 }

@@ -19,10 +19,16 @@ func historyDir(name string) string {
 }
 
 // earlierContent is the hash of every file an earlier template would have written under name for this project. A file
-// that has one of these hashes is as Reddington wrote it. A template with a value this version no longer fills is left out, so
-// its file is kept.
+// that has one of these hashes is as Reddington wrote it. An old program's tools/progress.py is made from the template
+// tools/progress.py with that program's values. A template with a value this version no longer fills is left out, so its
+// file is kept.
 func earlierContent(o Options, name string) map[string]bool {
 	template, v := name, values(o, 0)
+	for _, p := range o.oldPrograms {
+		if name == p.progressFile() {
+			template, v = "tools/progress.py", p.values()
+		}
+	}
 	entries, err := fs.ReadDir(history, historyDir(template))
 	if err != nil {
 		return nil // no earlier version of this file

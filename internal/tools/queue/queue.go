@@ -62,11 +62,12 @@ func (r Row) madeByCompiler() bool {
 // Claim is one file of claims/.
 type Claim struct{ State, Who, Date, File, Note string }
 
-// Places are a queue's files below the root, with forward slashes: the config, the tables' folder and the sources' folder.
-type Places struct{ Config, Tables, Src string }
+// Places are a queue's files below the root, with forward slashes: the config, the tables' folder, the sources' folder and
+// the claims' folder.
+type Places struct{ Config, Tables, Src, Claims string }
 
 // Root is where a project without [[version]] entries keeps them.
-var Root = Places{Config: ".reddington/queue.toml", Tables: "tables", Src: "src"}
+var Root = Places{Config: ".reddington/queue.toml", Tables: "tables", Src: "src", Claims: "claims"}
 
 type project struct {
 	root      string
@@ -175,14 +176,14 @@ func (p *project) sources() error {
 }
 
 func (p *project) readClaims() error {
-	paths, err := filepath.Glob(filepath.Join(p.root, "claims", "0x*.txt"))
+	paths, err := filepath.Glob(filepath.Join(p.root, filepath.FromSlash(p.places.Claims), "0x*.txt"))
 	if err != nil {
 		return err
 	}
 	for _, path := range paths {
 		v, err := strconv.ParseUint(strings.TrimSuffix(filepath.Base(path), ".txt")[2:], 16, 32)
 		if err != nil {
-			return setupError("claims/%s is not named for an address", filepath.Base(path))
+			return setupError("%s/%s is not named for an address", p.places.Claims, filepath.Base(path))
 		}
 		raw, err := os.ReadFile(path) //nolint:gosec // G304: the project's own file
 		if err != nil {
@@ -360,10 +361,10 @@ func (p *project) claim(w io.Writer, address uint32, state, who, note, today str
 			return 1, nil
 		}
 	}
-	if err := os.MkdirAll(filepath.Join(p.root, "claims"), 0o750); err != nil {
+	if err := os.MkdirAll(filepath.Join(p.root, filepath.FromSlash(p.places.Claims)), 0o750); err != nil {
 		return 0, err
 	}
-	name := fmt.Sprintf("claims/0x%08x.txt", address)
+	name := fmt.Sprintf("%s/0x%08x.txt", p.places.Claims, address)
 	text := fmt.Sprintf("state: %s\nwho: %s\ndate: %s\nfile: %s\nnote: %s\n",
 		state, who, today, path, strings.Join(strings.Fields(note), " "))
 	//nolint:gosec // G306: a file of the project's tree, committed
@@ -441,7 +442,7 @@ func run(root string, places Places, args []string, stdout io.Writer) (int, erro
 	case "stuck":
 		return p.claim(stdout, address, "stuck", rest[1], rest[2], time.Now().Format(time.DateOnly))
 	case "release":
-		name := fmt.Sprintf("claims/0x%08x.txt", address)
+		name := fmt.Sprintf("%s/0x%08x.txt", places.Claims, address)
 		err := os.Remove(filepath.Join(root, filepath.FromSlash(name)))
 		if errors.Is(err, fs.ErrNotExist) {
 			_, _ = fmt.Fprintf(stdout, "FAIL there is no claim for 0x%08x\n", address)

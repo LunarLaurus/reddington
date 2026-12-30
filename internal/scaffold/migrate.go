@@ -211,7 +211,7 @@ func alsoUnplaced(found []string) string {
 // unplacedTop are the files and folders at the root that no rule places.
 func unplacedTop(dir string) []string {
 	var out []string
-	for _, pattern := range []string{"claims", "config", "link.order", "ghidra_functions_*.txt", ".reddington/functions_*.toml"} {
+	for _, pattern := range []string{"ghidra_functions_*.txt", ".reddington/functions_*.toml"} {
 		found, _ := filepath.Glob(filepath.Join(dir, filepath.FromSlash(pattern)))
 		for _, f := range found {
 			rel, err := filepath.Rel(dir, f)
@@ -296,6 +296,28 @@ func (m *migration) planMoves(files []layout.File) []string {
 			}
 		}
 	}
+	// The claims, the config folder and link.order are of one program. With several, a person says whose they are.
+	own := path.Join("targets", baseVersion, files[0].Prefix)
+	for _, name := range []string{"claims", "config", "link.order"} {
+		if len(files) > 1 {
+			if exists(name) {
+				bad = append(bad, name)
+			}
+			continue
+		}
+		move(name, path.Join(own, name))
+	}
+	// A claim names the file it is for, from the repository's top.
+	claims, _ := filepath.Glob(filepath.Join(m.dir, "claims", "0x*.txt"))
+	for _, c := range claims {
+		if len(files) > 1 {
+			break
+		}
+		name := path.Join(own, "claims", filepath.Base(c))
+		m.rewrite[name] = append(m.rewrite[name], func(text string) string {
+			return claimFile.ReplaceAllString(text, "${1}"+own+"/src/")
+		})
+	}
 	modules := path.Join("targets", baseVersion, "modules.toml")
 	if move(".reddington/modules.toml", modules) {
 		m.rewrite[modules] = append(programPaths, rootPaths(path.Join("targets", baseVersion, files[0].Prefix)))
@@ -312,6 +334,9 @@ func quoted(from, to string) func(string) string {
 
 var rootPath = regexp.MustCompile(`(["'])((?:src|tables)(?:/|["']))`)
 
+// claimFile finds the start of the source path a claim names.
+var claimFile = regexp.MustCompile(`(?m)^(file:[ \t]*)src/`)
+
 // rootPaths rewrites the quoted paths below src and tables to lie below dir.
 func rootPaths(dir string) func(string) string {
 	return func(text string) string { return rootPath.ReplaceAllString(text, "${1}"+dir+"/${2}") }
@@ -321,7 +346,7 @@ func rootPaths(dir string) func(string) string {
 func (m *migration) apply() (err error) {
 	at := func(rel string) string { return filepath.Join(m.dir, filepath.FromSlash(rel)) }
 	saved := map[string][]byte{}
-	for _, name := range slices.Concat(Owned, retiredNames(), []string{RecordFile, WrittenFile, "STATUS.md"}) {
+	for _, name := range slices.Concat(Owned, retiredNames(Options{}), []string{RecordFile, WrittenFile, "STATUS.md"}) {
 		if data, readErr := os.ReadFile(at(name)); readErr == nil { //nolint:gosec // G304: a file of the repository
 			saved[name] = data
 		}

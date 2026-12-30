@@ -12,6 +12,8 @@ import (
 	"os"
 	"path"
 	"slices"
+	"strconv"
+	"strings"
 )
 
 // retiredCallers are the scripts the template no longer writes, each with the owned files that ran it in an earlier
@@ -23,11 +25,33 @@ var retiredCallers = map[string][]string{
 	"tools/publish_pages.py": {".github/workflows/pages.yml"},
 }
 
-// retiredNames are the retired scripts of a project.
-func retiredNames() []string {
-	names := make([]string, 0, len(retiredCallers))
+// oldProgram is what a record from before versions says of a [[program]], as far as its copy of the progress script needs
+// it. That script was written to programs/<prefix>/tools/progress.py.
+type oldProgram struct {
+	Prefix  string `toml:"prefix"`
+	Exe     string `toml:"exe"`
+	CodeEnd string `toml:"code_end"`
+}
+
+func (p oldProgram) progressFile() string { return "programs/" + p.Prefix + "/tools/progress.py" }
+
+// values are the values that script was filled with.
+func (p oldProgram) values() *strings.Replacer {
+	end := p.CodeEnd
+	if v, err := strconv.ParseUint(strings.TrimPrefix(strings.ToLower(end), "0x"), 16, 32); err == nil {
+		end = fmt.Sprintf("0x%X", v)
+	}
+	return strings.NewReplacer("@@PREFIX@@", p.Prefix, "@@EXE@@", p.Exe, "@@CODE_END@@", end)
+}
+
+// retiredNames are the retired scripts of a project: the template's, and each old program's copy of the progress script.
+func retiredNames(o Options) []string {
+	names := make([]string, 0, len(retiredCallers)+len(o.oldPrograms))
 	for name := range retiredCallers {
 		names = append(names, name)
+	}
+	for _, p := range o.oldPrograms {
+		names = append(names, p.progressFile())
 	}
 	slices.Sort(names)
 	return names
@@ -36,7 +60,7 @@ func retiredNames() []string {
 // findRetired sorts the retired scripts that the project still has into those that are as Reddington wrote them and
 // those a person changed. A script that is gone leaves recorded.
 func findRetired(root *os.Root, o Options, recorded map[string]string) (unchanged, edited []string, err error) {
-	for _, name := range retiredNames() {
+	for _, name := range retiredNames(o) {
 		info, err := root.Lstat(name)
 		if errors.Is(err, fs.ErrNotExist) {
 			delete(recorded, name)

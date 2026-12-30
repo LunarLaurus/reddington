@@ -145,6 +145,17 @@ func recordedOptions(dir string) (Options, error) {
 	if err := toml.Unmarshal(raw, &r); err != nil {
 		return Options{}, fmt.Errorf("scaffold: read %s: %w", RecordFile, err)
 	}
+	var old struct {
+		Program []oldProgram `toml:"program"`
+	}
+	if err := toml.Unmarshal(raw, &old); err != nil {
+		return Options{}, fmt.Errorf("scaffold: read %s: %w", RecordFile, err)
+	}
+	for _, p := range old.Program {
+		if msg := programPrefixProblem(p.Prefix); msg != "" {
+			return Options{}, fmt.Errorf("scaffold: %s: program %q: %s", RecordFile, p.Exe, msg)
+		}
+	}
 	// With versions, the owned files take what they need of one program from the first.
 	var v layout.Record
 	if err := toml.Unmarshal(raw, &v); err != nil {
@@ -157,7 +168,9 @@ func recordedOptions(dir string) (Options, error) {
 		f := v.Versions[0].Files[0]
 		r.Prefix, r.Flags, r.Compiler, r.Exe, r.CodeEnd = f.Prefix, f.Flags, f.Compiler, f.Exe, f.CodeEnd
 	}
-	return r.options()
+	o, err := r.options()
+	o.oldPrograms = old.Program
+	return o, err
 }
 
 // Refresh writes the template's own files of the project in dir again from its recorded values, and returns those that
@@ -218,7 +231,7 @@ func Refresh(dir string, check bool) ([]string, error) {
 			hashes[name] = contentHash(out[name])
 		}
 		// A retired script that stays keeps its line, so that a later refresh can still tell whether it is a person's.
-		for _, name := range retiredNames() {
+		for _, name := range retiredNames(o) {
 			if sum, ok := recorded[name]; ok {
 				hashes[name] = sum
 			}

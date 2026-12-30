@@ -197,8 +197,9 @@ type Options struct {
 	// Root is the project's folder; include and config are below it.
 	Root      string
 	Addresses Range
-	// Src and Tables are the program's sources and tables below Root; empty means "src" and "tables".
-	Src, Tables string
+	// Src, Tables and Config are the program's sources, tables and config folder below Root; empty means "src",
+	// "tables" and "config".
+	Src, Tables, Config string
 }
 
 // Report is what a whole project gave.
@@ -223,7 +224,7 @@ func Tree(o Options) (Report, error) {
 		return Report{}, err
 	}
 	o.Root = root
-	o.Src, o.Tables = cmp.Or(o.Src, "src"), cmp.Or(o.Tables, "tables")
+	o.Src, o.Tables, o.Config = cmp.Or(o.Src, "src"), cmp.Or(o.Tables, "tables"), cmp.Or(o.Config, "config")
 	l := &linter{Options: o, seen: map[string]bool{}}
 	if err := l.tables(); err != nil {
 		return Report{}, err
@@ -452,7 +453,7 @@ var (
 
 // linkNames checks config/link_names.txt: each name once, each address once, each address known.
 func (l *linter) linkNames() ([]string, error) {
-	raw, err := os.ReadFile(filepath.Join(l.Root, "config", "link_names.txt"))
+	raw, err := os.ReadFile(filepath.Join(l.Root, filepath.FromSlash(l.Config), "link_names.txt"))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -476,7 +477,7 @@ func (l *linter) linkNames() ([]string, error) {
 			continue
 		}
 		add := func(format string, args ...any) {
-			out = append(out, fmt.Sprintf("config/link_names.txt line %d", i+1)+fmt.Sprintf(format, args...))
+			out = append(out, fmt.Sprintf("%s/link_names.txt line %d", l.Config, i+1)+fmt.Sprintf(format, args...))
 		}
 		if len(s) != 2 || !linkAddress.MatchString(s[0]) {
 			add(" must be: 0xADDRESS name")

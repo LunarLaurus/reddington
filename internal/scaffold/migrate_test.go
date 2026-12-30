@@ -101,6 +101,35 @@ func TestMigrateKeepsTheTitleOfTheRecordsOwnProgram(t *testing.T) {
 	}
 }
 
+func TestMigrateMovesOneProgramsClaimsConfigAndLinkOrder(t *testing.T) {
+	dir := migrationProject(t)
+	putFiles(t, dir, map[string]string{
+		"claims/0x00401000.txt": "state: claimed\nwho: ann\nfile: src/fa_00401000.cpp\n",
+		"config/link_names.txt": "# none\n",
+		"link.order":            "fa_00401000.cpp\n",
+	})
+	commit(t, dir)
+	if _, err := Migrate(dir); err != nil {
+		t.Fatal(err)
+	}
+	const own = "targets/base/fa/"
+	if got := read(t, dir, own+"claims/0x00401000.txt"); !strings.Contains(got, "file: "+own+"src/fa_00401000.cpp") {
+		t.Errorf("the claim:\n%s", got)
+	}
+	read(t, dir, own+"config/link_names.txt")
+	read(t, dir, own+"link.order")
+}
+
+func TestMigrateRefusesClaimsOfSeveralPrograms(t *testing.T) {
+	dir := migrationProject(t)
+	addOldProgram(t, dir)
+	putFiles(t, dir, map[string]string{"link.order": "a.cpp\n"})
+	commit(t, dir)
+	if _, err := Migrate(dir); err == nil || !strings.Contains(err.Error(), "link.order") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
 func addOldProgram(t *testing.T, dir string) {
 	t.Helper()
 	record := read(t, dir, RecordFile)
@@ -173,7 +202,7 @@ func TestMigrateRefusesAndChangesNothing(t *testing.T) {
 			"kind = 'game'\nsources = 'src/other/*.c'\n"}, true, "the sources of OTHER.EXE"},
 		"more hashes than programs": {map[string]string{RecordFile: "id = 'x'\nprefix = 'fa'\nexe = 'ANT.EXE'\nsha256 = ['" +
 			strings.Repeat("a", 64) + "', '" + strings.Repeat("b", 64) + "']\n"}, true, "2 hashes for 1 programs"},
-		"files no rule places": {map[string]string{"link.order": "a\n", "claims/x": "y"}, true, "claims; link.order"},
+		"files no rule places": {map[string]string{"ghidra_functions_x.txt": ""}, true, "ghidra_functions_x.txt"},
 	} {
 		dir := migrationProject(t)
 		if c.committed {

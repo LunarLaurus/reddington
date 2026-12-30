@@ -96,7 +96,8 @@ func runNext(args []string, stdout, stderr io.Writer) int {
 	if err == nil && len(place.Record.Versions) > 0 {
 		var unit layout.Unit
 		if unit, err = place.Select(); err == nil {
-			places := queue.Places{Config: unit.List("queue.toml"), Tables: unit.Tables(), Src: unit.Src()}
+			places := queue.Places{Config: unit.List("queue.toml"), Tables: unit.Tables(), Src: unit.Src(),
+				Claims: unit.Path("claims")}
 			return queue.Run(place.Up, places, args, stdout, stderr)
 		}
 	}
@@ -112,13 +113,32 @@ func runLinkOrder(args []string, stdout, stderr io.Writer) int {
 	flags.SetOutput(io.Discard)
 	set := settings.New(flags, settings.ProcessEnv)
 	check := set.Bool(settings.ToolsCheck)
-	src := set.String(settings.ToolsSrc.WithDefault("src"))
-	out := set.String(settings.ToolsOut.WithDefault("link.order"))
+	// With [[version]] entries link.order is one program's: the folder the command runs in, else the only one.
+	place, placeErr := layout.Find(".")
+	sources, order, versioned := "src", "link.order", placeErr == nil && len(place.Record.Versions) > 0
+	if versioned {
+		var unit layout.Unit
+		if unit, placeErr = place.Select(); placeErr == nil {
+			sources, order = unit.Src(), unit.Path("link.order")
+		}
+	}
+	src := set.String(settings.ToolsSrc.WithDefault(sources))
+	out := set.String(settings.ToolsOut.WithDefault(order))
 	if err := set.Parse(args); err != nil || flags.NArg() > 0 {
 		_, _ = fmt.Fprintln(stderr, "link-order: bad arguments\n"+usageText)
 		return 2
 	}
-	top := root()
+	// With several programs and none chosen, both files have to be named.
+	if placeErr != nil && (set.Source(settings.ToolsSrc.Key) == "default" || set.Source(settings.ToolsOut.Key) == "default") {
+		_, _ = fmt.Fprintf(stderr, "link-order: %v\n", placeErr)
+		return 2
+	}
+	var top string
+	if versioned {
+		top = place.Up
+	} else {
+		top = root()
+	}
 	abs := func(p string) string {
 		if filepath.IsAbs(p) {
 			return p

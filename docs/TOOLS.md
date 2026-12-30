@@ -222,7 +222,9 @@ shared program lists it in its own `[[version.file]]`, with the same exe, compil
   and prints the lines that are missing. With one it asks for what it always did.
 - `old_src` of a file is where its sources lay before, so that the page's history carries on.
 - `function-list` with no `--src` and `--out` handles every program's own list.
-- `lint`, `tables`, `symbols` and `next` act on one program: the one whose folder they run in (`lint` also takes the
+- `claims/`, `config/` and `link.order` are a program's own, in its folder; `link-order` writes there. `--migrate` moves
+  them when the repository has one program, and names them for a person to place when it has several.
+- `lint`, `tables`, `symbols`, `next` and `link-order` act on one program: the one whose folder they run in (`lint` also takes the
   folder as its argument), else the only one. They read its `src/` and `tables/`; `symbols` writes its `symbols.toml` and
   `next` reads its `queue.toml`. `include/` stays at the top.
 - An `x86gate` command takes its default files (the list, the open list, the module file, the start list, the tables) from

@@ -33,6 +33,47 @@ func there(dir, name string) bool {
 	return err == nil
 }
 
+// A record from before versions lists its other programs, and each had its own progress script.
+func TestARefreshStillSortsTheScriptOfAnOldProgram(t *testing.T) {
+	const script = "programs/ex/tools/progress.py"
+	earlier, err := history.ReadFile("history/tools__progress.py/1ab389b861c9.old")
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := oldProgram{Prefix: "ex", Exe: "EXPANSION.EXE", CodeEnd: "0x406000"}
+	filled, err := fill(map[string][]byte{"tools/progress.py": earlier}, old.values())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct {
+		content         string
+		recorded, stays bool
+	}{
+		"as recorded":            {"# as written\n", true, false},
+		"as an earlier template": {string(filled["tools/progress.py"]), false, false},
+		"changed by a person":    {"# mine\n", false, true},
+	} {
+		dir := filepath.Join(t.TempDir(), "out")
+		if _, err := Write(dir, options(t, "msvc-6.0-8168")); err != nil {
+			t.Fatal(err)
+		}
+		putFiles(t, dir, map[string]string{script: c.content, RecordFile: read(t, dir, RecordFile) +
+			"\n[[program]]\ntitle = 'The Expansion'\nexe = 'EXPANSION.EXE'\nprefix = 'ex'\ncode_end = '0x406000'\n"})
+		if c.recorded {
+			recorded := parseWritten([]byte(read(t, dir, WrittenFile)))
+			recorded[script] = contentHash([]byte(c.content))
+			putFiles(t, dir, map[string]string{WrittenFile: string(marshalWritten(recorded))})
+		}
+		changed, err := Refresh(dir, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if there(dir, script) != c.stays || slices.Contains(changed, script) == c.stays {
+			t.Errorf("%s: present %v, changed %v", name, there(dir, script), changed)
+		}
+	}
+}
+
 func TestARefreshRemovesTheScriptsReddingtonWrote(t *testing.T) {
 	dir := olderProject(t)
 	for _, check := range []bool{true, false} {
