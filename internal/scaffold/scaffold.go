@@ -24,7 +24,6 @@ import (
 	"strings"
 
 	"reddington/internal/adapters/x86/family"
-	"reddington/internal/adapters/x86/survey"
 )
 
 //go:embed all:templates
@@ -83,25 +82,25 @@ type Options struct {
 	ExtraChecks  []string
 	Basis        map[string]string
 	// Programs are the repository's other game programs, for example an expansion's executable beside the original's. Each
-	// is matched on its own (see Program); the target above stays the program the page and STATUS.md count.
+	// is matched on its own, in a folder of its own.
 	Programs []Program
+	// Version names the folder of the version the repository starts with, and VersionTitle its title (the build when
+	// empty). A repository with a version or a second program keeps each program below targets/<version>/<prefix>/; one
+	// with neither keeps its one program's files at the top.
+	Version      string
+	VersionTitle string
 }
 
-// Program is another game program of the same repository. Its files live under programs/<Prefix>/: src/ for its sources
-// (named <Prefix>_<address>.cpp), ghidra_functions.txt for its function starts and tables/ for its curated tables, so
-// that its addresses, which may be the same as the target's, never mix with the target's. .reddington/modules.toml
-// names it as a game program, which "reddington tools progress" counts on its own.
+// Program is another game program of the same repository, so that its addresses, which may be the same as the target's,
+// never mix with the target's.
 type Program struct {
 	Title   string // for example "Legends of Aranna"
-	Prefix  string // its source prefix and folder below programs/
+	Prefix  string // its source prefix and folder
 	Flags   string // compiler switches; the family's DefaultFlags when empty
 	Profile family.Profile
 	Target  Target
 	Ghidra  []uint32
 }
-
-// programDir is the folder of a program below the repository.
-func programDir(p Program) string { return "programs/" + p.Prefix }
 
 // Target is what the scaffold reads from the target executable. The executable itself is never copied.
 type Target struct {
@@ -270,7 +269,7 @@ func (o *Options) checkPrograms() []string {
 // forward slashes as a survey writes it (LOA/DSLOA.EXE). No part starts with a dot, so none is "..", and none is empty.
 var programName = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]*(/[A-Za-z0-9_][A-Za-z0-9_.-]*)*$`)
 
-// reservedNames are the device names Windows will not take as a folder name, so programs/<prefix>/ cannot be one.
+// reservedNames are the device names Windows will not take as a folder name.
 var reservedNames = map[string]bool{"con": true, "prn": true, "aux": true, "nul": true}
 
 // programPrefixProblem says what is wrong with an other program's prefix, which also names its folder; "" when nothing.
@@ -280,7 +279,7 @@ func programPrefixProblem(prefix string) string {
 		return fmt.Sprintf("prefix %q: use lower-case letters and digits, starting with a letter", prefix)
 	case reservedNames[prefix], len(prefix) == 4 && prefix[3] >= '1' && prefix[3] <= '9' &&
 		(strings.HasPrefix(prefix, "com") || strings.HasPrefix(prefix, "lpt")):
-		return fmt.Sprintf("prefix %q is a device name on Windows, which cannot name the folder programs/%s", prefix, prefix)
+		return fmt.Sprintf("prefix %q is a device name on Windows, which cannot name a folder", prefix)
 	}
 	return ""
 }
@@ -352,8 +351,8 @@ func Write(dir string, o Options) (Result, error) {
 	}
 	out["ghidra_functions.txt"] = []byte(list.String())
 	out["src/.gitkeep"] = nil
-	if len(o.Programs) > 0 {
-		if err := writePrograms(o, out); err != nil {
+	if o.Version != "" || len(o.Programs) > 0 {
+		if err := versioned(o, out); err != nil {
 			return Result{}, err
 		}
 	}
@@ -378,47 +377,6 @@ func Write(dir string, o Options) (Result, error) {
 	}
 	sort.Strings(res.Files)
 	return res, nil
-}
-
-// writePrograms adds the files of the other programs to out: each program's folder (an empty src/ and its function
-// starts) and .reddington/modules.toml, which names the target and every other program as confirmed game programs with
-// their compiler, tables and sources, so that "reddington tools progress" counts each on its own. A later
-// "reddington-x86gate survey" keeps those fields for each program its folder holds under the same name and drops the
-// entry of a program the folder lacks.
-func writePrograms(o Options, out map[string][]byte) error {
-	file := survey.File{Target: o.Target.Name}
-	file.Modules = append(file.Modules, survey.Entry{File: o.Target.Name, Format: "pe", Kind: "game", Confirmed: true,
-		Why: "the scaffold's target", Description: o.Title, CodeBytes: int(o.Target.CodeEnd - o.Target.CodeStart),
-		Uses: []string{}, Notices: []string{}, Compiler: o.Profile.ID, Tables: "tables", Sources: "src/**/*.cpp"})
-	for _, p := range o.Programs {
-		dir := programDir(p)
-		var list strings.Builder
-		fmt.Fprintf(&list, "# Function starts of %s from a Ghidra headless analysis, one per line.\n", p.Target.Name)
-		for _, a := range p.Ghidra {
-			fmt.Fprintf(&list, "0x%08x\n", a)
-		}
-		out[dir+"/ghidra_functions.txt"] = []byte(list.String())
-		out[dir+"/src/.gitkeep"] = nil
-		file.Modules = append(file.Modules, survey.Entry{File: p.Target.Name, Format: "pe", Kind: "game", Confirmed: true,
-			Why: "another game program of the repository, given to the scaffold", Description: p.Title,
-			CodeBytes: int(p.Target.CodeEnd - p.Target.CodeStart), Uses: []string{}, Notices: []string{},
-			Compiler: p.Profile.ID, Tables: dir + "/tables", Sources: dir + "/src/**/*.cpp"})
-	}
-	body, err := file.Marshal()
-	if err != nil {
-		return err
-	}
-	out[".reddington/modules.toml"] = body
-	return nil
-}
-
-// programProgressFile is where an earlier template wrote a program's own tools/progress.py.
-func programProgressFile(p Program) string { return programDir(p) + "/tools/progress.py" }
-
-// programValues are the values that script was filled with.
-func programValues(p Program) *strings.Replacer {
-	return strings.NewReplacer("@@PREFIX@@", p.Prefix, "@@EXE@@", p.Target.Name,
-		"@@CODE_END@@", fmt.Sprintf("0x%X", p.Target.CodeEnd))
 }
 
 // The release the scaffolded workflows download, and the SHA-256 of its linux-amd64 binary.

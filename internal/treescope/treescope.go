@@ -5,7 +5,8 @@
 // hashed, copied into a scratch tree or handed to the gate's scan. This package is the single definition of that scope, used
 // by the worker, the agent bridge and the trusted verifier, so the three cannot disagree.
 //
-// The scope is the regular files under src/ and include/, plus the function's declared source path wherever it is. Links
+// The scope is the regular files under src/ and include/, the src/ folder of the declared source's program when it has a
+// folder of its own (targets/<version>/<prefix>/src or shared/<prefix>/src), and the declared source wherever it is. Links
 // and other non-regular files are never part of it. ROM projects do not use this package.
 package treescope
 
@@ -15,6 +16,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
@@ -28,8 +30,19 @@ const (
 // Dirs are the top-level directories that are in scope. Making them configurable is left for later.
 var Dirs = []string{"src", "include"}
 
+// programSource finds the source folder of a program that has a folder of its own.
+var programSource = regexp.MustCompile(`^((?:targets/[^/]+|shared)/[^/]+/src)/`)
+
+// Folders are the directories in scope for a function whose declared source is source.
+func Folders(source string) []string {
+	if m := programSource.FindStringSubmatch(source); m != nil {
+		return append(append([]string(nil), Dirs...), m[1])
+	}
+	return Dirs
+}
+
 // InScope reports whether a slash-separated path relative to the tree root is in scope for a function whose declared source
-// is source: it is the source itself, or it lies under one of Dirs.
+// is source: it is the source itself, or it lies under one of Folders.
 func InScope(rel, source string) bool {
 	if rel == "" {
 		return false
@@ -37,7 +50,7 @@ func InScope(rel, source string) bool {
 	if rel == source {
 		return true
 	}
-	for _, dir := range Dirs {
+	for _, dir := range Folders(source) {
 		if strings.HasPrefix(rel, dir+"/") {
 			return true
 		}

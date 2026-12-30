@@ -60,7 +60,8 @@ the headers say (a Windows line end reads as a newline, as the script read it), 
   listed from the file of its own. A function in a file with several functions is named `FILE_ADDRESS`, except the one the
   file is named for (`PREFIX_ADDRESS`), which keeps the file's name.
 - A source is listed by its path from the repository root, so a second program's list is written with
-  `--src programs/loa/src --out programs/loa/.reddington/functions.toml`. A `--src` outside the repository is written as `src`.
+  `--src OTHER/src --out OTHER/functions.toml`. A `--src` outside the repository is written as `src`. In a repository with
+  versions, no flag is needed (see [Versions and several programs](#versions-and-several-programs)).
 - A source that defines `SADDRESS::~SADDRESS(` for a class that declares `virtual ~SADDRESS(` names that destructor's
   symbol, `??1SADDRESS@@UAE@XZ`. A `// SYMBOL:` line still wins.
 - `--symbol source` (the default, the scaffold's rule) names the symbol `fn_ADDRESS` only when the function's source file
@@ -172,9 +173,68 @@ case), in the main line, the parts, the history and the function list. A 16-bit 
   thunk are taken out of the main line wherever the linker put them; `union`: the line counts over the function starts of
   Ghidra and the tables together, which is Widget Workshop's way).
 
+With `tables/functions.csv` the headline figure `program_functions` leaves the import thunks and the run-time library
+out, as the byte count does.
+
+### Versions and several programs
+
+A record with `[[version]]` entries gives every program of every version a folder of its own:
+
+```
+targets/4.0/c1/{src/, ghidra_functions.txt, tables/, functions.toml, open.toml, queue.toml}
+targets/4.0/modules.toml      one for each version
+shared/<prefix>/              a program whose bytes are the same in several versions
+include/                      shared headers, with shared_include = "include"
+```
+
+```toml
+shared_include = "include"   # optional; "include" is the only name
+sha256 = ["..."]             # every program file, which public-check reads
+
+[[version]]
+name = "4.0"                 # folder and page name
+title = "Version 4.0"
+
+[[version.file]]
+prefix = "c1"                # folder, page name and source prefix; unique within the version
+title = "C1.DLL"
+exe = "C1.DLL"
+compiler = "msc-7.0"
+flags = "/O2"
+code_end = "0x41A000"
+sha256 = "..."
+
+[[shared]]                    # only for a program that several versions ship byte for byte
+prefix = "c2"
+sha256 = "..."
+versions = ["4.0", "4.1"]
+```
+
+`name` and `prefix` are letters, digits, dot, hyphen and underscore, not starting with a dot. Each version that ships a
+shared program lists it in its own `[[version.file]]`, with the same exe, compiler, flags and ends.
+
+- `--output` writes `progress.json` (the totals and every version), `targets/<version>/progress.json` and
+  `targets/<version>/<prefix>/progress.json`. The page shows them at `/`, `?version=4.0` and `?version=4.0&target=c1`.
+  Folders of a removed version or program are removed.
+- A version adds up the programs it ships; the totals count each distinct program once. A module of kind `game` with no
+  folder yet adds its `code_bytes` to the byte totals and nothing to the function totals; the page lists it as not started.
+- With more than one program, `--status` asks for the `Matched functions:` line of the totals and a table of each version,
+  and prints the lines that are missing. With one it asks for what it always did.
+- `old_src` of a file is where its sources lay before, so that the page's history carries on.
+- `function-list` with no `--src` and `--out` handles every program's own list.
+- `lint`, `tables`, `symbols` and `next` act on one program: the one whose folder they run in (`lint` also takes the
+  folder as its argument), else the only one. They read its `src/` and `tables/`; `symbols` writes its `symbols.toml` and
+  `next` reads its `queue.toml`. `include/` stays at the top.
+- An `x86gate` command takes its default files (the list, the open list, the module file, the start list, the tables) from
+  the folder of the program it runs in, or of the only one. Source paths in the lists stay relative to the repository's top.
+- The landing and verifier services serve one list: name it, and the open list, in their configuration.
+
+A repository without `[[version]]` keeps its files at the root, as before.
+
 Checked against the script on True Love, SimAnt, SWAT 2 and Widget Workshop: `--check`, the text, `--json` and the report are the
 same (the report byte for byte, with the time and commit pinned), against the scaffold's template filled in for the project; and
-for Widget Workshop against its own script, apart from the keys it does not write (`schema`, `site`, `programs`). A fixture of
+for Widget Workshop against its own script, apart from the keys it does not write (`schema`, `site`, `programs`) and the
+import thunks that `program_functions` now leaves out. A fixture of
 every problem the script reports gives the same lines. Differences: a missing `ghidra_functions.txt` or STATUS.md is exit 2
 with a message (the script died with a traceback); keys of a `[[module.library]]` table that are not `start`, `end`, `name`
 and `basis` come after those, sorted; a file name matches the prefix pattern with its case.

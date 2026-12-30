@@ -49,6 +49,8 @@ type Project struct {
 	// Labels and Basis come from .reddington/scaffold.toml.
 	Labels map[string]string
 	Basis  map[string]string
+	// srcPath is the source folder as the report names it; empty means "src".
+	srcPath string
 }
 
 // Labels of the parts, as the table of STATUS.md names them.

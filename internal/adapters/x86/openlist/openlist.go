@@ -52,7 +52,7 @@ type Options struct {
 	// SegmentEnds gives, for a 16-bit program, the length of each code segment by its number. It bounds the gap of the
 	// segment's last start, and a start at or past it is not listed. A gap never runs from one segment into the next.
 	SegmentEnds map[uint32]uint32
-	// SourceDir is the folder of a 16-bit program's sources, relative to the repository. Empty means "src".
+	// SourceDir is the folder of the program's sources, relative to the repository. Empty means "src".
 	SourceDir string
 	// Names gives a 16-bit start its public symbol, as the program's .SYM file spells it, by address. A start whose name
 	// is a plain C identifier (after one leading underscore), used by no other start, is listed under it with that
@@ -233,19 +233,20 @@ func Render(o Options, entries []Entry) string {
 			note := strings.NewReplacer("{count}", strconv.Itoa(count), "{bytes}", strconv.Itoa(bytesLast)).Replace(o.LastNote)
 			b.WriteString(commentBlock(note) + "\n")
 		}
+		dir := o.SourceDir
+		if dir == "" {
+			dir = "src"
+		}
+		dir = strings.TrimRight(dir, "/")
 		if e.Segmented {
-			dir := o.SourceDir
-			if dir == "" {
-				dir = "src"
-			}
 			n := picked[e.Address]
 			fmt.Fprintf(&b, "[[function]]\nname = \"%s\"\nsource = \"%s/%s.c\"\naddress = \"%x:%04x\"\ngap = %d\nsymbol = \"%s\"\n",
-				n[0], strings.TrimRight(dir, "/"), n[0], e.Address>>16, e.Address&0xffff, e.Gap, n[1])
+				n[0], dir, n[0], e.Address>>16, e.Address&0xffff, e.Gap, n[1])
 			blocks = append(blocks, b.String())
 			continue
 		}
-		fmt.Fprintf(&b, "[[function]]\nname = \"%[1]s_%08[2]x\"\nsource = \"src/%[1]s_%08[2]x.cpp\"\naddress = \"0x%08[2]x\"\n"+
-			"gap = %[3]d\nsymbol = \"fn_%08[2]x\"\n", o.Prefix, e.Address, e.Gap)
+		fmt.Fprintf(&b, "[[function]]\nname = \"%[1]s_%08[2]x\"\nsource = \"%[4]s/%[1]s_%08[2]x.cpp\"\naddress = \"0x%08[2]x\"\n"+
+			"gap = %[3]d\nsymbol = \"fn_%08[2]x\"\n", o.Prefix, e.Address, e.Gap, dir)
 		if parent, ok := o.Parents[e.Address]; ok {
 			fmt.Fprintf(&b, "lease = \"with-parent\"\nparent = \"%s_%08x\"\n", o.Prefix, parent)
 		}

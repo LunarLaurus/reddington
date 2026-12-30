@@ -50,6 +50,20 @@ func (m Modules) list() []map[string]any {
 	return out
 }
 
+// ModuleSources is a module's file name and the pattern of its sources.
+type ModuleSources struct{ File, Sources string }
+
+// Sources lists the modules that name their sources.
+func (m Modules) Sources() []ModuleSources {
+	var out []ModuleSources
+	for _, mod := range m.list() {
+		if sources := str(mod["sources"]); sources != "" {
+			out = append(out, ModuleSources{str(mod["file"]), sources})
+		}
+	}
+	return out
+}
+
 // TableModule is the module whose tables are `tables`: the one the main line and the parts count.
 func (m Modules) TableModule(tables, root string) map[string]any {
 	want, _ := filepath.Abs(tables)
@@ -474,9 +488,18 @@ func (p *Project) ProgramsReport(m Modules, root, tablesProgram string) (any, er
 	if len(m) == 0 {
 		return nil, nil
 	}
+	return programsReport(m, root, tablesProgram, func(map[string]any) (*Project, error) { return p, nil })
+}
+
+// programsReport is ProgramsReport with each program counted by the project that project gives for it.
+func programsReport(m Modules, root, tablesProgram string, project func(map[string]any) (*Project, error)) (any, error) {
 	var rs []Obj
 	rowsOut := []any{}
 	for _, mod := range m.list() {
+		p, err := project(mod)
+		if err != nil {
+			return nil, err
+		}
 		row, err := p.programRow(root, mod)
 		if err != nil {
 			return nil, err

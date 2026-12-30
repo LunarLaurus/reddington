@@ -38,6 +38,29 @@ func runSymbols(args []string, stdout, stderr io.Writer, runner gate.Runner) int
 	if fs.NArg() != 0 {
 		return usageError(stderr, fmt.Sprintf("symbols: unexpected argument %q", fs.Arg(0)))
 	}
+	// A path the person gave is read from where they stand; the sources and the file written are the program's own.
+	given := []*string{c.target, c.compilerDir}
+	for key, p := range map[string]*string{settings.X86Out.Key: out, settings.X86Src.Key: src} {
+		if c.set.Source(key) != "default" {
+			given = append(given, p)
+		}
+	}
+	for i := range *c.importLibs {
+		given = append(given, &(*c.importLibs)[i])
+	}
+	unit, leave, err := enterTop(given...)
+	if err != nil {
+		return usageError(stderr, "symbols: "+err.Error())
+	}
+	defer leave()
+	if unit != nil {
+		if c.set.Source(settings.X86Out.Key) == "default" {
+			*out = filepath.FromSlash(unit.List("symbols.toml"))
+		}
+		if c.set.Source(settings.X86Src.Key) == "default" {
+			*src = filepath.FromSlash(unit.Src())
+		}
+	}
 	if *verify {
 		return verifySymbols(*out, stdout, stderr)
 	}

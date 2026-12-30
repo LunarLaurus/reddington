@@ -62,8 +62,15 @@ func (r Row) madeByCompiler() bool {
 // Claim is one file of claims/.
 type Claim struct{ State, Who, Date, File, Note string }
 
+// Places are a queue's files below the root, with forward slashes: the config, the tables' folder and the sources' folder.
+type Places struct{ Config, Tables, Src string }
+
+// Root is where a project without [[version]] entries keeps them.
+var Root = Places{Config: ".reddington/queue.toml", Tables: "tables", Src: "src"}
+
 type project struct {
 	root      string
+	places    Places
 	config    config
 	functions map[uint32]Row
 	// order keeps the rows of functions.csv in the file's order.
@@ -81,10 +88,10 @@ func setupError(format string, args ...any) error {
 	return fmt.Errorf("%w: "+format, append([]any{errSetup}, args...)...)
 }
 
-func readTable(root, name string) ([]Row, error) {
-	f, err := os.Open(filepath.Join(root, "tables", name)) //nolint:gosec // G304: the project's own table
+func readTable(root, dir, name string) ([]Row, error) {
+	f, err := os.Open(filepath.Join(root, filepath.FromSlash(dir), name)) //nolint:gosec // G304: the project's own table
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, setupError("tables/%s is missing", name)
+		return nil, setupError("%s/%s is missing", dir, name)
 	}
 	if err != nil {
 		return nil, err
@@ -92,7 +99,7 @@ func readTable(root, name string) ([]Row, error) {
 	defer func() { _ = f.Close() }()
 	all, err := csv.NewReader(f).ReadAll()
 	if err != nil {
-		return nil, fmt.Errorf("tables/%s: %w", name, err)
+		return nil, fmt.Errorf("%s/%s: %w", dir, name, err)
 	}
 	var rows []Row
 	for i := 1; i < len(all); i++ {
@@ -105,12 +112,12 @@ func readTable(root, name string) ([]Row, error) {
 	return rows, nil
 }
 
-func load(root string) (*project, error) {
-	p := &project{root: root, functions: map[uint32]Row{}, done: map[uint32]string{}, begun: map[string]string{},
+func load(root string, places Places) (*project, error) {
+	p := &project{root: root, places: places, functions: map[uint32]Row{}, done: map[uint32]string{}, begun: map[string]string{},
 		claims: map[uint32]Claim{}}
-	raw, err := os.ReadFile(filepath.Join(root, ".reddington", "queue.toml")) //nolint:gosec // G304: the project's own file
+	raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(places.Config))) //nolint:gosec // G304: the project's file
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, setupError(".reddington/queue.toml is missing; docs/TOOLS.md shows what it holds")
+		return nil, setupError("%s is missing; docs/TOOLS.md shows what it holds", places.Config)
 	}
 	if err != nil {
 		return nil, err
@@ -118,9 +125,9 @@ func load(root string) (*project, error) {
 	dec := toml.NewDecoder(strings.NewReader(string(raw)))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&p.config); err != nil {
-		return nil, setupError(".reddington/queue.toml: %v", err)
+		return nil, setupError("%s: %v", places.Config, err)
 	}
-	if p.order, err = readTable(root, "functions.csv"); err != nil {
+	if p.order, err = readTable(root, places.Tables, "functions.csv"); err != nil {
 		return nil, err
 	}
 	for _, r := range p.order {
@@ -133,7 +140,7 @@ func load(root string) (*project, error) {
 }
 
 func (p *project) sources() error {
-	entries, err := headers.Scan(filepath.Join(p.root, "src"))
+	entries, err := headers.Scan(filepath.Join(p.root, filepath.FromSlash(p.places.Src)))
 	if err != nil {
 		return err
 	}
@@ -204,7 +211,7 @@ func (p *project) targetFile(r Row) string {
 			break
 		}
 	}
-	return "src/" + strings.TrimPrefix(dir+"/"+r["file"], "/")
+	return p.places.Src + "/" + strings.TrimPrefix(dir+"/"+r["file"], "/")
 }
 
 // free are the items nobody has, in the queue's order; those in a file that who has claimed come first.
@@ -342,7 +349,7 @@ func (p *project) claim(w io.Writer, address uint32, state, who, note, today str
 		return 2, nil
 	}
 	if _, done := p.done[address]; done && state == "claimed" {
-		_, _ = fmt.Fprintf(w, "FAIL 0x%08x is already marked MATCH in src/\n", address)
+		_, _ = fmt.Fprintf(w, "FAIL 0x%08x is already marked MATCH in %s/\n", address, p.places.Src)
 		return 1, nil
 	}
 	path := p.targetFile(row)
@@ -369,9 +376,10 @@ func (p *project) claim(w io.Writer, address uint32, state, who, note, today str
 
 const usage = "usage: next check | list [N] | claim ADDRESS NAME | stuck ADDRESS NAME NOTE | release ADDRESS"
 
-// Run does one verb of the queue in the project at root. Exit 0 done, 1 refused or unsound, 2 bad arguments or setup.
-func Run(root string, args []string, stdout, stderr io.Writer) int {
-	code, err := run(root, args, stdout)
+// Run does one verb of the queue of the program whose files are at places below root. Exit 0 done, 1 refused or unsound,
+// 2 bad arguments or setup.
+func Run(root string, places Places, args []string, stdout, stderr io.Writer) int {
+	code, err := run(root, places, args, stdout)
 	switch {
 	case errors.Is(err, errSetup):
 		_, _ = fmt.Fprintln(stdout, "SETUP "+strings.TrimPrefix(err.Error(), errSetup.Error()+": "))
@@ -383,7 +391,7 @@ func Run(root string, args []string, stdout, stderr io.Writer) int {
 	return code
 }
 
-func run(root string, args []string, stdout io.Writer) (int, error) {
+func run(root string, places Places, args []string, stdout io.Writer) (int, error) {
 	bad := func() (int, error) {
 		_, _ = fmt.Fprintln(stdout, "SETUP "+usage)
 		return 2, nil
@@ -423,7 +431,7 @@ func run(root string, args []string, stdout io.Writer) (int, error) {
 	default:
 		return bad()
 	}
-	p, err := load(root)
+	p, err := load(root, places)
 	if err != nil {
 		return 0, err
 	}
@@ -445,7 +453,7 @@ func run(root string, args []string, stdout io.Writer) (int, error) {
 		_, _ = fmt.Fprintf(stdout, "OK 0x%08x is free again. Commit the deleted file %s\n", address, name)
 		return 0, nil
 	}
-	queue, err := readTable(root, "queue.csv")
+	queue, err := readTable(root, places.Tables, "queue.csv")
 	if err != nil {
 		return 0, err
 	}
@@ -454,9 +462,9 @@ func run(root string, args []string, stdout io.Writer) (int, error) {
 		return 0, nil
 	}
 	if problems := checkQueue(queue, p.functions); len(problems) > 0 {
-		_, _ = fmt.Fprintf(stdout, "FAIL tables/queue.csv: %s\n", problems[0])
+		_, _ = fmt.Fprintf(stdout, "FAIL %s/queue.csv: %s\n", places.Tables, problems[0])
 		return 1, nil
 	}
-	_, _ = fmt.Fprintf(stdout, "OK tables/queue.csv: %d functions\n", len(queue))
+	_, _ = fmt.Fprintf(stdout, "OK %s/queue.csv: %d functions\n", places.Tables, len(queue))
 	return 0, nil
 }

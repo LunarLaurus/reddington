@@ -39,6 +39,9 @@ func runTwins(args []string, stdout, stderr io.Writer) int {
 	if err := set.Parse(args); err != nil {
 		return usageError(stderr, "twins: "+err.Error())
 	}
+	if err := inProgram(set); err != nil {
+		return usageError(stderr, "twins: "+err.Error())
+	}
 	if *target == "" || *table == "" || *list == "" || *out == "" {
 		return usageError(stderr, "twins needs --target, --table, --functions and --out")
 	}

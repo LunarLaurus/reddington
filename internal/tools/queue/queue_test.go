@@ -44,7 +44,7 @@ func project1(t *testing.T) string {
 
 func do(root string, args ...string) (int, string) {
 	var out, errs bytes.Buffer
-	code := Run(root, args, &out, &errs)
+	code := Run(root, Root, args, &out, &errs)
 	return code, out.String() + errs.String()
 }
 

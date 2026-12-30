@@ -12,6 +12,8 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
+	"reddington/internal/adapters/x86/family"
+	"reddington/internal/layout"
 	"reddington/internal/settings"
 	"reddington/internal/tools/functionlist"
 	"reddington/internal/tools/progress"
@@ -55,6 +57,20 @@ func runFunctionList(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	top := root()
+	if *src == "" && *out == "" {
+		record, _, err := layout.Load(top)
+		if err != nil {
+			_, _ = fmt.Fprintln(stderr, "function-list: "+err.Error())
+			return 2
+		}
+		if len(record.Versions) > 0 {
+			if *sum {
+				_, _ = fmt.Fprintln(stderr, "function-list: the repository holds several lists: give --out for --sha256")
+				return 2
+			}
+			return everyList(args, record.Units(), top, *module, *prefix, stdout, stderr)
+		}
+	}
 	if *src == "" {
 		*src = filepath.Join(top, "src")
 	}
@@ -76,7 +92,7 @@ func runFunctionList(args []string, stdout, stderr io.Writer) int {
 	}
 	var text string
 	if *module != "" {
-		t, code := segmentedText(top, *module, *compiler, *symbolsFile, *open, stderr)
+		t, code := segmentedText(top, modulesPath(top, *src), *module, *compiler, *symbolsFile, *open, stderr)
 		if code != 0 {
 			return code
 		}
@@ -98,7 +114,7 @@ func runFunctionList(args []string, stdout, stderr io.Writer) int {
 		var items []functionlist.Item
 		var err error
 		if *open {
-			sizes, serr := progress.Sizes(filepath.Join(top, "tables"))
+			sizes, serr := progress.Sizes(filepath.Join(filepath.Dir(*src), "tables")) // the tables beside the sources
 			if serr != nil {
 				_, _ = fmt.Fprintln(stderr, "function-list: "+serr.Error())
 				return 2
@@ -154,8 +170,8 @@ func runFunctionList(args []string, stdout, stderr io.Writer) int {
 
 // segmentedText renders the list of a 16-bit program: its sources and compiler come from its entry in .reddington/modules.toml,
 // and the flags override the compiler and the symbol file the banner names. The exit code is 0 when the text is there.
-func segmentedText(top, file, compiler, symbols string, open bool, stderr io.Writer) (string, int) {
-	m, err := functionlist.FindModule(top, file)
+func segmentedText(top, modules, file, compiler, symbols string, open bool, stderr io.Writer) (string, int) {
+	m, err := functionlist.FindModuleIn(modules, file)
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, "function-list: "+err.Error())
 		return "", 2
@@ -183,6 +199,47 @@ func segmentedText(top, file, compiler, symbols string, open bool, stderr io.Wri
 		return "", 2
 	}
 	return functionlist.BuildSegmented(items, functionlist.SegmentedBanner(m.File, compiler, symbols)), 0
+}
+
+// everyList runs function-list once for each program of a repository with [[version]] entries, on the list in the
+// program's own folder; --module keeps only the program of that file name. The exit is the worst of the runs.
+func everyList(args []string, units []layout.Unit, top, module, prefix string, stdout, stderr io.Writer) int {
+	worst, ran := 0, 0
+	for _, u := range units {
+		if module != "" && !strings.EqualFold(module, u.File.Exe) {
+			continue
+		}
+		ran++
+		more := append(append([]string(nil), args...), "--src", filepath.Join(top, filepath.FromSlash(u.Src())),
+			"--out", filepath.Join(top, filepath.FromSlash(u.List("functions.toml"))))
+		if prefix == "" {
+			more = append(more, "--prefix", u.File.Prefix)
+		}
+		if p, ok := family.Lookup(u.File.Compiler); ok && p.Target == "ne" { // a 16-bit program is listed from its module
+			stem := strings.TrimSuffix(u.File.Exe, filepath.Ext(u.File.Exe))
+			more = append(more, "--module", u.File.Exe, "--symbols-file", path.Join("orig", u.Versions[0], stem+".SYM"))
+		}
+		_, _ = fmt.Fprintf(stdout, "%s:\n", u.Name())
+		worst = max(worst, runFunctionList(more, stdout, stderr))
+	}
+	if ran == 0 {
+		_, _ = fmt.Fprintf(stderr, "function-list: no program of the record is %s\n", module)
+		return 2
+	}
+	return worst
+}
+
+// modulesPath is the module file of the program whose sources are src: one for each version, else the repository's own.
+func modulesPath(top, src string) string {
+	if record, _, err := layout.Load(top); err == nil && len(record.Versions) > 0 {
+		dir := sourceDir(top, src)
+		for _, u := range record.Units() {
+			if dir == u.Src() {
+				return filepath.Join(top, filepath.FromSlash(u.Modules()))
+			}
+		}
+	}
+	return filepath.Join(top, ".reddington", "modules.toml")
 }
 
 // sourceDir is the source folder as the list writes it: relative to the repository root, with slashes. A folder outside

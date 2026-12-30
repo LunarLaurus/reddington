@@ -23,15 +23,11 @@ var retiredCallers = map[string][]string{
 	"tools/publish_pages.py": {".github/workflows/pages.yml"},
 }
 
-// retiredNames are the retired scripts of a project: the template's, and each other program's copy of the progress
-// script.
-func retiredNames(o Options) []string {
-	names := make([]string, 0, len(retiredCallers)+len(o.Programs))
+// retiredNames are the retired scripts of a project.
+func retiredNames() []string {
+	names := make([]string, 0, len(retiredCallers))
 	for name := range retiredCallers {
 		names = append(names, name)
-	}
-	for _, p := range o.Programs {
-		names = append(names, programProgressFile(p))
 	}
 	slices.Sort(names)
 	return names
@@ -40,7 +36,7 @@ func retiredNames(o Options) []string {
 // findRetired sorts the retired scripts that the project still has into those that are as Reddington wrote them and
 // those a person changed. A script that is gone leaves recorded.
 func findRetired(root *os.Root, o Options, recorded map[string]string) (unchanged, edited []string, err error) {
-	for _, name := range retiredNames(o) {
+	for _, name := range retiredNames() {
 		info, err := root.Lstat(name)
 		if errors.Is(err, fs.ErrNotExist) {
 			delete(recorded, name)

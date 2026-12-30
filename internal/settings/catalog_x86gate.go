@@ -315,7 +315,21 @@ var (
 	ScaffoldPrograms = define(Spec{Key: "scaffold.program", Command: "reddington-x86gate", Flag: "program", Kind: KindList,
 		FlagOnly: "a per-run argument", Help: "another game program of the repository, as EXE,title=TITLE,prefix=P,compiler=ID," +
 			"ghidra=LIST with optional flags=SWITCHES and name=NAME (its file name, or its path below the game's folder " +
-			"as a survey writes it); its files go below programs/P/; repeat for several"})
+			"as a survey writes it); its files go below targets/VERSION/P/; repeat for several"})
+	// ScaffoldMigrate moves a repository into the version folders.
+	ScaffoldMigrate = define(Spec{Key: "scaffold.migrate", Command: "reddington-x86gate", Flag: "migrate",
+		FlagOnly: "a per-run argument", Help: "a repository that keeps its files at the top: move them into the version " +
+			"folders and leave the changes uncommitted"})
+	// ScaffoldAdd adds programs to a repository that has versions.
+	ScaffoldAdd = define(Spec{Key: "scaffold.add", Command: "reddington-x86gate", Flag: "add", FlagOnly: "a per-run argument",
+		Help: "a repository with versions: add each --program to the version --game-version names"})
+	// ScaffoldGameVersion names the version's folder.
+	ScaffoldGameVersion = define(Spec{Key: "scaffold.game_version", Command: "reddington-x86gate", Flag: "game-version",
+		FlagOnly: "a per-run argument", Help: "the version of the game the programs belong to, which names its folder below " +
+			"targets/"})
+	// ScaffoldGameVersionTitle is the version's title on the page.
+	ScaffoldGameVersionTitle = define(Spec{Key: "scaffold.game_version_title", Command: "reddington-x86gate",
+		Flag: "game-version-title", FlagOnly: "a per-run argument", Help: "the version's title on the page"})
 	// ScaffoldFlags are the starting compiler switches.
 	ScaffoldFlags = define(Spec{Key: "scaffold.flags", Command: "reddington-x86gate", Flag: "flags", Env: "REDDINGTON_SCAFFOLD_FLAGS",
 		DefaultDoc: "the family's starting switches", Help: "compiler switches"})

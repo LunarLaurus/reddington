@@ -52,11 +52,17 @@ class Node {
 }
 const registry = {};
 const byId = (id) => registry[id] || (ids.has(id) ? (registry[id] = new Node('#' + id)) : null);
+// The head of the page and what the script adds beside the template's own elements.
+const added = new Node('#added');
+added.insertBefore = (n) => added.appendChild(n);
+const head = {h1: new Node('h1'), 'header .sub': new Node('.sub')};
+head.h1.parentNode = added;
 // Whether anything was drawn inside the element with this id, however deep.
 const drawn = (id) => Object.keys(registry).some((k) => (k === id || (above[k] || []).includes(id)) && registry[k].hasContent);
 global.document = {
   getElementById: byId,
   querySelector: (sel) => {
+    if (head[sel]) { return head[sel]; }
     const m = /^#([\w-]+)(?: (\w+))?$/.exec(sel);
     if (!m || !ids.has(m[1])) { throw new Error('the page has no ' + sel); }
     if (!registry[sel]) { registry[sel] = new Node(sel); above[sel] = [m[1]].concat(above[m[1]]); }
@@ -76,6 +82,8 @@ global.fetch = (url) => {
 };
 const page = require(mainJs);
 const data = JSON.parse(fs.readFileSync(reportFile, 'utf8'));
+if (data.versions || data.version) { byId('summary').parentNode = added; }
+if (data.target) { page.aboutTarget(data, 'bb', 'targets/bb/'); }
 page.render(data);
 const out = {sections: {}, tiles: page.headline(data), rows: data.programs ? page.programRows(data) : null,
   segments: data.programs ? data.programs.rows.map(page.segmentRows) : null, names: page.SECTIONS};
@@ -96,7 +104,8 @@ const text = (id) => (registry[id] ? registry[id].textContent : '');
     await settle();
   }
   const list = registry['#file-functions tbody'];
-  Object.assign(out, {fetched: fetched, found: text('found'), file_note: text('file-note'), file_rows: list ? list.kids.length : 0});
+  Object.assign(out, {heading: head.h1.textContent, sub: head['header .sub'].textContent, added: added.textContent,
+    fetched: fetched, found: text('found'), file_note: text('file-note'), file_rows: list ? list.kids.length : 0});
   process.stdout.write(JSON.stringify(out));
 })();
 `
@@ -114,6 +123,9 @@ type pageResult struct {
 	Found    string       `json:"found"`
 	FileNote string       `json:"file_note"`
 	FileRows int          `json:"file_rows"`
+	Heading  string       `json:"heading"`
+	Sub      string       `json:"sub"`
+	Added    string       `json:"added"`
 	report   map[string]any
 }
 

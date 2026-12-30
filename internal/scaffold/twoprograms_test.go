@@ -13,6 +13,7 @@ import (
 
 	"reddington/internal/adapters/x86/family"
 	"reddington/internal/adapters/x86/survey"
+	"reddington/internal/layout"
 )
 
 // twoPrograms is options for a repository of two game programs, the target GAME.EXE and EXPANSION.EXE, which loads at
@@ -20,7 +21,9 @@ import (
 func twoPrograms(t *testing.T) Options {
 	t.Helper()
 	o := options(t, "msvc-6.0-8168")
-	second, err := ReadTarget(writePE(t, t.TempDir(), 0x401e), "cd34")
+	// A version's file records the whole hash, so these are stand-ins of the full length.
+	o.Target.SHA256 = strings.Repeat("a", 64)
+	second, err := ReadTarget(writePE(t, t.TempDir(), 0x401e), strings.Repeat("c", 64))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,14 +38,14 @@ func TestASecondProgramGetsItsOwnFolderAndModuleEntry(t *testing.T) {
 	if _, err := Write(dir, twoPrograms(t)); err != nil {
 		t.Fatal(err)
 	}
-	if got := read(t, dir, "programs/ex/ghidra_functions.txt"); !strings.HasSuffix(got, "0x00401000\n0x00401040\n") ||
+	if got := read(t, dir, "targets/base/ex/ghidra_functions.txt"); !strings.HasSuffix(got, "0x00401000\n0x00401040\n") ||
 		!strings.Contains(got, "EXPANSION.EXE") {
 		t.Errorf("the second program's Ghidra list is wrong:\n%s", got)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "programs", "ex", "src", ".gitkeep")); err != nil {
+	if _, err := os.Stat(filepath.Join(dir, "targets", "base", "ex", "src", ".gitkeep")); err != nil {
 		t.Error("the second program's source folder was not written")
 	}
-	f, err := survey.Unmarshal([]byte(read(t, dir, ".reddington/modules.toml")))
+	f, err := survey.Unmarshal([]byte(read(t, dir, "targets/base/modules.toml")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,24 +53,25 @@ func TestASecondProgramGetsItsOwnFolderAndModuleEntry(t *testing.T) {
 		t.Fatalf("modules.toml: %+v", f)
 	}
 	game, ex := f.Modules[0], f.Modules[1]
-	if game.File != "GAME.EXE" || game.Kind != "game" || !game.Confirmed || game.Tables != "tables" ||
-		game.Sources != "src/**/*.cpp" || game.Compiler != "msvc-6.0-8168" || game.CodeBytes != 0x9000 {
+	if game.File != "GAME.EXE" || game.Kind != "game" || !game.Confirmed || game.Tables != "targets/base/gm/tables" ||
+		game.Sources != "targets/base/gm/src/**/*.cpp" || game.Compiler != "msvc-6.0-8168" || game.CodeBytes != 0x9000 {
 		t.Errorf("the target's entry: %+v", game)
 	}
-	if ex.File != "EXPANSION.EXE" || ex.Kind != "game" || !ex.Confirmed || ex.Tables != "programs/ex/tables" ||
-		ex.Sources != "programs/ex/src/**/*.cpp" || ex.Description != "The Expansion" || ex.CodeBytes != 0x5000 {
+	if ex.File != "EXPANSION.EXE" || ex.Kind != "game" || !ex.Confirmed || ex.Tables != "targets/base/ex/tables" ||
+		ex.Sources != "targets/base/ex/src/**/*.cpp" || ex.Description != "The Expansion" || ex.CodeBytes != 0x5000 {
 		t.Errorf("the second program's entry: %+v", ex)
 	}
-	var r record
+	var r layout.Record
 	if err := toml.Unmarshal([]byte(read(t, dir, RecordFile)), &r); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Join(r.SHA256, ",") != "ab12,cd34" {
-		t.Errorf("the record lists %v; want both programs' hashes, the target's first, for the public check", r.SHA256)
+	if strings.Join(r.SHA256, ",") != strings.Repeat("a", 64)+","+strings.Repeat("c", 64) {
+		t.Errorf("the record lists %v; want both programs' hashes for the public check", r.SHA256)
 	}
-	if len(r.Programs) != 1 || r.Programs[0].Exe != "EXPANSION.EXE" || r.Programs[0].Prefix != "ex" ||
-		r.Programs[0].Flags != "/O2" || r.Programs[0].CodeEnd != "0x406000" {
-		t.Errorf("the record's program: %+v", r.Programs)
+	if len(r.Versions) != 1 || len(r.Versions[0].Files) != 2 || r.Versions[0].Files[1].Exe != "EXPANSION.EXE" ||
+		r.Versions[0].Files[1].Prefix != "ex" || r.Versions[0].Files[1].Flags != "/O2" ||
+		r.Versions[0].Files[1].CodeEnd != "0x406000" {
+		t.Errorf("the record's version: %+v", r.Versions)
 	}
 }
 
@@ -78,11 +82,11 @@ func TestAOneProgramProjectIsWrittenAsBefore(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, name := range res.Files {
-		if name == ".reddington/modules.toml" || strings.HasPrefix(name, "programs/") {
+		if name == ".reddington/modules.toml" || strings.HasPrefix(name, "targets/") {
 			t.Errorf("a project of one program got %s", name)
 		}
 	}
-	if s := read(t, dir, RecordFile); strings.Contains(s, "[[program]]") {
+	if s := read(t, dir, RecordFile); strings.Contains(s, "[[version]]") {
 		t.Errorf("a project of one program records programs:\n%s", s)
 	}
 }
@@ -106,8 +110,8 @@ func TestARefreshKeepsTheProgramsFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	recordBefore := read(t, dir, RecordFile)
-	modulesBefore := read(t, dir, ".reddington/modules.toml")
-	listBefore := read(t, dir, "programs/ex/ghidra_functions.txt")
+	modulesBefore := read(t, dir, "targets/base/modules.toml")
+	listBefore := read(t, dir, "targets/base/ex/ghidra_functions.txt")
 	owned := filepath.Join(dir, filepath.FromSlash(Owned[0]))
 	if err := os.WriteFile(owned, []byte("changed by hand\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -116,16 +120,16 @@ func TestARefreshKeepsTheProgramsFiles(t *testing.T) {
 	if err != nil || len(changed) != 1 || changed[0] != Owned[0] {
 		t.Fatalf("refresh: %v %v; want only %s", changed, err, Owned[0])
 	}
-	if read(t, dir, RecordFile) != recordBefore || read(t, dir, ".reddington/modules.toml") != modulesBefore ||
-		read(t, dir, "programs/ex/ghidra_functions.txt") != listBefore {
+	if read(t, dir, RecordFile) != recordBefore || read(t, dir, "targets/base/modules.toml") != modulesBefore ||
+		read(t, dir, "targets/base/ex/ghidra_functions.txt") != listBefore {
 		t.Error("a refresh changed the record, the module file or the program's Ghidra list")
 	}
-	if _, err := os.Stat(filepath.Join(dir, "programs", "ex", "src", ".gitkeep")); err != nil {
+	if _, err := os.Stat(filepath.Join(dir, "targets", "base", "ex", "src", ".gitkeep")); err != nil {
 		t.Error("a refresh removed the program's source folder")
 	}
 }
 
-// TestARecordWhoseProgramPrefixLeavesProgramsIsRefused keeps a refresh inside programs/.
+// TestARecordWhoseProgramPrefixLeavesProgramsIsRefused keeps a program's folder inside targets/.
 func TestARecordWhoseProgramPrefixLeavesProgramsIsRefused(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "out")
 	if _, err := Write(dir, twoPrograms(t)); err != nil {
@@ -159,7 +163,7 @@ func TestTheSecondProgramIsRefusedByThePublicCheck(t *testing.T) {
 	if out, code := check(); code != 0 {
 		t.Fatalf("public-check on the new project: exit %d\n%s", code, out)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "programs", "ex", "notes.txt"), expansion, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "targets", "base", "ex", "notes.txt"), expansion, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if out, code := check(); code != 1 || !strings.Contains(out, "original exe") {
@@ -175,7 +179,7 @@ func TestASurveyKeepsAProgramOnlyWhenItsFolderHoldsIt(t *testing.T) {
 	if _, err := Write(dir, twoPrograms(t)); err != nil {
 		t.Fatal(err)
 	}
-	old, err := survey.Unmarshal([]byte(read(t, dir, ".reddington/modules.toml")))
+	old, err := survey.Unmarshal([]byte(read(t, dir, "targets/base/modules.toml")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,13 +206,13 @@ func TestASurveyKeepsAProgramOnlyWhenItsFolderHoldsIt(t *testing.T) {
 	if _, err := Write(sub, o); err != nil {
 		t.Fatalf("a program in a subfolder: %v", err)
 	}
-	if old, err = survey.Unmarshal([]byte(read(t, sub, ".reddington/modules.toml"))); err != nil {
+	if old, err = survey.Unmarshal([]byte(read(t, sub, "targets/base/modules.toml"))); err != nil {
 		t.Fatal(err)
 	}
 	ex.File = "LOA/EXPANSION.EXE"
 	nested := survey.Merge(old, "GAME.EXE", []survey.Module{game, ex})
 	if len(nested.Dropped) != 0 || len(nested.Modules) != 2 || nested.Modules[1].Compiler != "msvc-6.0-8168" ||
-		nested.Modules[1].Sources != "programs/ex/src/**/*.cpp" {
+		nested.Modules[1].Sources != "targets/base/ex/src/**/*.cpp" {
 		t.Errorf("a survey of a folder with the program in a subfolder: %+v", nested)
 	}
 }
@@ -250,55 +254,66 @@ func TestWhatCannotBeASecondProgramIsRefused(t *testing.T) {
 }
 
 // TestEachProgramIsCountedOnItsOwn counts a two-program repository whose programs have a matched function at the same
-// address and curated tables: the report counts one in each program, and the overall figure the target's alone.
+// address and curated tables: each program's report counts its own.
 func TestEachProgramIsCountedOnItsOwn(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "out")
 	if _, err := Write(dir, twoPrograms(t)); err != nil {
 		t.Fatal(err)
 	}
-	for name, body := range map[string]string{
-		"src/gm_00401000.cpp":             "// 0x00401000 MATCH flags=/O2 size=32\nvoid f() {}\n",
-		"programs/ex/src/ex_00401000.cpp": "// 0x00401000 MATCH flags=/O2 size=64\nvoid g() {}\n",
-		"tables/functions.csv": "address,end,size,kind,name\n0x00401000,0x00401020,32,program,fn_00401000\n" +
+	putFiles(t, dir, map[string]string{
+		"targets/base/gm/src/gm_00401000.cpp": "// 0x00401000 MATCH flags=/O2 size=32\nvoid f() {}\n",
+		"targets/base/ex/src/ex_00401000.cpp": "// 0x00401000 MATCH flags=/O2 size=64\nvoid g() {}\n",
+		"targets/base/gm/tables/functions.csv": "address,end,size,kind,name\n0x00401000,0x00401020,32,program,fn_00401000\n" +
 			"0x00401020,0x00409000,32736,program,fn_00401020\n0x00409000,0x0040a000,4096,program,fn_00409000\n",
-		"programs/ex/tables/functions.csv": "address,end,size,kind,name\n0x00401000,0x00401040,64,program,fn_00401000\n" +
+		"targets/base/ex/tables/functions.csv": "address,end,size,kind,name\n0x00401000,0x00401040,64,program,fn_00401000\n" +
 			"0x00401040,0x00406000,20416,program,fn_00401040\n",
-	} {
-		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, filepath.FromSlash(name))), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(dir, filepath.FromSlash(name)), []byte(body), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	out := filepath.Join(t.TempDir(), "progress.json")
-	if _, errs, code := toolIn(t, dir, "progress", "--output", out, "--commit", "abc", "--generated", "now"); code != 0 {
+	})
+	out := t.TempDir()
+	if _, errs, code := toolIn(t, dir, "progress", "--output", filepath.Join(out, "progress.json"), "--commit", "abc",
+		"--generated", "now"); code != 0 {
 		t.Fatalf("progress: exit %d\n%s", code, errs)
 	}
-	raw, err := os.ReadFile(out)
-	if err != nil {
+	for prefix, want := range map[string]float64{"gm": 32, "ex": 64} {
+		raw, err := os.ReadFile(filepath.Join(out, "targets", "base", prefix, "progress.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var report struct {
+			Overall map[string]any `json:"overall"`
+		}
+		if err := json.Unmarshal(raw, &report); err != nil {
+			t.Fatal(err)
+		}
+		if got := report.Overall["matched_bytes"]; got != want {
+			t.Errorf("%s counts %v matched bytes; want %v", prefix, got, want)
+		}
+	}
+}
+
+// TestAddGivesARepositoryANewVersion adds a program to a version that the repository does not have yet.
+func TestAddGivesARepositoryANewVersion(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "out")
+	if _, err := Write(dir, twoPrograms(t)); err != nil {
 		t.Fatal(err)
 	}
-	var report map[string]any
-	if err := json.Unmarshal(raw, &report); err != nil {
-		t.Fatal(err)
+	next := twoPrograms(t).Programs[0]
+	next.Target.SHA256 = strings.Repeat("d", 64)
+	a := Addition{Version: "1.1", VersionTitle: "Version 1.1", Programs: []Program{next}}
+	folders, err := Add(dir, a)
+	if err != nil || len(folders) != 1 || folders[0] != "targets/1.1/ex" {
+		t.Fatalf("add: %v %v", folders, err)
 	}
-	programs, _ := report["programs"].(map[string]any)
-	rows, _ := programs["rows"].([]any)
-	matched := map[string]float64{}
-	for _, r := range rows {
-		row := r.(map[string]any)
-		matched[row["file"].(string)], _ = row["matched_bytes"].(float64)
+	if got := read(t, dir, "targets/1.1/modules.toml"); !strings.Contains(got, "targets/1.1/ex/src/**/*.cpp") {
+		t.Errorf("the new version's module file:\n%s", got)
 	}
-	if matched["GAME.EXE"] != 32 || matched["EXPANSION.EXE"] != 64 {
-		t.Errorf("the programs' matched bytes are %v; want GAME.EXE 32 and EXPANSION.EXE 64", matched)
+	if out, errs, code := toolIn(t, dir, "function-list", "--check"); code != 0 {
+		t.Errorf("function-list: exit %d\n%s%s", code, out, errs)
 	}
-	overall := func(r map[string]any, key string) float64 {
-		o, _ := r["overall"].(map[string]any)
-		v, _ := o[key].(float64)
-		return v
+	record := read(t, dir, RecordFile)
+	if _, err := Add(dir, a); err == nil {
+		t.Error("the same program was added twice")
 	}
-	if got := overall(report, "matched_bytes"); got != 32 {
-		t.Errorf("the target's own run counts %v matched bytes; want 32, its source alone", got)
+	if read(t, dir, RecordFile) != record {
+		t.Error("a refused addition changed the record")
 	}
 }

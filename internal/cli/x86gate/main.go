@@ -30,6 +30,10 @@ import (
 var Program = "reddington-x86gate"
 
 func run(args []string, stdout, stderr io.Writer, runner gate.Runner) int {
+	// A command may move to the repository's top; go back for a caller that lives on.
+	if wd, err := os.Getwd(); err == nil {
+		defer func() { _ = os.Chdir(wd) }()
+	}
 	if cliargs.Handle(args, helpTable(), stdout) {
 		return 0
 	}
@@ -111,12 +115,23 @@ type common struct {
 	maxMasked                                                       *int
 	strictPaths, fromNames, fromHeader, movedBlocks, suggestSymbols *bool
 	includeDirs, importLibs                                         *[]string
+	// solved and donors are the list flags of port and rounds that name files; nil in the other commands.
+	solved, donors *[]string
+	// paths are the string flags that name a file or folder, by setting key.
+	paths map[string]*string
+}
+
+// pathFlag declares a flag that names a file or folder, so that placeGate reads it from where the person stands.
+func (c *common) pathFlag(spec settings.Spec) *string {
+	p := c.set.String(spec)
+	c.paths[spec.Key] = p
+	return p
 }
 
 // addCommon declares the shared settings on fs. The caller adds its own and calls parse.
 func addCommon(fs *flag.FlagSet) *common {
 	set := settings.New(fs, settings.ProcessEnv)
-	return &common{
+	c := &common{
 		set:             set,
 		includeDirs:     set.List(settings.X86IncludeDirs),
 		importLibs:      set.List(settings.X86ImportLibs),
@@ -138,6 +153,9 @@ func addCommon(fs *flag.FlagSet) *common {
 		suggestSymbols:  set.Bool(settings.X86SuggestSymbols),
 		symbolsFile:     set.String(settings.X86SymbolsFile),
 	}
+	c.paths = map[string]*string{settings.X86Target.Key: c.target, settings.X86Functions.Key: c.functions,
+		settings.X86CompilerDir.Key: c.compilerDir, settings.X86SymbolsFile.Key: c.symbolsFile}
+	return c
 }
 
 // namedFlag is a string flag that must be set, with the name to report when it is not.
@@ -149,6 +167,9 @@ type namedFlag struct {
 // parse reads the flags and checks the arguments every mode needs. extraRequired are further flags that must be set.
 func parse(fs *flag.FlagSet, args []string, c *common, extraRequired ...namedFlag) error {
 	if err := c.set.Parse(args); err != nil {
+		return err
+	}
+	if err := placeGate(c); err != nil {
 		return err
 	}
 	if fs.NArg() != 0 {
@@ -224,7 +245,7 @@ func runSingle(args []string, stdout, stderr io.Writer, runner gate.Runner) int 
 	fs.SetOutput(io.Discard)
 	c := addCommon(fs)
 	function := c.set.String(settings.X86Function)
-	flagsFile := c.set.String(settings.X86FlagsFile)
+	flagsFile := c.pathFlag(settings.X86FlagsFile)
 	if err := parse(fs, args, c, namedFlag{"--function", function}); err != nil {
 		return usageError(stderr, err.Error())
 	}

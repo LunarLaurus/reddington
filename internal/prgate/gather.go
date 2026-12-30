@@ -55,8 +55,16 @@ func compiled(name string) bool {
 	return ext == ".c" || ext == ".cpp"
 }
 
-func inScope(name string) bool {
-	return strings.HasPrefix(name, "src/") || strings.HasPrefix(name, "include/")
+// sourceFolder is the folder of the sources that the list declares: the folder beside a program's own list, else src.
+func sourceFolder(functions string) string {
+	if dir := path.Dir(functions); strings.HasPrefix(dir, "targets/") || strings.HasPrefix(dir, "shared/") {
+		return dir + "/src"
+	}
+	return "src"
+}
+
+func inScope(name, src string) bool {
+	return strings.HasPrefix(name, src+"/") || strings.HasPrefix(name, "include/")
 }
 
 // Gather reads the base commit and the head commit of a pull request from the clone and works out what to gate. Nothing
@@ -74,11 +82,12 @@ func Gather(ctx context.Context, clone *repoclone.Clone, base, head string, list
 	if err != nil {
 		return nil, err
 	}
-	job := &Job{Refusals: refusedChanges(changes, since)}
+	src := sourceFolder(lists.Functions)
+	job := &Job{Refusals: refusedChanges(changes, since, src)}
 	if len(job.Refusals) > 0 {
 		return job, nil
 	}
-	job.Base, job.Head, err = trees(ctx, clone, base, changes)
+	job.Base, job.Head, err = trees(ctx, clone, base, src, changes)
 	var refused *refusedError
 	switch {
 	case errors.As(err, &refused):
@@ -105,12 +114,12 @@ func Gather(ctx context.Context, clone *repoclone.Clone, base, head string, list
 			return nil, err
 		}
 	}
-	job.claim(append(functions, open...), changes)
+	job.claim(append(functions, open...), changes, src)
 	return job, nil
 }
 
 // refusedChanges lists what the pull request changes that no contributor may change.
-func refusedChanges(changes, since []repoclone.Entry) []string {
+func refusedChanges(changes, since []repoclone.Entry, src string) []string {
 	moved := map[string]string{}
 	for _, c := range since {
 		moved[c.Path] = c.Blob
@@ -120,8 +129,8 @@ func refusedChanges(changes, since []repoclone.Entry) []string {
 		switch {
 		case !repoclone.ValidPath(c.Path):
 			out = append(out, "a changed file has a path the verifier does not accept")
-		case !inScope(c.Path):
-			out = append(out, "`"+c.Path+"` is outside src/ and include/")
+		case !inScope(c.Path, src):
+			out = append(out, "`"+c.Path+"` is outside "+src+"/ and include/")
 		case c.Mode != "100644" && c.Mode != "100755" && c.Mode != "000000":
 			out = append(out, "`"+c.Path+"` is a link or a submodule, not a file")
 		case strings.EqualFold(path.Ext(c.Path), ".asm"):
@@ -142,9 +151,9 @@ type refusedError struct{ reason string }
 
 func (e *refusedError) Error() string { return e.reason }
 
-// trees reads src/ and include/ of the base commit and applies the pull request's changes to a copy.
-func trees(ctx context.Context, clone *repoclone.Clone, base string, changes []repoclone.Entry) (Tree, Tree, error) {
-	listed, err := clone.Tree(ctx, base, treescope.Dirs...)
+// trees reads the sources and include/ of the base commit and applies the pull request's changes to a copy.
+func trees(ctx context.Context, clone *repoclone.Clone, base, src string, changes []repoclone.Entry) (Tree, Tree, error) {
+	listed, err := clone.Tree(ctx, base, treescope.Folders(src+"/")...)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -206,10 +215,10 @@ func readList(ctx context.Context, clone *repoclone.Clone, commit, name string, 
 // declared is one header of one source.
 type declared struct{ source, state string }
 
-func index(tree Tree) map[uint32][]declared {
+func index(tree Tree, src string) map[uint32][]declared {
 	names := make([]string, 0, len(tree))
 	for name := range tree {
-		if strings.HasPrefix(name, "src/") && compiled(name) {
+		if strings.HasPrefix(name, src+"/") && compiled(name) {
 			names = append(names, name)
 		}
 	}
@@ -237,7 +246,7 @@ func pick(listed string, all []declared) declared {
 }
 
 // claim fills Claims, the lists and the refusals that need the headers.
-func (job *Job) claim(functions []gate.Function, changes []repoclone.Entry) {
+func (job *Job) claim(functions []gate.Function, changes []repoclone.Entry, src string) {
 	byAddress := map[uint32]gate.Function{}
 	for _, f := range functions {
 		if _, seen := byAddress[f.Address]; !seen {
@@ -248,7 +257,7 @@ func (job *Job) claim(functions []gate.Function, changes []repoclone.Entry) {
 	if d := headersDigest(job.Head, changes); d != "" {
 		job.Digests = append(job.Digests, d)
 	}
-	before, after := index(job.Base), index(job.Head)
+	before, after := index(job.Base, src), index(job.Head, src)
 	changed := map[string]bool{}
 	// A changed header file can change what any source compiles to, so every matched function is gated again.
 	all := false

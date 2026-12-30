@@ -3,8 +3,10 @@ package x86gate
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,6 +15,7 @@ import (
 	"reddington/internal/adapters/x86/gate"
 	"reddington/internal/adapters/x86/pe"
 	"reddington/internal/adapters/x86/twins"
+	"reddington/internal/layout"
 )
 
 // twinSources are the matched functions the twin passes rewrite from, with the switches each was matched under, by
@@ -53,7 +56,7 @@ func (t *twinSources) addDonors(specs []string) error {
 		if err != nil {
 			return fmt.Errorf("%s: %w", target, err)
 		}
-		fns, err := gate.LoadFunctions(filepath.Join(dir, ".reddington", "functions.toml"), "")
+		fns, err := donorFunctions(dir)
 		if err != nil {
 			return err
 		}
@@ -62,6 +65,32 @@ func (t *twinSources) addDonors(specs []string) error {
 		}
 	}
 	return nil
+}
+
+// donorFunctions reads the matched functions of the project in dir: of every program that has a list, when its record has
+// [[version]] entries. The sources of the lists are relative to dir.
+func donorFunctions(dir string) ([]gate.Function, error) {
+	record, _, err := layout.Load(dir)
+	if err != nil {
+		return nil, err
+	}
+	var all []gate.Function
+	read := 0
+	for _, u := range record.Units() {
+		list := filepath.Join(dir, filepath.FromSlash(u.List("functions.toml")))
+		if _, err := os.Stat(list); errors.Is(err, fs.ErrNotExist) && len(record.Versions) > 0 {
+			continue // a program with nothing matched yet
+		}
+		fns, err := gate.LoadFunctions(list, "")
+		if err != nil {
+			return nil, err
+		}
+		all, read = append(all, fns...), read+1
+	}
+	if read == 0 {
+		return nil, fmt.Errorf("%s holds no function list", dir)
+	}
+	return all, nil
 }
 
 // twinTargets reads the target and returns its image and the table's functions.

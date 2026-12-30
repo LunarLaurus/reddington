@@ -184,11 +184,11 @@ func runRegress(args []string, stdout, stderr io.Writer, runner gate.Runner) int
 	c := addCommon(fs)
 	jobs := c.set.Int(settings.X86Jobs)
 	asJSON := c.set.Bool(settings.X86JSON)
-	table := c.set.String(settings.X86CSV)
-	inlineTable := c.set.String(settings.X86InlineCSV)
-	failsTable := c.set.String(settings.X86FailsCSV)
-	scoreTable := c.set.String(settings.X86Scores)
-	expectMoved := c.set.String(settings.X86ExpectMoved)
+	table := c.pathFlag(settings.X86CSV)
+	inlineTable := c.pathFlag(settings.X86InlineCSV)
+	failsTable := c.pathFlag(settings.X86FailsCSV)
+	scoreTable := c.pathFlag(settings.X86Scores)
+	expectMoved := c.pathFlag(settings.X86ExpectMoved)
 	if err := parse(fs, args, c); err != nil {
 		return usageError(stderr, err.Error())
 	}

@@ -161,6 +161,9 @@ func (p *Project) Report(everything []entry, ghidra []int, commit, generated str
 		ranges = append(ranges, []any{va, matched[va]})
 	}
 	programFunctions := len(program)
+	if code != nil { // the tables name thunks and run-time code: the headline counts the main line's functions, as its bytes do
+		programFunctions = summary.ProgramFunctions
+	}
 	pctFunctions := 0.0
 	if programFunctions != 0 {
 		pctFunctions = 100.0 * float64(summary.Matched) / float64(programFunctions)
@@ -180,7 +183,7 @@ func (p *Project) Report(everything []entry, ghidra []int, commit, generated str
 	data := Obj{{"schema", schema}, {"site", site}, {"generated", generated}, {"commit", commit}, {"overall", overall},
 		{"bands", bandRows}, {"flags", flagRows}, {"ranges", ranges},
 		{"regions", Obj{
-			{"program", Obj{{"start", first(program)}, {"end", p.LibraryStart}, {"functions", programFunctions}}},
+			{"program", Obj{{"start", first(program)}, {"end", p.LibraryStart}, {"functions", len(program)}}},
 			{"library", Obj{{"start", p.LibraryStart}, {"end", p.LibraryEnd}, {"functions", len(library)}}},
 			{"thunks", Obj{{"start", first(thunks)}, {"functions", len(thunks)}}},
 		}}}
@@ -332,7 +335,11 @@ func (p *Project) moduleReport(entries []entry, code *CodeMap) []reportModule {
 		source := ""
 		if have && srcRoot != "" {
 			rel, _ := filepath.Rel(srcRoot, e.Path)
-			source = "src/" + filepath.ToSlash(rel)
+			folder := p.srcPath
+			if folder == "" {
+				folder = "src"
+			}
+			source = folder + "/" + filepath.ToSlash(rel)
 		}
 		state := 0
 		if have {
@@ -456,8 +463,14 @@ func git(root string, args ...string) string {
 // counted like the main line: the files src/PREFIX_*.c and .cpp. A function's size is the one known today, because early header lines
 // had none. A function that is too short is not counted, as in the total. Empty outside a git checkout.
 func (p *Project) History(root string, sizes map[int]int) []any {
+	return p.history(root, []string{"src"}, sizes)
+}
+
+// history is History over the source folders a program has had, relative to root.
+func (p *Project) history(root string, folders []string, sizes map[int]int) []any {
 	var commits [][2]string
-	for _, line := range headers.Lines(git(root, "log", "--first-parent", "--reverse", "--format=%H %cI", "--", "src")) {
+	log := append([]string{"log", "--first-parent", "--reverse", "--format=%H %cI", "--"}, folders...)
+	for _, line := range headers.Lines(git(root, log...)) {
 		if f := strings.Fields(line); len(f) == 2 {
 			commits = append(commits, [2]string{f[0], f[1]})
 		}
@@ -477,7 +490,9 @@ func (p *Project) History(root string, sizes map[int]int) []any {
 		found := map[int]bool{}
 		grep := []string{"grep", "-hE", "^// *0x[0-9a-fA-F]{8} +MATCH", c[0], "--"}
 		for _, pattern := range p.gatedPatterns() {
-			grep = append(grep, "src/"+pattern)
+			for _, folder := range folders {
+				grep = append(grep, folder+"/"+pattern)
+			}
 		}
 		for _, line := range headers.Lines(git(root, grep...)) {
 			h := headers.Parse(line)

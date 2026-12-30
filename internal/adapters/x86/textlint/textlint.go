@@ -194,9 +194,11 @@ func Text(text string, space Range) []Finding {
 
 // Options say which project to read.
 type Options struct {
-	// Root is the project's folder; src, include, config and tables are below it.
+	// Root is the project's folder; include and config are below it.
 	Root      string
 	Addresses Range
+	// Src and Tables are the program's sources and tables below Root; empty means "src" and "tables".
+	Src, Tables string
 }
 
 // Report is what a whole project gave.
@@ -221,12 +223,13 @@ func Tree(o Options) (Report, error) {
 		return Report{}, err
 	}
 	o.Root = root
+	o.Src, o.Tables = cmp.Or(o.Src, "src"), cmp.Or(o.Tables, "tables")
 	l := &linter{Options: o, seen: map[string]bool{}}
 	if err := l.tables(); err != nil {
 		return Report{}, err
 	}
 	var report Report
-	for _, dir := range []string{"src", "include"} {
+	for _, dir := range []string{o.Src, "include"} {
 		err := filepath.WalkDir(filepath.Join(o.Root, dir), func(path string, d fs.DirEntry, err error) error {
 			if errors.Is(err, fs.ErrNotExist) {
 				return nil
@@ -345,7 +348,7 @@ func (l *linter) file(path, base string) ([]string, error) {
 
 // table reads tables/NAME as rows by column name; nil when the project has no such table.
 func (l *linter) table(name string) ([]map[string]string, error) {
-	f, err := os.Open(filepath.Join(l.Root, "tables", name)) //nolint:gosec // G304: the project's own table
+	f, err := os.Open(filepath.Join(l.Root, l.Tables, name)) //nolint:gosec // G304: the project's own table
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}

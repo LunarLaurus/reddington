@@ -331,6 +331,27 @@ func setValue(e *entry, value, from string) error {
 	return nil
 }
 
+// MapDefaults passes every string setting that was left at its default through place, by its key and default, and takes
+// what place gives. Call it after Parse: a command uses it to put a default file into the folder of the program it acts on.
+func (s *Set) MapDefaults(place func(key, value string) (string, error)) error {
+	for _, e := range s.entries {
+		if e.source != "default" || e.spec.Kind != KindString {
+			continue
+		}
+		f := e.fs.Lookup(e.name)
+		value, err := place(e.spec.Key, f.Value.String())
+		if err != nil {
+			return err
+		}
+		if value != f.Value.String() {
+			if err := f.Value.Set(value); err != nil {
+				return fmt.Errorf("setting %q: %w", e.spec.Key, err)
+			}
+		}
+	}
+	return nil
+}
+
 // Source says where a setting's value came from: "flag", "env NAME", a layer's name or "default".
 func (s *Set) Source(key string) string {
 	for _, e := range s.entries {

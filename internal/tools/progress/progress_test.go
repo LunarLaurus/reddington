@@ -56,7 +56,8 @@ func run(t *testing.T, o Options) (int, string, string) {
 }
 
 // The golden files are what the scaffold's Python tools/progress.py printed for the same project, so these tests hold the Go
-// port to the script's output.
+// port to the script's output. One figure differs on purpose: with tables, the headline function count of the report leaves
+// the import thunks and the run-time library out, as the byte count and the STATUS.md table always did.
 
 func TestTheCheckSaysEveryProblemTheScriptSaid(t *testing.T) {
 	root := copyTree(t, filepath.Join("testdata", "problems"))

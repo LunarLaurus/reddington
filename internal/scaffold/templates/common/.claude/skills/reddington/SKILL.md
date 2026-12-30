@@ -28,6 +28,16 @@ The first run of a new release of the client or of
 person changed; it names each one. `reddington refresh --check` says what it would write. Commit what it changed,
 with `.reddington/written.sha256`.
 
+## Where a program's files are
+
+`.reddington/scaffold.toml` says. With `[[version]]` entries, each program of each version has its own folder,
+`targets/<version>/<prefix>/`, with `src/`, `ghidra_functions.txt`, `tables/`, `functions.toml` and `open.toml`; a
+program whose bytes are the same in several versions is in `shared/<prefix>/`, shared headers are in `include/`, and the
+program files are in `orig/<version>/`. Run a gate command from inside the program's folder, and it takes that folder's
+lists and tables. Source paths in a list are written from the repository's top. Without versions the same files are at
+the top of the repository; `scaffold --migrate` moves them once a release switches it on, which is the maintainer's
+choice and not yours.
+
 ## Which command
 
 | You want to | Command |

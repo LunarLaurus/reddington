@@ -39,15 +39,16 @@ func runRounds(args []string, stdout, stderr io.Writer, runner gate.Runner) int 
 	fs := flag.NewFlagSet("reddington-x86gate rounds", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	c := addCommon(fs)
-	table := c.set.String(settings.X86Table)
-	out := c.set.String(settings.X86Out)
+	table := c.pathFlag(settings.X86Table)
+	out := c.pathFlag(settings.X86Out)
 	maxRounds := c.set.Int(settings.X86MaxRounds)
 	jobs := c.set.Int(settings.X86Jobs)
 	flagSets := c.set.List(settings.X86SwitchSets)
 	lifting := c.set.Bool(settings.X86Lift)
-	into := c.set.String(settings.X86Into)
+	into := c.pathFlag(settings.X86Into)
 	twinning := c.set.Bool(settings.X86Twins)
 	donors := c.set.List(settings.X86Donors)
+	c.donors = donors
 	if err := parse(fs, args, c, namedFlag{"--table", table}, namedFlag{"--out", out}); err != nil {
 		return usageError(stderr, "rounds: "+err.Error())
 	}

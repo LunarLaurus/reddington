@@ -21,6 +21,7 @@ import (
 	"reddington/internal/adapters/x86/ne"
 	"reddington/internal/adapters/x86/openlist"
 	"reddington/internal/adapters/x86/pe"
+	"reddington/internal/layout"
 	"reddington/internal/settings"
 )
 
@@ -61,6 +62,12 @@ func runOpen(args []string, stdout, stderr io.Writer) int {
 	if (*table != "") && (*ghidra != "") || (*table == "" && *ghidra == "" && *symbols == "") {
 		return usageError(stderr, "open needs one start source: --table (tables/functions.csv), --ghidra (a plain start list), "+
 			"or --symbols (a 16-bit program's .SYM file, with --target)")
+	}
+	if err := inProgram(set); err != nil {
+		return usageError(stderr, "open: "+err.Error())
+	}
+	if err := fillFromProgram(prefix, end, sourceDir); err != nil {
+		return usageError(stderr, "open: "+err.Error())
 	}
 	if err := fillFromRecord(*record, prefix, end); err != nil {
 		return usageError(stderr, "open: "+err.Error())
@@ -289,6 +296,28 @@ func finishOpen(path, text string, n int, check bool, stdout, stderr io.Writer) 
 	}
 	_, _ = fmt.Fprintf(stdout, "open: wrote %s, %d open functions\n", path, n)
 	return 0
+}
+
+// fillFromProgram sets, in a repository with [[version]] entries, the prefix, the code end and the source folder of the
+// program the command acts on where the flags left them empty.
+func fillFromProgram(prefix, end, sourceDir *string) error {
+	place, err := layout.Find(".")
+	if err != nil || len(place.Record.Versions) == 0 {
+		return err
+	}
+	unit, err := place.Select()
+	if err != nil {
+		return err
+	}
+	for _, f := range []struct {
+		into  *string
+		value string
+	}{{prefix, unit.File.Prefix}, {end, unit.File.CodeEnd}, {sourceDir, unit.Src()}} {
+		if *f.into == "" {
+			*f.into = f.value
+		}
+	}
+	return nil
 }
 
 // scaffoldRecord is the part of .reddington/scaffold.toml the open list reads.

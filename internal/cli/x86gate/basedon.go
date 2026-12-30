@@ -34,6 +34,9 @@ func runBasedon(args []string, stdout, stderr io.Writer) int {
 	if err := set.Parse(args); err != nil {
 		return fail(err)
 	}
+	if err := inProgram(set); err != nil {
+		return usageError(stderr, "basedon: "+err.Error())
+	}
 	if *target == "" || *table == "" || *list == "" || *out == "" {
 		return fail(fmt.Errorf("--target, --table, --functions and --out are required"))
 	}

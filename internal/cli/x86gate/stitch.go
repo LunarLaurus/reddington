@@ -19,8 +19,8 @@ func runStitch(args []string, stdout, stderr io.Writer, runner gate.Runner) int 
 	fs := flag.NewFlagSet("reddington-x86gate stitch", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	c := addCommon(fs)
-	out := c.set.String(settings.X86Out)
-	reportFile := c.set.String(settings.X86Report)
+	out := c.pathFlag(settings.X86Out)
+	reportFile := c.pathFlag(settings.X86Report)
 	fromZero := c.set.Bool(settings.X86FromZero)
 	if err := parse(fs, args, c, namedFlag{"--out", out}); err != nil {
 		return usageError(stderr, err.Error())

@@ -32,9 +32,10 @@ func runPort(args []string, stdout, stderr io.Writer, runner gate.Runner) int {
 	fs := flag.NewFlagSet("reddington-x86gate port", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	c := addCommon(fs)
-	table := c.set.String(settings.X86Table)
-	out := c.set.String(settings.X86Out)
+	table := c.pathFlag(settings.X86Table)
+	out := c.pathFlag(settings.X86Out)
 	solved := c.set.List(settings.X86Solved)
+	c.solved = solved
 	prefix := c.set.String(settings.ScaffoldPrefix)
 	fail := func(err error) int { return usageError(stderr, "port: "+err.Error()) }
 	if err := parse(fs, args, c, namedFlag{"--table", table}, namedFlag{"--out", out}); err != nil {

@@ -48,6 +48,13 @@
   // The figures at the top, as [value, label] pairs. With the game's programs (.reddington/modules.toml) the game's own
   // code leads, and the other makers' programs follow apart; without them, the one program's code.
   function headline(data) {
+    var t = data.totals || (data.version && data.version.totals);
+    if (t) {
+      return [[percent(t.matched_pct_bytes), 'of ' + (data.version ? 'this version\'s' : 'all versions\'') +
+          ' code matched, by bytes'],
+        [number(t.matched) + ' of ' + number(t.functions), 'functions matched'],
+        [number(t.matched_bytes) + ' of ' + number(t.bytes), 'bytes matched']];
+    }
     var p = data.programs;
     if (!p) {
       var o = data.overall;
@@ -453,7 +460,7 @@
     var dialog = document.getElementById('file');
     document.getElementById('file-close').addEventListener('click', function () { dialog.close(); });
     dialog.addEventListener('click', function (event) { if (event.target === dialog) { dialog.close(); } });
-    dialog.addEventListener('close', function () { window.history.replaceState(null, '', window.location.pathname); });
+    dialog.addEventListener('close', function () { window.history.replaceState(null, '', window.location.pathname + window.location.search); });
 
     var asked = /^#file=(.+)$/.exec(window.location.hash);
     var name = asked && decodeURIComponent(asked[1]);
@@ -629,8 +636,109 @@
     node.hidden = false;
   }
 
+  // The rows of one version's table, as text cells: its programs, then those not started. A link names the program's page.
+  function fileRows(block) {
+    return block.files.map(function (f) {
+      return { prefix: f.prefix, cells: [f.title + (f.shared ? ' (shared)' : ''), f.compiler,
+        number(f.matched) + ' of ' + number(f.functions), number(f.matched_bytes) + ' of ' + number(f.bytes),
+        percent(f.matched_pct_bytes)] };
+    }).concat(block.not_started.map(function (p) {
+      return { prefix: null, cells: [p.file, '', 'not started', '0 of ' + number(p.bytes), percent(0)] };
+    }));
+  }
+
+  // One version's table. Only a repository with versions has it, so it is built here and not in the page's template.
+  function versionSection(block, linked) {
+    var section = el('section');
+    var heading = section.appendChild(el('h2'));
+    var address = '?version=' + encodeURIComponent(block.name);
+    if (linked) {
+      var own = el('a', block.title);
+      own.href = address;
+      heading.appendChild(own);
+    } else {
+      heading.textContent = 'Programs';
+    }
+    var t = block.totals;
+    section.appendChild(el('p', number(t.matched) + ' of ' + number(t.functions) + ' functions and ' +
+      number(t.matched_bytes) + ' of ' + number(t.bytes) + ' bytes matched (' + percent(t.matched_pct_bytes) + ').', 'note'));
+    var table = section.appendChild(el('table'));
+    var head = table.appendChild(el('thead')).appendChild(el('tr'));
+    ['Program', 'Compiler', 'Functions matched', 'Bytes matched', 'Share'].forEach(function (name, n) {
+      head.appendChild(el('th', name, n > 1 ? 'num' : null));
+    });
+    var body = table.appendChild(el('tbody'));
+    fileRows(block).forEach(function (r) {
+      var row = el('tr');
+      var first = row.appendChild(el('td', r.prefix ? null : r.cells[0]));
+      if (r.prefix) {
+        var page = el('a', r.cells[0]);
+        page.href = address + '&target=' + encodeURIComponent(r.prefix);
+        first.appendChild(page);
+      }
+      r.cells.slice(1).forEach(function (v, n) { row.appendChild(el('td', v, n ? 'num' : null)); });
+      body.appendChild(row);
+    });
+    return section;
+  }
+
+  // The page's subtitle names every compiler of the versions shown; the template knows only one.
+  function subtitle(data, blocks) {
+    var names = [];
+    blocks.forEach(function (b) {
+      b.files.forEach(function (f) { if (names.indexOf(f.compiler) < 0) { names.push(f.compiler); } });
+    });
+    var last = names.pop();
+    var list = names.length ? names.join(', ') + ' and ' + last : last;
+    var site = data.site || {};
+    var about = [site.publisher, site.build].filter(Boolean).join(', ');
+    return (about ? about + '. ' : '') + 'A work in progress: C and C++ that compiles to the original bytes with ' + list + '.';
+  }
+
+  // What the totals of the versions shown count, where that is not plain from the figures.
+  function totalNotes(data, blocks) {
+    var notes = [];
+    if (data.shared) {
+      notes.push('A program that several versions ship is counted once in the totals above, so the versions do not add ' +
+        'up to them.');
+    }
+    if (blocks.some(function (b) { return b.not_started.length; })) {
+      notes.push('Function totals leave out the programs not started; byte totals count them.');
+    }
+    return notes;
+  }
+
+  function backLink(heading, text, address) {
+    var back = el('a', text);
+    back.href = address;
+    heading.parentNode.appendChild(el('p')).appendChild(back);
+  }
+
+  // The landing view, or one version's view: the totals and the tables. The other sections belong to one program's page.
+  function renderVersions(data) {
+    var blocks = data.versions || [data.version];
+    document.querySelector('header .sub').textContent = subtitle(data, blocks);
+    if (data.version) {
+      var heading = document.querySelector('h1');
+      heading.textContent += ': ' + data.version.title;
+      backLink(heading, 'All versions', window.location.pathname);
+    }
+    renderSummary(data);
+    var after = document.getElementById('summary');
+    var parts = totalNotes(data, blocks).map(function (note) { return el('p', note, 'note'); })
+      .concat(blocks.map(function (b) { return versionSection(b, !data.version); }));
+    var next = after.nextSibling;
+    parts.forEach(function (node) { after.parentNode.insertBefore(node, next); });
+    if (data.version) { renderPrograms(data); }
+    renderMeta(data);
+    SECTIONS.slice(1).forEach(function (name) {
+      if (!(data.version && name === 'programs')) { document.getElementById(name + '-section').hidden = true; }
+    });
+  }
+
   // Draws every section of the page from a report.
   function render(data) {
+    if (data.versions || data.version) { renderVersions(data); return; }
     renderSummary(data);
     renderStates(data);
     renderPrograms(data);
@@ -645,14 +753,40 @@
     renderMeta(data);
   }
 
-  var api = {headline: headline, stateRows: stateRows, stateText: stateText, programRows: programRows, segmentRows: segmentRows, render: render, SECTIONS: SECTIONS};
+  // One program's own page: its name, version and compiler at the head, the way back, and its further files beside its
+  // report.
+  function aboutTarget(data, folder) {
+    data.function_files = (data.function_files || []).map(function (name) { return folder + name; });
+    var heading = document.querySelector('h1');
+    var about = data.target;
+    heading.textContent += ': ' + about.title;
+    document.querySelector('header .sub').textContent = 'Version ' + about.version + ', matched with ' + about.compiler + '.';
+    backLink(heading, 'All programs of this version', '?version=' + encodeURIComponent(about.version));
+  }
+
+  var api = {aboutTarget: aboutTarget, headline: headline, fileRows: fileRows, stateRows: stateRows, stateText: stateText,
+    programRows: programRows, segmentRows: segmentRows, render: render, SECTIONS: SECTIONS};
   if (typeof module !== 'undefined' && module.exports) { module.exports = api; return; } // a test, not a browser
 
-  fetch('progress.json')
+  // ?version=NAME opens one version's page and &target=PREFIX one program's: its report lies below targets/, with its
+  // further files beside it.
+  function asked(key) {
+    var found = new RegExp('[?&]' + key + '=([A-Za-z0-9_-][A-Za-z0-9._-]*)').exec(window.location.search);
+    return found ? found[1] : '';
+  }
+  var version = asked('version');
+  var target = version && asked('target');
+  var folder = version ? 'targets/' + version + '/' + (target ? target + '/' : '') : '';
+
+  fetch(folder + 'progress.json')
     .then(function (response) {
-      if (!response.ok) { throw new Error('progress.json returned ' + response.status); }
+      if (!response.ok) { throw new Error(folder + 'progress.json returned ' + response.status); }
       return response.json();
     })
-    .then(render)
+    .then(function (data) {
+      if (target) { aboutTarget(data, folder); }
+      render(data);
+      if (target) { document.getElementById('programs-section').hidden = true; }
+    })
     .catch(function (error) { show('Could not load the progress data: ' + error.message); });
 }());

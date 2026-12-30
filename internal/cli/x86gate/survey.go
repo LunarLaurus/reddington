@@ -30,6 +30,9 @@ func runSurvey(args []string, stdout, stderr io.Writer) int {
 	if err := set.Parse(args); err != nil {
 		return usageError(stderr, "survey: "+err.Error())
 	}
+	if err := inProgram(set); err != nil {
+		return usageError(stderr, "survey: "+err.Error())
+	}
 	if *dir == "" || *target == "" {
 		return usageError(stderr, "survey needs --dir and --target")
 	}

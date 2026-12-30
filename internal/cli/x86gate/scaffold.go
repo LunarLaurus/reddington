@@ -35,16 +35,26 @@ func runScaffold(args []string, stdout, stderr io.Writer) int {
 	set.StringVar(&o.Flags, settings.ScaffoldFlags)
 	exeName := set.String(settings.X86ExeName)
 	programs := set.List(settings.ScaffoldPrograms)
+	set.StringVar(&o.Version, settings.ScaffoldGameVersion)
+	set.StringVar(&o.VersionTitle, settings.ScaffoldGameVersionTitle)
+	add := set.String(settings.ScaffoldAdd)
 	refresh := set.String(settings.X86Refresh)
+	migrate := set.String(settings.ScaffoldMigrate)
 	check := set.Bool(settings.X86Check)
 	if err := set.Parse(args); err != nil {
 		return usageError(stderr, "scaffold: "+err.Error())
+	}
+	if *migrate != "" {
+		return runMigrate(*migrate, stdout, stderr)
 	}
 	if *refresh != "" {
 		return runRefresh(*refresh, *check, stdout, stderr)
 	}
 	if *check {
 		return usageError(stderr, "scaffold: --check goes with --refresh DIR: it compares the project's files with the template")
+	}
+	if *add != "" {
+		return runAdd(*add, scaffold.Addition{Version: o.Version, VersionTitle: o.VersionTitle}, *programs, stdout, stderr)
 	}
 	if *out == "" || *target == "" || *compiler == "" || *ghidra == "" {
 		return usageError(stderr, "scaffold needs --out, --target, --compiler and --ghidra")
@@ -93,10 +103,59 @@ func runScaffold(args []string, stdout, stderr io.Writer) int {
 	_, _ = fmt.Fprintf(stdout, "scaffold: wrote %d files to %s (%s); %d Ghidra functions; code 0x%08x to 0x%08x, %d bytes "+
 		"from the first function\n", len(res.Files), *out, layer, len(o.Ghidra), o.Target.CodeStart, o.Target.CodeEnd,
 		res.CodeBytes)
-	for _, p := range o.Programs {
-		_, _ = fmt.Fprintf(stdout, "scaffold: program %s (%s) below programs/%s: %d Ghidra functions; code 0x%08x to 0x%08x\n",
-			p.Target.Name, p.Title, p.Prefix, len(p.Ghidra), p.Target.CodeStart, p.Target.CodeEnd)
+	version := o.Version
+	if version == "" {
+		version = "base"
 	}
+	for _, p := range o.Programs {
+		_, _ = fmt.Fprintf(stdout, "scaffold: program %s (%s) below targets/%s/%s: %d Ghidra functions; code 0x%08x to 0x%08x\n",
+			p.Target.Name, p.Title, version, p.Prefix, len(p.Ghidra), p.Target.CodeStart, p.Target.CodeEnd)
+	}
+	return 0
+}
+
+// migrateOn switches --migrate on. It goes on in the release that moves the workflows' pin to one that reads versions.
+const migrateOn = false
+
+// runMigrate moves the repository at dir into the version folders and lists what it moved.
+func runMigrate(dir string, stdout, stderr io.Writer) int {
+	if !migrateOn {
+		return usageError(stderr, "scaffold: --migrate is switched off until the next release: the workflows of a scaffolded "+
+			"project still download a release that cannot read the version folders, so a moved repository would fail its "+
+			"checks; nothing was moved")
+	}
+	moved, err := scaffold.Migrate(dir)
+	if err != nil {
+		return usageError(stderr, "scaffold: "+err.Error())
+	}
+	if moved == nil {
+		_, _ = fmt.Fprintln(stdout, "scaffold: the repository already has versions; nothing to move")
+		return 0
+	}
+	for _, m := range moved {
+		_, _ = fmt.Fprintf(stdout, "scaffold: moved %s to %s\n", m.From, m.To)
+	}
+	_, _ = fmt.Fprintf(stdout, "scaffold: %d moves; nothing is committed: read the changes, then commit them\n", len(moved))
+	return 0
+}
+
+// runAdd adds the programs that --program names to a version of the repository at dir.
+func runAdd(dir string, a scaffold.Addition, specs []string, stdout, stderr io.Writer) int {
+	if a.Version == "" || len(specs) == 0 {
+		return usageError(stderr, "scaffold: --add DIR needs --game-version and at least one --program")
+	}
+	for _, spec := range specs {
+		p, err := readProgram(spec)
+		if err != nil {
+			return usageError(stderr, "scaffold: --program "+spec+": "+err.Error())
+		}
+		a.Programs = append(a.Programs, p)
+	}
+	folders, err := scaffold.Add(dir, a)
+	if err != nil {
+		return usageError(stderr, "scaffold: "+err.Error())
+	}
+	_, _ = fmt.Fprintf(stdout, "scaffold: added %s\n", strings.Join(folders, ", "))
 	return 0
 }
 

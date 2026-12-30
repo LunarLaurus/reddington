@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"reddington/internal/layout"
 	"reddington/internal/tools/headers"
 	"reddington/internal/tools/scores"
 )
@@ -45,6 +46,17 @@ type Options struct {
 	Commit, Generated string
 	// PublishLimit is the largest file of the report (default: what the project's publishing step takes).
 	PublishLimit int
+	// unit is set for the run of one program of a repository with versions: the report speaks of it alone, for version.
+	unit    *layout.Unit
+	version string
+	// result, when set, takes the summary of the run.
+	result *Summary
+}
+
+// address reads an address written in hex, with or without 0x.
+func address(text string) (int, error) {
+	v, err := strconv.ParseInt(strings.TrimPrefix(strings.TrimPrefix(text, "0x"), "0X"), 16, 64)
+	return int(v), err
 }
 
 // Run counts, checks and reports. The exit is 0 when every file is sound and, with a STATUS.md to check, the numbers agree; 1
@@ -55,6 +67,15 @@ func Run(o Options, stdout, stderr io.Writer) int {
 		return 2
 	}
 	top := o.Root
+	if o.unit == nil && o.Src == "" && o.Ghidra == "" && o.Tables == "" {
+		versions, _, err := layout.Load(top)
+		if err != nil {
+			return fail(err)
+		}
+		if len(versions.Versions) > 0 {
+			return runVersions(o, versions, stdout, stderr)
+		}
+	}
 	record, err := LoadRecord(filepath.Join(top, ".reddington", "scaffold.toml"))
 	if err != nil {
 		return fail(err)
@@ -74,8 +95,8 @@ func Run(o Options, stdout, stderr io.Writer) int {
 		if text == "" {
 			return 0, false, nil
 		}
-		v, err := strconv.ParseInt(strings.TrimPrefix(strings.TrimPrefix(text, "0x"), "0X"), 16, 64)
-		return int(v), true, err
+		v, err := address(text)
+		return v, true, err
 	}
 	start, ok, err := hexOf(o.LibraryStart, "code_end")
 	if err != nil {
@@ -102,6 +123,13 @@ func Run(o Options, stdout, stderr io.Writer) int {
 		return fail(fmt.Errorf("--main-line is carve or union, not %q", mode))
 	}
 	site := project.Apply(record)
+	modulesPath := filepath.Join(top, ".reddington", "modules.toml")
+	if u := o.unit; u != nil { // the record's top values describe no program: the score table is read by this exe
+		for _, kv := range []KV{{"prefix", u.File.Prefix}, {"exe", u.File.Exe}, {"compiler", u.File.Compiler}, {"flags", u.File.Flags}} {
+			site.Set(kv.Key, kv.Value)
+		}
+		modulesPath, project.srcPath = filepath.Join(top, filepath.FromSlash(u.Modules())), u.Src()
+	}
 
 	src := o.Src
 	if src == "" {
@@ -131,7 +159,7 @@ func Run(o Options, stdout, stderr io.Writer) int {
 	if err != nil {
 		return fail(err)
 	}
-	modules, err := LoadModules(filepath.Join(top, ".reddington", "modules.toml"))
+	modules, err := LoadModules(modulesPath)
 	if err != nil {
 		return fail(err)
 	}
@@ -155,6 +183,9 @@ func Run(o Options, stdout, stderr io.Writer) int {
 		everything = kept
 	}
 	entries, summary := project.MainLine(everything, ghidra, code)
+	if o.result != nil {
+		defer func() { *o.result = summary }()
+	}
 	problems := append([]string(nil), summary.Problems...)
 	var own *Summary
 	var notes, tableRows []string
@@ -203,6 +234,7 @@ func Run(o Options, stdout, stderr io.Writer) int {
 		}
 		_, _ = fmt.Fprint(stdout, Text(summary, own, tableRows, notes, problems))
 	}
+	summary.Problems = problems
 	if o.Check && summary.Matched+summary.Open == 0 {
 		return 2
 	}
@@ -326,8 +358,16 @@ func (p *Project) writeReport(o Options, stderr io.Writer, src string, everythin
 			sizes[int(e.Header.VA)] = e.Header.Size
 		}
 	}
-	absSrc, _ := filepath.Abs(src)
-	data = append(data, KV{"history", p.History(filepath.Dir(absSrc), sizes)})
+	if u := o.unit; u != nil {
+		folders := []string{u.Src()}
+		if u.File.OldSrc != "" { // where the sources lay before the program had a folder of its own
+			folders = append(folders, u.File.OldSrc)
+		}
+		data = append(data, KV{"history", p.history(o.Root, folders, sizes)})
+	} else {
+		absSrc, _ := filepath.Abs(src)
+		data = append(data, KV{"history", p.History(filepath.Dir(absSrc), sizes)})
+	}
 	docs, err := Documents(o.Root)
 	if err != nil {
 		return err
@@ -336,6 +376,11 @@ func (p *Project) writeReport(o Options, stderr io.Writer, src string, everythin
 	programs, err := p.ProgramsReport(modules, o.Root, tablesProgram)
 	if err != nil {
 		return err
+	}
+	if u := o.unit; u != nil { // the programs list is the version's page, not one program's
+		data = append(data, KV{"target", Obj{{"version", o.version}, {"prefix", u.File.Prefix}, {"title", u.File.Title},
+			{"compiler", compilerName(u.File.Compiler)}}})
+		programs = nil
 	}
 	data = append(data, KV{"programs", programs})
 	if err := os.MkdirAll(filepath.Dir(o.Output), 0o755); err != nil { //nolint:gosec // G301: a folder of the project

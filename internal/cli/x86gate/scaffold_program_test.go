@@ -38,15 +38,15 @@ func TestScaffoldWritesASecondProgramFromProgram(t *testing.T) {
 	if code := run(args, &stdout, &stderr, gate.ExecRunner{}); code != 0 {
 		t.Fatalf("scaffold: exit %d, %s", code, stderr.String())
 	}
-	if !strings.Contains(stdout.String(), "program EXPANSION.EXE (The Expansion) below programs/ex: 2 Ghidra functions") {
+	if !strings.Contains(stdout.String(), "program EXPANSION.EXE (The Expansion) below targets/base/ex: 2 Ghidra functions") {
 		t.Errorf("the second program is not reported: %q", stdout.String())
 	}
-	modules, err := os.ReadFile(filepath.Join(out, ".reddington", "modules.toml"))
+	modules, err := os.ReadFile(filepath.Join(out, "targets", "base", "modules.toml"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(string(modules), "file = 'EXPANSION.EXE'") ||
-		!strings.Contains(string(modules), "sources = 'programs/ex/src/**/*.cpp'") {
+		!strings.Contains(string(modules), "sources = 'targets/base/ex/src/**/*.cpp'") {
 		t.Errorf("modules.toml does not name the second program:\n%s", modules)
 	}
 	stdout.Reset()
@@ -54,6 +54,14 @@ func TestScaffoldWritesASecondProgramFromProgram(t *testing.T) {
 		!strings.Contains(stdout.String(), "PASS: the template's 10 files are current") {
 		t.Fatalf("refresh --check of the new project: exit %d, %q %s",
 			code, stdout.String(), stderr.String())
+	}
+}
+
+func TestScaffoldMigrateIsSwitchedOff(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"scaffold", "--migrate", t.TempDir()}, &stdout, &stderr, gate.ExecRunner{}); code == 0 ||
+		!strings.Contains(stderr.String(), "switched off until the next release") {
+		t.Fatalf("exit %d, %q", code, stderr.String())
 	}
 }
 

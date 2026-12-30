@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"reddington/internal/cliargs"
+	"reddington/internal/layout"
 	"reddington/internal/settings"
 	"reddington/internal/tools/linkorder"
 	"reddington/internal/tools/publiccheck"
@@ -90,7 +91,20 @@ func runVerifyTarget(args []string, stdout, stderr io.Writer) int {
 }
 
 func runNext(args []string, stdout, stderr io.Writer) int {
-	return queue.Run(root(), args, stdout, stderr)
+	// With [[version]] entries the queue is one program's: the folder the command runs in, else the only one.
+	place, err := layout.Find(".")
+	if err == nil && len(place.Record.Versions) > 0 {
+		var unit layout.Unit
+		if unit, err = place.Select(); err == nil {
+			places := queue.Places{Config: unit.List("queue.toml"), Tables: unit.Tables(), Src: unit.Src()}
+			return queue.Run(place.Up, places, args, stdout, stderr)
+		}
+	}
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "next: %v\n", err)
+		return 2
+	}
+	return queue.Run(root(), queue.Root, args, stdout, stderr)
 }
 
 func runLinkOrder(args []string, stdout, stderr io.Writer) int {

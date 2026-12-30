@@ -30,9 +30,14 @@ type Module struct {
 	Compiler string
 }
 
-// FindModule reads .reddington/modules.toml below root and returns the module called file, in any case.
+// FindModule returns the module called file of .reddington/modules.toml below root.
 func FindModule(root, file string) (Module, error) {
-	data, err := os.ReadFile(filepath.Join(root, ".reddington", "modules.toml")) //nolint:gosec // G304: the project's module file
+	return FindModuleIn(filepath.Join(root, ".reddington", "modules.toml"), file)
+}
+
+// FindModuleIn reads the module file at modules and returns the module called file, in any case.
+func FindModuleIn(modules, file string) (Module, error) {
+	data, err := os.ReadFile(modules) //nolint:gosec // G304: the project's module file
 	if err != nil {
 		return Module{}, errors.New("no .reddington/modules.toml to read the module from")
 	}

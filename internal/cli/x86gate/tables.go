@@ -26,6 +26,9 @@ func runTables(args []string, stdout, stderr io.Writer) int {
 	if err := set.Parse(args); err != nil {
 		return usageError(stderr, "tables: "+err.Error())
 	}
+	if err := inProgram(set); err != nil {
+		return usageError(stderr, "tables: "+err.Error())
+	}
 	if fs.NArg() != 0 || *target == "" {
 		return usageError(stderr, "tables: give --target, the program to read")
 	}

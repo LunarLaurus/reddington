@@ -3,7 +3,7 @@
 "site": {"title":"Fix","prefix":"zz","exe":"ZZ.EXE","runtime_label":"Fix run-time"},
 "generated": "t",
 "commit": "c",
-"overall": {"matched":3,"matched_bytes":40,"open":0,"program_functions":12,"program_bytes":1044424,"matched_pct_bytes":0.003829862201557988,"matched_pct_functions":25.0,"basis":"reproduced"},
+"overall": {"matched":3,"matched_bytes":40,"open":0,"program_functions":10,"program_bytes":1044424,"matched_pct_bytes":0.003829862201557988,"matched_pct_functions":30.0,"basis":"reproduced"},
 "bands": [
 {"label":"1-16","total":3,"matched":1,"bytes_total":48,"bytes_matched":8},
 {"label":"17-32","total":6,"matched":2,"bytes_total":192,"bytes_matched":32},

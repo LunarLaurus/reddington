@@ -31,6 +31,9 @@ func runMap(args []string, stdout, stderr io.Writer) int {
 	if err := set.Parse(args); err != nil {
 		return usageError(stderr, "map: "+err.Error())
 	}
+	if err := inProgram(set); err != nil {
+		return usageError(stderr, "map: "+err.Error())
+	}
 	if *target == "" || *compiler == "" {
 		return usageError(stderr, "map needs --target and --compiler")
 	}

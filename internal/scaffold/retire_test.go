@@ -9,16 +9,14 @@ import (
 	"testing"
 )
 
-const programScript = "programs/ex/tools/progress.py"
-
-var oldScripts = []string{programScript, "tools/function_list.py", "tools/progress.py", "tools/public_check.py",
+var oldScripts = []string{"tools/function_list.py", "tools/progress.py", "tools/public_check.py",
 	"tools/publish_pages.py"}
 
-// olderProject is a two-program project as an earlier version left it: the retired scripts are present and recorded.
+// olderProject is a project as an earlier version left it: the retired scripts are present and recorded.
 func olderProject(t *testing.T) string {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "out")
-	if _, err := Write(dir, twoPrograms(t)); err != nil {
+	if _, err := Write(dir, options(t, "msvc-6.0-8168")); err != nil {
 		t.Fatal(err)
 	}
 	recorded := parseWritten([]byte(read(t, dir, WrittenFile)))
@@ -50,9 +48,6 @@ func TestARefreshRemovesTheScriptsReddingtonWrote(t *testing.T) {
 				t.Errorf("check=%v: %s present: %v", check, name, there(dir, name))
 			}
 		}
-	}
-	if there(dir, "programs/ex/tools") {
-		t.Error("the program's empty tools folder is left")
 	}
 	if s := read(t, dir, WrittenFile); strings.Contains(s, ".py") {
 		t.Errorf("the record still lists a script:\n%s", s)
@@ -101,7 +96,7 @@ func TestAScriptAProjectsOwnFileNamesStays(t *testing.T) {
 func TestAForcedRefreshRemovesOnlyUneditedScripts(t *testing.T) {
 	dir := olderProject(t)
 	putFiles(t, dir, map[string]string{"tools/public_check.py": "mine\n"})
-	want := []string{programScript, "tools/function_list.py", "tools/progress.py", "tools/publish_pages.py"}
+	want := []string{"tools/function_list.py", "tools/progress.py", "tools/publish_pages.py"}
 	for _, check := range []bool{true, false} {
 		changed, err := Refresh(dir, check)
 		if err != nil || !slices.Equal(changed, want) {

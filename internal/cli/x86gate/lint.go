@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"reddington/internal/adapters/x86/textlint"
+	"reddington/internal/layout"
 	"reddington/internal/settings"
 )
 
@@ -43,7 +44,20 @@ func runLint(args []string, stdout, stderr io.Writer) int {
 	if fs.NArg() == 1 {
 		root = fs.Arg(0)
 	}
-	report, err := textlint.Tree(textlint.Options{Root: root, Addresses: space})
+	options := textlint.Options{Root: root, Addresses: space}
+	// With [[version]] entries the sources and tables are those of one program: the folder named or run in, else the only one.
+	place, err := layout.Find(root)
+	if err != nil {
+		return usageError(stderr, "lint: "+err.Error())
+	}
+	if len(place.Record.Versions) > 0 {
+		unit, err := place.Select()
+		if err != nil {
+			return usageError(stderr, "lint: "+err.Error())
+		}
+		options.Root, options.Src, options.Tables = place.Up, unit.Src(), unit.Tables()
+	}
+	report, err := textlint.Tree(options)
 	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "lint: %v\n", err)
 		return 1
