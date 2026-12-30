@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"reddington/internal/adapters/x86/object"
 	"reddington/internal/adapters/x86/omf"
 )
 
@@ -80,6 +81,13 @@ type Config struct {
 	lines bool
 }
 
+// WithLines is cfg asking the compiler for line numbers as well, where the gate knows the switch for it. They change no
+// code. The switch is added after the source's own switches are checked, so no source may name it.
+func (c Config) WithLines() Config {
+	c.lines = true
+	return c
+}
+
 // Verdict is the result of a comparison.
 type Verdict struct {
 	// Same is true when every unmasked byte matches and the masked count is within the limit.
@@ -110,6 +118,10 @@ type Verdict struct {
 	// Distance says how far a non-matching function is from the target. It is nil for a match and when the function was not
 	// found, so there was nothing to measure.
 	Distance *Distance
+	// Wrong and Lines guide a search on a 16-bit program: a weight at the offset of each instruction that differs, and
+	// where the code of each source line begins, when the compiler was asked for line numbers. Both are nil for a match.
+	Wrong map[int]float64 `json:"-"`
+	Lines []object.Line   `json:"-"`
 	// Inline lists the inline functions the compiler wrote for the file (Borland communals) that a SAME verdict compared
 	// with the target and found equal, in the order they were checked. Empty for any other verdict.
 	Inline []InlineProof

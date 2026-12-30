@@ -63,7 +63,7 @@ The function list entry has the keys `name`, `source`, `address`, `size` and `fl
 2. Scans the scratch tree before compiling. Every file with the extension `.c .cpp .cc .cxx .h .hpp .hh .inc` under the
    working directory (not only the function's source) is read, and the gate refuses the whole run (exit 2) if one has:
    `_emit`, `__emit__`, `naked`, `__naked`, `__pragma` or `_Pragma` as a whole word, or `.byte` anywhere, in every case;
-   `__based` or `_based`, except the one declaration form of a based extern under the 16-bit Microsoft compiler;
+   `__based` or `_based`, except the one declaration form of a based extern in a C source of a 16-bit program;
    `__asm`, `_asm` or `asm`, except in a source file whose functions are hand written (both under "Genuine assembly
    and based externs" below); a `#pragma` other than `pack`, `warn`, `argsused`, `message`, `once` and `hdrstop` (so
    `#pragma option`, `inline`, `startup`, `exit` and `comment` are refused); or an `#include` whose operand is not a quoted
@@ -127,9 +127,10 @@ match.
   outside the program, are never flagged.
 - 16-bit programs (NE) are read with `ne.Parse` and the entry's `segment:offset`; 32-bit programs (PE) at the address.
 
-**Based externs** (`__based`) pass in one form only, under the 16-bit Microsoft family (`msc16`), in a source file and
-not a header: `extern TYPE __based(__segname("NAME")) name;` on a line of its own, one variable or array per line. Any
-other use of `__based` or `_based` is refused, as it is for every other family. The 16-bit gate then checks each such
+**Based externs** (`__based`) pass in one form only, in a C source file and not a header, under the 16-bit Microsoft
+family (`msc16`) or under a 16-bit assembler profile run against a 16-bit program (whose tree holds those C sources
+beside the assembly): `extern TYPE __based(__segname("NAME")) name;` on a line of its own, one variable or array per line. Any
+other use of `__based` or `_based` is refused, as it is for every 32-bit family. The 16-bit gate then checks each such
 name against the program: the function must refer to it by that name, the symbol map must name it, and it must be in
 the program segment that the selector of `NAME` loads. Otherwise the result is `DIFFERENT`. The form and the check
 follow the patch that the SimAnt project wrote for its own functions.
@@ -223,7 +224,9 @@ it checks (a Borland exception table points to its type descriptors):
   offset, so the pointer must hold that base plus the offset the object stores. A pointer to another place is `DIFFERENT`
   (`points into the module's segment _TEXT at an address that differs from the target at byte 40`). This needs the rest of the
   file to lay out as the original's did: a destructor at another offset is a difference, not a pass. A relative fixup, or one
-  into a segment the function does not fix, stays masked.
+  into a segment the function does not fix, stays masked. When the pointer differs from that layout but the object has a
+  public at that offset of its code segment, and the symbol map places that name where the program points, it passes: the
+  name says which function is meant.
 - The inline symbols it names are followed, each once, however deep the chain goes. More than 8192 bytes of inline code for one
   function is `DIFFERENT` (refused, not cut short).
 - A symbol the object does not define (a function in another module) is still checked by its address only, and so is one
@@ -276,6 +279,12 @@ signature after `@@` holds another address. The virtual table of a class named a
 resolves to that address; the table of one of several bases (`??_7vt_00403000@@6BBase@@@`) does not, so the symbol map
 names it. An entry in `--symbols` wins over a name. The option is off by default, and the `SAME` line format
 does not change (`SAME 6 bytes at 0x0044081d (resolved 1, masked 0)`).
+
+## Names of import thunks
+
+A linker may call an import through a jump of its own (`jmp dword ptr [slot]`), so the object names the function and not
+its table slot. With `--symbols-from-names`, such a name (with or without a leading underscore) resolves to the jump
+through that import's slot. A name with two such jumps, in one DLL or two, is left unresolved.
 
 ## Suggested symbols
 
@@ -775,8 +784,9 @@ all of them, for Borland only. It then tries the `permute` generator's line rewr
 source under the other switch sets common for the compiler: a function need not be built as its neighbours were.
 **A 16-bit target.** `search` also takes a 16-bit Windows program (NE). Each spelling is then gated as a whole: one
 compile and one run of the 16-bit gate, as many at a time as there are processors. A spelling the compiler or the gate
-refuses is left out, as it is for a 32-bit target. The 16-bit verdict does not say where the differences are, so the
-rewrites are not aimed at them, and a spelling is ranked by its DISTANCE, with the fields weighed in their order
+refuses is left out, as it is for a 32-bit target. The search asks the compiler for line numbers (`/Zd`, which changes
+no code; the gate adds it itself, and a source may not name it), so the rewrites are aimed at the statements whose
+instructions differ. A spelling is ranked by its DISTANCE, with the fields weighed in their order
 (order, size, slots, regs_local, regs_eval, bytes). The output and the `accepted` and `nearest` folders are as for a
 32-bit target, with a header line `// SEG:OFF MATCH|OPEN flags=... size=N`. Before searching, each function's drafts are
 compiled as written under its own switches and under each `--also` set; the set they come nearest with is the one

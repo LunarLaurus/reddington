@@ -26,6 +26,10 @@ func (Family) Name() string { return "masm16" }
 // AllowsBasedExterns reports false: a based extern is a C declaration.
 func (Family) AllowsBasedExterns() bool { return false }
 
+// CFamily returns the C family whose sources a program's tree holds beside its assembly sources. The scan of the tree reads
+// those C sources by that family's rules, for a 16-bit program only.
+func (Family) CFamily() msc16.Family { return msc16.Family{} }
+
 // ShortNames reports true: MASM 5.10 is a DOS program and opens only 8.3 names.
 func (Family) ShortNames() bool { return true }
 

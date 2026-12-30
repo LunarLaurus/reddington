@@ -16,7 +16,12 @@ import (
 // withLineInfo adds the switch for line numbers that the profile's dialect names, when a search asks for them. A
 // compiler whose dialect names none is not asked: it is not known to take one.
 func withLineInfo(flags []string, prof family.Profile, lines bool) []string {
-	if line := lift.DialectFor(prof.ID).LineInfo; lines && line != "" {
+	line := lift.DialectFor(prof.ID).LineInfo
+	// The 16-bit C compiler takes /Zd as well. Its dialect is shared with compilers not known to.
+	if line == "" && prof.Family == "msc16" {
+		line = "/Zd"
+	}
+	if lines && line != "" {
 		return append(flags, line)
 	}
 	return flags

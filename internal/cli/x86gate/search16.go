@@ -14,6 +14,7 @@ import (
 	"sync"
 
 	"reddington/internal/adapters/x86/gate"
+	"reddington/internal/adapters/x86/object"
 	"reddington/internal/csrc"
 	"reddington/internal/permute"
 )
@@ -34,8 +35,25 @@ func (n near16) Distance() float64 {
 		float64(min(d.Refused(), 99))/1000
 }
 
-// Wrong is not known: a 16-bit verdict does not say where the differences are.
-func (n near16) Wrong() map[int]float64 { return nil }
+// Wrong says where the differences are.
+func (n near16) Wrong() map[int]float64 { return n.v.Wrong }
+
+// lineAt answers which line of the source the code at an offset comes from, the header above the source left out.
+func lineAt(lines []object.Line) func(int) int {
+	if len(lines) == 0 {
+		return nil
+	}
+	return func(off int) int {
+		// The compiler need not list the lines in the order of the code.
+		line, from := 0, -1
+		for _, l := range lines {
+			if at := int(l.Offset); at <= off && at >= from {
+				line, from = l.Line-1, at
+			}
+		}
+		return line
+	}
+}
 
 // search16 is search for a 16-bit program. Each spelling is one run of the compiler and of the whole gate.
 func search16(cfg gate.Config, work []*drafts, runner gate.Runner, out string, tries int, furthest float64, seed int64,
@@ -167,7 +185,7 @@ func compile16(cfg gate.Config, fn gate.Function, runner gate.Runner) permute.Co
 						faults[i] = err
 						continue
 					}
-					one := cfg
+					one := cfg.WithLines()
 					one.Function = fn
 					one.Function.Source = file
 					v, err := gate.Check(context.Background(), one, runner)
@@ -195,7 +213,7 @@ func compile16(cfg gate.Config, fn gate.Function, runner gate.Runner) permute.Co
 			if v == nil || (!v.Same && v.Distance == nil) {
 				continue
 			}
-			done = append(done, permute.Compiled{Index: i, Code: near16{*v}, Equal: func() bool { return v.Same }})
+			done = append(done, permute.Compiled{Index: i, Code: near16{*v}, Line: lineAt(v.Lines), Equal: func() bool { return v.Same }})
 		}
 		return done, nil
 	}

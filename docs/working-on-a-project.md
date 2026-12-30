@@ -80,10 +80,10 @@ The gate allows what the program's own code had, and refuses what would force a 
   the signs needs a separate `.asm` module (`reddington-x86gate asm` writes one for each) or a fix to the sign list.
   Never use assembly to make a function match; write the C or C++ first.
 - Do not `#include` a source file that holds assembly or a based extern. Include headers only.
-- `__based` is allowed in one form, under the 16-bit Microsoft compiler:
+- `__based` is allowed in one form, in the C sources of a 16-bit program (under its C compiler and its assembler):
   `extern TYPE __based(__segname("NAME")) name;` on a line of its own, in a source file. The gate checks that the
   function uses the name and that the program puts it in the segment that `NAME` loads. Every other use is refused, and
-  under every other compiler.
+  under every 32-bit compiler.
 - `_emit`, `__emit__`, `naked`, `__naked`, `__pragma`, `_Pragma` and `.byte` are refused everywhere.
 
 ### When Reddington is wrong

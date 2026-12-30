@@ -7,15 +7,15 @@ import (
 	"reddington/internal/adapters/x86/family"
 )
 
-// A search asks a Visual C++ compiler for line numbers and no other: the switch is the dialect's, and a run that does
-// not ask for them is left as it was.
+// A search asks Visual C++ and the 16-bit C compiler for line numbers and no other, and a run that does not ask for them
+// is left as it was.
 func TestLineNumbersAreAskedOfTheCompilersWhoseDialectNamesASwitch(t *testing.T) {
 	for _, p := range family.Profiles {
 		if !p.Runnable {
 			continue
 		}
 		asked := slices.Contains(withLineInfo([]string{"/O2"}, p, true), "/Zd")
-		if want := p.Family == "msvc"; asked != want {
+		if want := p.Family == "msvc" || p.Family == "msc16"; asked != want {
 			t.Errorf("%s: /Zd asked %v, want %v", p.ID, asked, want)
 		}
 		if got := withLineInfo([]string{"/O2"}, p, false); len(got) != 1 {

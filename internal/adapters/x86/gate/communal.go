@@ -119,8 +119,9 @@ func verifyInline(obj *object.Object, name string, addr uint32, img imageReader,
 	for _, fx := range seg.Fixups {
 		if base, ok := st.placed[fx.TargetSegment]; ok && fx.Symbol == "" && !fx.Relative && fx.Width == 4 &&
 			int(fx.Offset)+4 <= n {
-			want := base + binary.LittleEndian.Uint32(seg.Data[fx.Offset:]) + fx.Displacement
-			if binary.LittleEndian.Uint32(got[fx.Offset:]) != want {
+			off := binary.LittleEndian.Uint32(seg.Data[fx.Offset:]) + fx.Displacement
+			have := binary.LittleEndian.Uint32(got[fx.Offset:])
+			if have != base+off && !mappedPublic(obj, fx.TargetSegment, off, have, syms) {
 				if stop(fmt.Sprintf("the code it uses at 0x%08x (%s) points into the module's segment %s at an address that "+
 					"differs from the target at byte %d", addr, name, segmentName(obj, fx.TargetSegment), fx.Offset)) {
 					return first
@@ -164,6 +165,23 @@ func verifyInline(obj *object.Object, name string, addr uint32, img imageReader,
 	}
 	st.proofs = append(st.proofs, InlineProof{Name: name, Address: addr, Size: n, Masked: masked})
 	return ""
+}
+
+// mappedPublic reports whether the object has a public at offset off of the code segment with 1-based index seg whose mapped
+// address is addr. The object's layout gives off, and it is the target's only when every function before that one is in the
+// file; the name says which function is meant.
+func mappedPublic(obj *object.Object, seg int, off, addr uint32, syms symbolResolver) bool {
+	if seg < 1 || seg > len(obj.Segments) || !obj.Segments[seg-1].Code {
+		return false
+	}
+	for _, p := range obj.Publics {
+		if p.Segment == seg-1 && p.Offset == off {
+			if address, known := syms.resolve(p.Name); known && address == addr {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // segmentName is the name of the module's segment with 1-based index idx, or "(none)" when there is no such segment.

@@ -457,3 +457,93 @@ func TestSixteenBitStaticBaseWrapsAt64K(t *testing.T) {
 		t.Errorf("SAME with two different bases: %s", v.Reason)
 	}
 }
+
+// hugeStep is "add ax,__AHINCR": the loader writes Windows' selector step, an imported constant, into the immediate.
+func hugeStep(t *testing.T, ordinal uint16, added byte) Verdict {
+	t.Helper()
+	at := 0x10
+	seg1 := make([]byte, 0x40)
+	copy(seg1[at:], []byte{0x05, 0xff, 0xff, 0xcb})
+	prog := fx.NE([]fx.NESegment{
+		{Code: true, Data: seg1, Relocs: []fx.NEReloc{
+			{Source: fx.NESourceOffset, Flags: fx.NETargetOrdinal, Sites: []uint16{uint16(at + 1)}, Target1: 1, Target2: 114},
+		}},
+		{Data: make([]byte, 0x10)},
+	}, nil, []string{"KERNEL"}, nil)
+	cfg := workspace16(t, prog)
+	cfg.Function.Size = 4
+	cfg.Symbols = map[string]uint32{"_F": 1<<16 | uint32(at)}
+	cfg.Imports = map[string]omf.Import{"__AHINCR": {Module: "KERNEL", Ordinal: ordinal}}
+	v, _ := check16Verdict(t, cfg, fx.Module16{Name: "F", Code: []byte{0x05, added, 0, 0xcb},
+		Refs: []fx.Ref16{{Offset: 1, Loc: fx.OMFOffset16, Symbol: "__AHINCR"}}})
+	return v
+}
+
+func TestSixteenBitAnImportedConstantIsResolved(t *testing.T) {
+	if v := hugeStep(t, 114, 0); !v.Same || v.Masked != 0 || v.Resolved != 1 {
+		t.Fatalf("verdict %+v", v)
+	}
+	if v := hugeStep(t, 113, 0); v.Same || !strings.Contains(v.Reason, "__AHINCR") {
+		t.Errorf("another ordinal: %+v", v)
+	}
+	// The program's bytes at the site are the loader's, so a value the object adds to the constant cannot be checked.
+	if v := hugeStep(t, 114, 1); v.Same {
+		t.Errorf("a value added to the constant: %+v", v)
+	}
+}
+
+// loadsDGroup is "mov ax,DGROUP": a segment fixup to the group, where the program loads segment selector's selector.
+func loadsDGroup(t *testing.T, selector uint16) Verdict {
+	t.Helper()
+	at := 0x10
+	seg1 := make([]byte, 0x40)
+	copy(seg1[at:], []byte{0xb8, 0xff, 0xff, 0xcb})
+	data := fx.NE([]fx.NESegment{
+		{Code: true, Data: seg1, Relocs: []fx.NEReloc{
+			{Source: fx.NESourceSegment, Flags: fx.NETargetInternal, Sites: []uint16{uint16(at + 1)}, Target1: selector},
+		}},
+		{Data: make([]byte, 0x10)},
+		{Data: make([]byte, 0x10)},
+	}, nil, nil, nil)
+	data[0x40+0x0e] = 2 // the automatic data segment
+	cfg := workspace16(t, data)
+	cfg.Function.Size = 4
+	cfg.Symbols = map[string]uint32{"_F": 1<<16 | uint32(at)}
+	v, _ := check16Verdict(t, cfg, fx.Module16{Name: "F", Code: []byte{0xb8, 0, 0, 0xcb},
+		Refs: []fx.Ref16{{Offset: 1, Loc: fx.OMFSegment, Group: "DGROUP"}}})
+	return v
+}
+
+func TestSixteenBitDGroupsSelectorIsResolved(t *testing.T) {
+	if v := loadsDGroup(t, 2); !v.Same || v.Masked != 0 || v.Resolved != 1 {
+		t.Fatalf("verdict %+v", v)
+	}
+	if v := loadsDGroup(t, 3); v.Same || !strings.Contains(v.Reason, "DGROUP") {
+		t.Errorf("another segment's selector: %+v", v)
+	}
+}
+
+// ownJump is "jmp L" forward, which MASM leaves as a fixup against the module's own code: the bytes hold L's offset and
+// the program the distance to it.
+func ownJump(t *testing.T, rel byte) Verdict {
+	t.Helper()
+	at := 0x10
+	seg1 := make([]byte, 0x40)
+	copy(seg1[at:], []byte{0xe9, rel, 0x00, 0x90, 0x90, 0xcb})
+	prog := fx.NE([]fx.NESegment{{Code: true, Data: seg1}, {Data: make([]byte, 0x10)}}, nil, nil, nil)
+	cfg := workspace16(t, prog)
+	cfg.Function.Size = 6
+	cfg.Symbols = map[string]uint32{"_F": 1<<16 | uint32(at)}
+	v, _ := check16Verdict(t, cfg, fx.Module16{Name: "F", Code: []byte{0xe9, 5, 0, 0x90, 0x90, 0xcb},
+		Refs: []fx.Ref16{{Offset: 1, Loc: fx.OMFOffset16, Segment: "F_TEXT", Relative: true}}})
+	return v
+}
+
+func TestSixteenBitAJumpFixedUpAgainstOwnCodeIsResolved(t *testing.T) {
+	if v := ownJump(t, 2); !v.Same || v.Masked != 0 || v.Resolved != 1 {
+		t.Fatalf("verdict %+v", v)
+	}
+	if v := ownJump(t, 1); v.Same {
+		t.Errorf("another target: %+v", v)
+	}
+}

@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"reddington/internal/adapters/x86/asmsrc"
+	"reddington/internal/adapters/x86/family/msc16"
 	"reddington/internal/adapters/x86/ne"
 	"reddington/internal/adapters/x86/pe"
 )
@@ -15,6 +16,23 @@ import (
 // basedFamily is a compiler family whose sources may declare a based extern, because the gate checks it (see based.go).
 type basedFamily interface {
 	AllowsBasedExterns() bool
+}
+
+// besideC is an assembler family whose program's tree also holds the sources of a C family.
+type besideC interface {
+	CFamily() msc16.Family
+}
+
+// treeBasedExterns says whether the scan of the tree lets a C source declare based externs, in a run of the family fam for
+// the program target. It asks what the C sources of that tree are, not what the run compiles: a family that checks based
+// externs lets them through, and so does an assembler family for a 16-bit program, whose C sources are those of the 16-bit C
+// compiler. Each is checked when the function of its own file is gated.
+func treeBasedExterns(fam compilerFamily, target string) bool {
+	if b, ok := fam.(basedFamily); ok && b.AllowsBasedExterns() {
+		return true
+	}
+	a, ok := fam.(besideC)
+	return ok && a.CFamily().AllowsBasedExterns() && isNE(target)
 }
 
 // TreePolicy says which of the era's forms the scan of a tree lets through, file by file.
@@ -35,7 +53,6 @@ type TreePolicy struct {
 // how long: whether it is hand written comes only from the bytes there. A file that no function names, and a header,
 // never may. The target is read once, and only when a source holds inline assembly.
 func treePolicyFor(fam compilerFamily, cfg Config) TreePolicy {
-	based, _ := fam.(basedFamily)
 	var once sync.Once
 	var target targetCode
 	owners := map[string][]Function{}
@@ -50,7 +67,7 @@ func treePolicyFor(fam compilerFamily, cfg Config) TreePolicy {
 		}
 	}
 	return TreePolicy{
-		BasedExterns: based != nil && based.AllowsBasedExterns(),
+		BasedExterns: treeBasedExterns(fam, cfg.Target),
 		IncludeDirs:  cfg.IncludeDirs,
 		HandWritten: func(rel string) bool {
 			fns := owners[rel]

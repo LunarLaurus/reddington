@@ -15,6 +15,8 @@ type Ref16 struct {
 	Symbol   string
 	Segment  string
 	Relative bool
+	// Group, when not "", makes the target the group of this name, as "mov ax,DGROUP" does.
+	Group string
 }
 
 // Module16 is a 16-bit object as Microsoft C 7.0 writes one: the function's code segment NAME_TEXT, then _DATA, CONST and
@@ -93,9 +95,12 @@ func OMF16(m Module16) []byte {
 				loc |= 0x4000
 			}
 			method, datum := 2, 0
-			if r.Symbol != "" {
+			switch {
+			case r.Group != "":
+				method, datum = 1, 1
+			case r.Symbol != "":
 				datum = ext(r.Symbol)
-			} else {
+			default:
 				method, datum = 0, segIndex(r.Segment)
 			}
 			out = append(out, low8(loc>>8), low8(loc), low8(0x50|0x04|method), low8(datum))
@@ -103,6 +108,16 @@ func OMF16(m Module16) []byte {
 		return out
 	}
 
+	group := ""
+	for _, r := range m.Refs {
+		if r.Group != "" {
+			group = r.Group
+		}
+	}
+	groupName := 0
+	if group != "" {
+		groupName = lname(group)
+	}
 	var ln []byte
 	for _, s := range lnames {
 		ln = append(ln, OMFName(s)...)
@@ -111,6 +126,9 @@ func OMF16(m Module16) []byte {
 	out = append(out, OMFRecord(0x96, ln)...)
 	for _, d := range segdefs {
 		out = append(out, OMFRecord(0x98, d)...)
+	}
+	if group != "" {
+		out = append(out, OMFRecord(0x9A, []byte{low8(groupName), 0xff, 2})...)
 	}
 	if len(externs) > 0 {
 		var e []byte

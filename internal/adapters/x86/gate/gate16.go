@@ -101,6 +101,9 @@ func check16(ctx context.Context, cfg Config, run Runner) (Verdict, error) {
 			d.References = 1 // every other refusal of a 16-bit function is of what a site refers to
 		}
 		v.Distance = &d
+		code, covered := c.compared(f, cfg.Function.Size)
+		v.Wrong = Wrong16(code, covered, target, c.relocated(target))
+		v.Lines = f.Lines
 	}
 	return v, nil
 }
@@ -252,10 +255,17 @@ func (c *compare16) fixup(fx object.Fixup, code, target []byte, dsHolds int) str
 	addend := int(binary.LittleEndian.Uint16(code[fx.Offset:])) + int(fx.Displacement)
 	got := int(binary.LittleEndian.Uint16(target[fx.Offset:]))
 	switch {
+	case fx.Group == "DGROUP" && fx.Kind == object.FixupSegment:
+		r, ok := c.img.Segments[c.seg-1].Relocs[uint16(site)] //nolint:gosec // G115: inside a 64 KiB segment
+		if !ok || r.Additive || r.Source != ne.SourceSegment || r.Kind != ne.TargetInternal || int(r.Segment) != c.img.AutoData {
+			return "the object loads DGROUP's selector, the program does not here"
+		}
+		c.resolved++
+		return ""
 	case fx.Symbol != "":
 		a, ok := c.lookup(fx.Symbol)
 		if imp, isImport := c.imports[fx.Symbol]; !ok && isImport {
-			return c.toImport(fx, site, imp)
+			return c.toImport(fx, site, addend, imp)
 		}
 		if !ok {
 			c.msk += fx.Width
@@ -264,6 +274,21 @@ func (c *compare16) fixup(fx object.Fixup, code, target []byte, dsHolds int) str
 		return c.toPublic(fx, c.seg, site, addend, got, int(a>>16), int(a&0xffff), dsHolds)
 	case fx.TargetSegment > 0 && fx.Kind == object.FixupOffset && !fx.Relative:
 		return c.toOwnData(int(fx.Offset), fx.TargetSegment-1, addend, got)
+	// A jump or call to a label of the function, which an assembler can leave to the linker.
+	case fx.TargetSegment > 0 && fx.Kind == object.FixupOffset && fx.Relative && fx.Width == 2 &&
+		fx.TargetSegment-1 == c.code.Segment:
+		in := addend - int(c.code.Offset)
+		if in < 0 || in >= len(c.code.Bytes) {
+			return "a jump to the module's code outside the function: not checked by the 16-bit gate yet"
+		}
+		if _, relocated := c.img.Segments[c.seg-1].Relocs[uint16(site)]; relocated { //nolint:gosec // G115: inside a 64 KiB segment
+			return "the program relocates this site, so it is not a jump inside the function"
+		}
+		if want := (in - int(fx.Offset) - 2) & 0xffff; got != want {
+			return fmt.Sprintf("a jump into the function: expected %04x, the program has %04x", want, got)
+		}
+		c.resolved++
+		return ""
 	case fx.TargetSegment > 0 && fx.Kind == object.FixupSegment:
 		return c.selectorOf(fx.TargetSegment-1, c.seg, site)
 	}
@@ -387,9 +412,16 @@ func (c *compare16) toPublic(fx object.Fixup, seg, site, addend, got, ts, to, ds
 
 // toImport checks a far call to a function of another module that an import library names: the program must relocate the
 // call's 16:16 pointer to that module's same ordinal, or the same entry name.
-func (c *compare16) toImport(fx object.Fixup, site int, imp omf.Import) string {
+func (c *compare16) toImport(fx object.Fixup, site, addend int, imp omf.Import) string {
 	name := fx.Symbol
-	if fx.Kind != object.FixupPointer {
+	// An offset fixup against an import is a constant of that module, such as KERNEL's __AHINCR.
+	constant := fx.Kind == object.FixupOffset && !fx.Relative
+	if constant {
+		r, ok := c.img.Segments[c.seg-1].Relocs[uint16(site)] //nolint:gosec // G115: inside a 64 KiB segment
+		// An additive site, or a value added to the constant in the object, would be a number this check does not read.
+		constant = ok && r.Source == ne.SourceOffset && !r.Additive && addend == 0
+	}
+	if fx.Kind != object.FixupPointer && !constant {
 		return fmt.Sprintf("%s is a function of %s, but this is not a far call to it", name, imp.Module)
 	}
 	r, ok := c.img.Segments[c.seg-1].Relocs[uint16(site)] //nolint:gosec // G115: inside a 64 KiB segment
@@ -641,14 +673,21 @@ func trailingNops(f object.Function, size int) bool {
 	return true
 }
 
-// distance measures how far the object's function is from the target. A far call that the linker would make near, because
-// its target is in this segment, is rewritten first, so that it does not count as a difference.
+// distance measures how far the object's function is from the target.
 func (c *compare16) distance(f object.Function, target []byte, size int) Distance {
+	code, covered := c.compared(f, size)
+	return measureWith(code, covered, target, c.relocated(target), nil, 16, c.wrongReferences(f, target))
+}
+
+// compared is the object's code as it is set beside the target, and which of its bytes a fixup writes. A far call that the
+// linker would make near, because its target is in this segment, is rewritten first, so that it does not count as a
+// difference.
+func (c *compare16) compared(f object.Function, size int) (code []byte, covered []bool) {
 	if len(f.Bytes) > size && trailingNops(f, size) {
 		f.Bytes, f.Mask = f.Bytes[:size], f.Mask[:size]
 	}
-	code := append([]byte(nil), f.Bytes...)
-	covered := make([]bool, len(code))
+	code = append([]byte(nil), f.Bytes...)
+	covered = make([]bool, len(code))
 	for _, fx := range f.Fixups {
 		at := int(fx.Offset)
 		for k := 0; k < fx.Width && at+k < len(covered); k++ {
@@ -660,6 +699,11 @@ func (c *compare16) distance(f object.Function, target []byte, size int) Distanc
 			covered[at], covered[at+1] = false, false
 		}
 	}
+	return code, covered
+}
+
+// relocated marks the bytes of the target that the loader writes.
+func (c *compare16) relocated(target []byte) []bool {
 	relocated := make([]bool, len(target))
 	for i := range target {
 		if _, ok := c.img.Segments[c.seg-1].Relocs[uint16(c.off+i)]; ok { //nolint:gosec // G115: inside a 64 KiB segment
@@ -668,7 +712,7 @@ func (c *compare16) distance(f object.Function, target []byte, size int) Distanc
 			}
 		}
 	}
-	return measureWith(code, covered, target, relocated, nil, 16, c.wrongReferences(f, target))
+	return relocated
 }
 
 // wrongReferences counts, for the score only, the fixups of an instruction that the gate's own check of a fixup refuses

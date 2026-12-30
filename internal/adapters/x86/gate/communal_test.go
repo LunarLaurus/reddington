@@ -211,6 +211,37 @@ func TestAnInlinePointerIntoTheFunctionsOwnCodeSegmentIsChecked(t *testing.T) {
 	}
 }
 
+// The object lays its functions out its own way while the file does not hold every one between them. A pointer into the
+// code segment that names the start of another function is right when the target holds that function's mapped address.
+func TestAnInlinePointerToAnotherFunctionOfTheSegmentFollowsTheSymbolMap(t *testing.T) {
+	const gName = "@g$qv"
+	body := []byte{0x55, 0x8b, 0xec, 0xe8, 16, 0, 0, 0, 0x5d, 0xc3}
+	obj := inlineObject(communalSeg(dtorName, body, object.Fixup{Offset: 4, Width: 4, TargetSegment: 1}))
+	obj.Publics = append(obj.Publics, object.Public{Name: gName, Segment: 0, Offset: 16})
+	text := obj.Segments[0]
+	text.Data = append(text.Data, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0xc3)
+	text.Mask, text.Length = append(text.Mask, make([]bool, 7)...), 17
+	linked := append([]byte(nil), body...)
+	copy(linked[4:], le32(tImage+0x200))
+	img, target := targetImage(t, linked, nil)
+	syms := resolver()
+	syms.explicit[gName] = tImage + 0x200
+	v, err := compare(obj, inlineFunction(), img, target, 0, syms)
+	if err != nil || !v.Same || v.Masked != 0 {
+		t.Fatalf("the pointer names g where the map places it: %+v, %v", v, err)
+	}
+	for name, address := range map[string]uint32{"no address": 0, "another address": tImage + 0x240} {
+		syms = resolver()
+		if address != 0 {
+			syms.explicit[gName] = address
+		}
+		v, err = compare(obj, inlineFunction(), img, target, 0, syms)
+		if err != nil || v.Same {
+			t.Fatalf("%s: %+v, %v", name, v, err)
+		}
+	}
+}
+
 const xtName = "@$xt$3Tab"
 
 // tableObject is an object whose function loads the address of a table in its _DATA (mov eax, table; ret); the table's first

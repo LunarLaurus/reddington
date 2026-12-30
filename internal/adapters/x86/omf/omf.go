@@ -145,6 +145,7 @@ type parser struct {
 	extSeg  map[int]int // external number -> virtual segment index in obj.Segments
 	// tthreads are the target threads set by FIXUPP THREAD subrecords.
 	tthreads [4]struct{ method, datum int }
+	groups   []string // group number (1-based, slot 0 unused) -> name
 	cur      *dataRec
 	// backpatches are BAKPAT additions, applied once every data record has been read.
 	backpatches []backpatch
@@ -160,6 +161,7 @@ func Parse(data []byte) (*object.Object, error) {
 	p := &parser{
 		obj:     &object.Object{Format: "omf"},
 		lnames:  []string{""},
+		groups:  []string{""},
 		segdefs: []int{-1},
 		externs: []string{""},
 		extSeg:  map[int]int{},
@@ -233,8 +235,16 @@ func (p *parser) record(typ byte, b []byte) error {
 	big := typ&1 == 1
 	r := &rec{b: b}
 	switch typ &^ 1 {
-	case recTHEADR &^ 1, recCOMENT &^ 1, recGRPDEF &^ 1:
-		// THEADR/LHEADR, COMENT and GRPDEF carry nothing the gate needs. The record framing was already checked.
+	case recGRPDEF &^ 1:
+		// Only the name is needed: a fixup can target the group, as "mov ax,DGROUP" does.
+		name := ""
+		if i := r.index(); i >= 1 && i < len(p.lnames) {
+			name = p.lnames[i]
+		}
+		p.groups = append(p.groups, name)
+		return r.err
+	case recTHEADR &^ 1, recCOMENT &^ 1:
+		// THEADR/LHEADR and COMENT carry nothing the gate needs. The record framing was already checked.
 		return nil
 	case recLNAMES &^ 1:
 		for r.more() {
@@ -627,6 +637,10 @@ func (p *parser) fixupp(r *rec, big bool) {
 		if tMethod == 0 && tDatum >= 1 && tDatum < len(p.segdefs) { // method 0: a segment of this module
 			targetSegment = p.segdefs[tDatum] + 1
 		}
+		group := ""
+		if tMethod == 1 && tDatum >= 1 && tDatum < len(p.groups) { // method 1: a group
+			group = p.groups[tDatum]
+		}
 		if r.err != nil {
 			return
 		}
@@ -639,8 +653,8 @@ func (p *parser) fixupp(r *rec, big bool) {
 			r.err = fmt.Errorf("%w: FIXUPP before any data record", ErrCorrupt)
 			return
 		}
-		fx := object.Fixup{Width: w, Relative: loc>>14&1 == 0, Symbol: symbol, TargetSegment: targetSegment, Displacement: disp,
-			Kind: fixupKind[locType]}
+		fx := object.Fixup{Width: w, Relative: loc>>14&1 == 0, Symbol: symbol, Group: group, TargetSegment: targetSegment,
+			Displacement: disp, Kind: fixupKind[locType]}
 		if err := p.mark(dataOff, w, fx); err != nil {
 			r.err = err
 			return

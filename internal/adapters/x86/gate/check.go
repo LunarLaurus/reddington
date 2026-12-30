@@ -61,6 +61,9 @@ func (c Config) resolverFor(img *pe.Image) symbolResolver {
 	r := c.resolver()
 	if slots, err := img.Imports(); err == nil && len(slots) > 0 {
 		r.imports = importAddresses(slots)
+		if c.SymbolsFromNames {
+			r.thunks = thunkAddresses(img, slots)
+		}
 	}
 	return r
 }

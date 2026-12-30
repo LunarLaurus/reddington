@@ -58,6 +58,8 @@ type Fixup struct {
 	// a constant, a string literal, a static variable); 0 when the target is a named symbol or is not known. The value
 	// the compiler left in the bytes is then the offset inside that segment.
 	TargetSegment int
+	// Group is the name of the segment group the fixup targets, such as DGROUP; empty otherwise.
+	Group string
 	// Displacement is an explicit displacement the fixup record carries (a 32-bit two's complement number), added to the
 	// value in the data bytes.
 	Displacement uint32

@@ -87,3 +87,26 @@ func TestAnImportExportedUnderItsDecoratedNameResolves(t *testing.T) {
 		t.Errorf("__imp__MREFClose@8 = 0x%x, %v; want 0x1000", got, ok)
 	}
 }
+
+// A linker may call an import through a jump of its own, so the object names the function and not its table slot.
+func TestACallToAnImportsThunkIsResolvedByItsName(t *testing.T) {
+	cfg := workspace(t, []byte{0xc3}, "void f() {}")
+	// call thunk; ret; thunk: jmp dword ptr [slot].
+	prog := x86fixture.PEProgram(0x400000, 12, 0, "USER32.dll", []string{"GetVersion"}, func(slots []uint32) []byte {
+		code := []byte{0xe8, 1, 0, 0, 0, 0xc3, 0xff, 0x25, 0, 0, 0, 0}
+		binary.LittleEndian.PutUint32(code[8:], slots[0])
+		return code
+	})
+	if err := os.WriteFile("target.exe", prog, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg.Function.Size = 6
+	object := x86fixture.OMF([]x86fixture.Func{{
+		Name: "@f$qv", Code: []byte{0xe8, 0, 0, 0, 0, 0xc3}, Refs: []x86fixture.Ref{{Offset: 1, Symbol: "GetVersion", Rel: true}},
+	}})
+	cfg.SymbolsFromNames = true
+	v, err := Check(context.Background(), cfg, &stubRunner{object: object})
+	if err != nil || !v.Same || v.Resolved != 1 {
+		t.Fatalf("verdict = %+v, err = %v", v, err)
+	}
+}
