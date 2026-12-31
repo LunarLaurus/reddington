@@ -795,6 +795,9 @@ reddington-x86gate search --target <exe> --functions drafts.toml --compiler-dir 
 - **Input.** A function list whose sources are the drafts. Several entries with one address are drafts of the same function.
   A draft holds one function in plain C or C++ (`internal/csrc`); one that is not understood is `REFUSED`, with
   the line. `--table` names further function starts, so that a jump to another function is not followed.
+- **Further drafts.** `--draft-dir DIR`, repeatable, adds `DIR/NAME.c` as a further draft of the listed function NAME,
+  such as one `basedon` wrote. The headers beside them are used by a 16-bit program's search.
+- **16-bit programs.** Every draft is measured under its own switches, and only the nearest under each `--also` set.
 - **Headers.** A source that includes the project's headers takes `--include-dir DIR` (repeatable, the same rule as
   for the gate). `search` copies those directories into its working folder, reads the type names they declare
   (`class`, `struct`, `union`, `enum`, `typedef`) so that the source parses, and keeps the source's own `#include`

@@ -26,7 +26,7 @@ const madeUp = 0xe0000000
 
 // runAdopt turns another project's decompiled C into sources that port and search take: one file for each function,
 // with the declarations it needs from the project's header, and the names replaced by addresses. It finds out which
-// function of the target each one is. It never compiles.
+// function of the target each one is. It never compiles. A 16-bit program's exports are named from its .SYM file.
 func runAdopt(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("reddington-x86gate adopt", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
@@ -42,9 +42,26 @@ func runAdopt(args []string, stdout, stderr io.Writer) int {
 	compiler := set.String(settings.X86Compiler)
 	learnFrom := set.List(settings.X86Learn)
 	unknown := set.Bool(settings.X86DraftUnknown)
+	symbols := set.String(settings.X86SymbolsFile)
+	sources := set.String(settings.X86OpenSourceDir)
+	headers := set.List(settings.X86SystemHeader)
 	fail := func(err error) int { return usageError(stderr, "adopt: "+err.Error()) }
 	if err := set.Parse(args); err != nil {
 		return fail(err)
+	}
+	if *target != "" && gate.Segmented(*target) {
+		if *symbols == "" || *from == "" || *out == "" || len(*switches) != 1 {
+			return fail(fmt.Errorf("a 16-bit program needs --target, --symbols, --from, --out and one --flags"))
+		}
+		if _, err := os.Stat(*out); err == nil {
+			return fail(fmt.Errorf("%s exists; each run writes a new folder", *out))
+		}
+		run := adoptNE{target: *target, symbols: *symbols, from: *from, sources: *sources, out: *out, flags: (*switches)[0],
+			headers: *headers, learn: *learnFrom}
+		if err := run.run(stdout); err != nil {
+			return fail(err)
+		}
+		return 0
 	}
 	dialect := lift.DialectFor(*compiler)
 	if *target == "" || *table == "" || *from == "" || *out == "" || len(*switches) != 1 {

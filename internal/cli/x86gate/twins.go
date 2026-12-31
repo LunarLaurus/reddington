@@ -38,11 +38,25 @@ func runTwins(args []string, stdout, stderr io.Writer) int {
 	withMatched := set.Bool(settings.X86WithMatched)
 	donors := set.List(settings.X86Donors)
 	moved := set.Bool(settings.X86Retarget)
+	symbols := set.String(settings.X86SymbolsFile)
 	if err := set.Parse(args); err != nil {
 		return usageError(stderr, "twins: "+err.Error())
 	}
 	if err := inProgram(set); err != nil {
 		return usageError(stderr, "twins: "+err.Error())
+	}
+	if *target != "" && gate.Segmented(*target) {
+		if len(*donors) > 0 || *moved || *withMatched {
+			return usageError(stderr, "twins: --donor, --retarget and --with-matched are not supported for a 16-bit program")
+		}
+		if *symbols == "" || *list == "" || *out == "" {
+			return usageError(stderr, "twins of a 16-bit program needs --target, --symbols, --functions and --out")
+		}
+		data, err := os.ReadFile(*target)
+		if err != nil {
+			return usageError(stderr, "twins: "+err.Error())
+		}
+		return twins16(data, *symbols, *list, *root, *out, stdout, stderr)
 	}
 	if *target == "" || *table == "" || *list == "" || *out == "" {
 		return usageError(stderr, "twins needs --target, --table, --functions and --out")

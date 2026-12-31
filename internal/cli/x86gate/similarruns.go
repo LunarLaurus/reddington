@@ -11,15 +11,74 @@ import (
 	"strings"
 
 	"reddington/internal/adapters/x86/gate"
+	"reddington/internal/adapters/x86/ne"
 	"reddington/internal/adapters/x86/pe"
 	"reddington/internal/adapters/x86/similar"
 )
 
 var headerState = regexp.MustCompile(`(?m)^// (0x[0-9a-fA-F]+) (MATCH|OPEN) flags=(.*?) size=\d+`)
 
+// header16State is headerState for a 16-bit source, whose header need not name its size: the list names its switches.
+var header16State = regexp.MustCompile(`(?m)^// [0-9a-fA-F]+:[0-9a-fA-F]+ (MATCH|OPEN)\b`)
+
+// headerOf is the state and switches a source's header gives the listed function; ok is false without such a header.
+func headerOf(text []byte, f gate.Function) (state, flags string, ok bool) {
+	text = bytes.ReplaceAll(text, []byte("\r"), nil)
+	if m := headerState.FindSubmatch(text); m != nil {
+		return string(m[2]), string(m[3]), true
+	}
+	if m := header16State.FindSubmatch(text); m != nil {
+		return string(m[1]), f.Flags, true
+	}
+	return "", "", false
+}
+
 // runRuns writes, for every listed function whose source says OPEN, the stretches of instructions that another listed
 // function with the same switches has too: parts of its source may be taken from that one's.
 func runRuns(img *pe.Image, list, out, graft string, least int, stdout io.Writer) error {
+	return writeRuns(list, out, graft, least, stdout, func(f gate.Function) ([]similar.Line, bool, error) {
+		raw, err := img.ReadAt(f.Address, f.Size)
+		if err != nil {
+			return nil, false, err
+		}
+		lines, ok := similar.Lines(raw, f.Address, img.Contains)
+		return lines, ok, nil
+	}, func(a uint32) string { return fmt.Sprintf("0x%08x", a) }, nil)
+}
+
+// runRuns16 is runRuns for a 16-bit program, whose addresses are segment:offset.
+func runRuns16(target, symbols, list, out, graft string, least int, stdout io.Writer) error {
+	data, err := os.ReadFile(target) //nolint:gosec // G304: the program the operator names
+	if err != nil {
+		return err
+	}
+	img, err := ne.Parse(data)
+	if err != nil {
+		return err
+	}
+	p := program16{img: img}
+	var hook grafting
+	if graft != "" {
+		if hook, err = p.grafter(symbols, graft, stdout); err != nil {
+			return err
+		}
+	}
+	return writeRuns(list, out, "", least, stdout, func(f gate.Function) ([]similar.Line, bool, error) {
+		raw, err := img.ReadAt(f.Address, f.Size)
+		if err != nil {
+			return nil, false, err
+		}
+		lines, ok := similar.Lines16(raw, f.Address, p.fixed(f.Address))
+		return lines, ok, nil
+	}, func(a uint32) string { return fmt.Sprintf("%x:%04x", a>>16, a&0xffff) }, hook)
+}
+
+// grafting writes what the runs of one target offer as a first try.
+type grafting func(map[uint32]gate.Function, map[uint32][]similar.Line, []similar.Run) error
+
+// writeRuns is the report and the grafts, over the instruction lines decode reads and the spelling of an address.
+func writeRuns(list, out, graft string, least int, stdout io.Writer,
+	decode func(gate.Function) ([]similar.Line, bool, error), address func(uint32) string, hook grafting) error {
 	fns, err := gate.LoadFunctions(list, "")
 	if err != nil {
 		return err
@@ -30,6 +89,7 @@ func runRuns(img *pe.Image, list, out, graft string, least int, stdout io.Writer
 	}
 	known := map[uint32]info{}
 	code := map[uint32][]similar.Line{}
+	listed := map[uint32]gate.Function{}
 	var order []uint32
 	for _, f := range fns {
 		if _, dup := known[f.Address]; dup {
@@ -39,20 +99,19 @@ func runRuns(img *pe.Image, list, out, graft string, least int, stdout io.Writer
 		if err != nil {
 			return err
 		}
-		m := headerState.FindSubmatch(bytes.ReplaceAll(text, []byte("\r"), nil))
-		if m == nil {
-			continue
-		}
-		raw, err := img.ReadAt(f.Address, f.Size)
-		if err != nil {
-			return err
-		}
-		lines, ok := similar.Lines(raw, f.Address, img.Contains)
+		state, flags, ok := headerOf(text, f)
 		if !ok {
 			continue
 		}
-		known[f.Address] = info{string(m[2]), string(m[3]), f.Source, f.Size}
-		code[f.Address] = lines
+		lines, ok, err := decode(f)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			continue
+		}
+		known[f.Address] = info{state, flags, f.Source, f.Size}
+		code[f.Address], listed[f.Address] = lines, f
 		order = append(order, f.Address)
 	}
 	var b strings.Builder
@@ -70,14 +129,20 @@ func runRuns(img *pe.Image, list, out, graft string, least int, stdout io.Writer
 		}
 		targets++
 		shared := map[uint32]int{}
-		for _, r := range similar.Runs(a, code[a], donors, least) {
+		found := similar.Runs(a, code[a], donors, least)
+		if hook != nil && len(found) > 0 {
+			if err := hook(listed, code, found); err != nil {
+				return err
+			}
+		}
+		for _, r := range found {
 			shared[r.Donor] += r.Bytes
 			level := "loose"
 			if r.Exact {
 				level = "exact"
 			}
 			d := known[r.Donor]
-			fmt.Fprintf(&b, "0x%08x,%d,%d,%d,0x%08x,%d,%s,%s,%s\n", a, r.At, r.At+r.Bytes, r.Count, r.Donor, r.DonorAt, d.state,
+			fmt.Fprintf(&b, "%s,%d,%d,%d,%s,%d,%s,%s,%s\n", address(a), r.At, r.At+r.Bytes, r.Count, address(r.Donor), r.DonorAt, d.state,
 				level, csvField(d.source))
 			runs++
 		}

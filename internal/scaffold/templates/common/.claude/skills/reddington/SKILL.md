@@ -59,6 +59,7 @@ choice and not yours.
 | match the destructors of the classes the type records name | `destructors` |
 | match getters, setters, wrappers, constructors and destructors | `rounds` (`seeds` writes one round of it) |
 | match code that equals a matched function except for addresses | `twins` |
+| write assembler sources for hand-written functions of a 16-bit program | `asm16` |
 | find the matched source to learn from | `similar` |
 | write drafts from the closest matched source, then `search` them | `basedon` |
 | get a first source for any other function | `draft` |

@@ -337,6 +337,12 @@ var (
 	// X86OpenDrafted lists only the functions that have a source.
 	X86OpenDrafted = define(Spec{Key: "x86gate.open_drafted", Command: "reddington-x86gate", Flag: "drafted", Kind: KindBool,
 		FlagOnly: "a per-run mode", Help: "open: a 16-bit program: list only the functions that have a source already, with its header's switches"})
+	// X86SystemHeader are the system headers a draft may include.
+	X86SystemHeader = define(Spec{Key: "x86gate.system_header", Command: "reddington-x86gate", Flag: "system-header", Kind: KindList,
+		FlagOnly: "a per-run argument", Help: "adopt of a 16-bit program: a system header of the compiler's time, such as WINDOWS.H; a draft calls what it declares by its own name and includes it; repeatable"})
+	// X86DraftDirs are further folders of drafts for the search.
+	X86DraftDirs = define(Spec{Key: "x86gate.draft_dirs", Command: "reddington-x86gate", Flag: "draft-dir", Kind: KindList,
+		FlagOnly: "a per-run argument", Help: "search: a folder whose NAME.c is a further draft of the listed function NAME; repeatable"})
 	// X86Refresh refreshes a scaffolded project.
 	X86Refresh = define(Spec{Key: "x86gate.refresh", Command: "reddington-x86gate", Flag: "refresh", FlagOnly: "a per-run argument",
 		Help: "a scaffolded project: write the template's own files again from its record"})

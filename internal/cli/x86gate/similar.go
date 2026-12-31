@@ -32,8 +32,21 @@ func runSimilar(args []string, stdout, stderr io.Writer) int {
 	libs := set.List(settings.X86Lib)
 	least := set.Int(settings.X86Runs)
 	graft := set.String(settings.X86Graft)
+	symbols := set.String(settings.X86SymbolsFile)
 	if err := set.Parse(args); err != nil {
 		return usageError(stderr, "similar: "+err.Error())
+	}
+	if *least > 0 && *target != "" && gate.Segmented(*target) {
+		if *list == "" || *out == "" {
+			return usageError(stderr, "similar: --runs needs --target, --functions and --out")
+		}
+		if *graft != "" && *symbols == "" {
+			return usageError(stderr, "similar: --graft of a 16-bit program needs --symbols")
+		}
+		if err := runRuns16(*target, *symbols, *list, *out, *graft, *least, stdout); err != nil {
+			return usageError(stderr, "similar: "+err.Error())
+		}
+		return 0
 	}
 	if *target == "" || *table == "" || (*list == "" && len(*libs) == 0) || *out == "" || *keep < 1 {
 		return usageError(stderr, "similar needs --target, --table, --functions (or --lib) and --out, and --keep of 1 or more")

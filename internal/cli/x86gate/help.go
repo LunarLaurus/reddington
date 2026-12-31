@@ -26,6 +26,7 @@ func commandHelp() map[string]struct {
 	return map[string]entry{
 		"adopt":   {"Take another project's decompiled C into this one, even when it does not build.", discard(runAdopt)},
 		"asm":     {"Find handwritten functions and write their assembler sources.", discard(runAsm)},
+		"asm16":   {"Write assembler sources for hand-written 16-bit functions.", discard(runAsm16)},
 		"basedon": {"Write drafts from the closest matched source, to be searched.", discard(runBasedon)},
 		"census":  {"Count what is left to match, by shape.", discard(runCensus)},
 		"unjump":  {"Write sources again with fewer gotos, doing the same.", discard(runUnjump)},

@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
@@ -49,6 +50,7 @@ func runSearch(args []string, stdout, stderr io.Writer, runner gate.Runner) int 
 	near := c.set.Int(settings.X86Close)
 	shard := c.set.String(settings.X86Shard)
 	learnFrom := c.set.List(settings.X86Learn)
+	more := c.set.List(settings.X86DraftDirs)
 	fail := func(err error) int { return usageError(stderr, "search: "+err.Error()) }
 	if err := parse(fs, args, c, namedFlag{"--out", out}); err != nil {
 		return fail(err)
@@ -84,6 +86,11 @@ func runSearch(args []string, stdout, stderr io.Writer, runner gate.Runner) int 
 	}
 	// The sources and headers are read before the working directory changes.
 	work := draftsOf(fns)
+	// Before the learning, so that the further drafts are taught too.
+	extra, err := addDrafts(work, *more)
+	if err != nil {
+		return fail(err)
+	}
 	if len(*learnFrom) > 0 {
 		learned, err := learn.Load(*learnFrom)
 		if err != nil {
@@ -105,7 +112,7 @@ func runSearch(args []string, stdout, stderr io.Writer, runner gate.Runner) int 
 		if len(*c.includeDirs) > 0 {
 			return fail(fmt.Errorf("a source that includes the project's headers is not supported for a 16-bit program"))
 		}
-		return search16(cfg, work, runner, *out, *tries, float64(*furthest), int64(*seed), *also, part, parts, stdout, stderr)
+		return search16(cfg, work, extra, runner, *out, o, *depth, *also, part, parts, stdout, stderr)
 	}
 	back, err := enterWork(&cfg, *out, "accepted", "nearest")
 	if err != nil {
@@ -273,6 +280,39 @@ func draftsOf(fns []gate.Function) []*drafts {
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].fn.Size < out[j].fn.Size })
 	return out
+}
+
+// addDrafts gives each listed function the drafts further folders hold under its name, and returns the headers beside
+// them, which a spelling compiled in the scratch folder needs. A folder that is not there is an error.
+func addDrafts(work []*drafts, dirs []string) (map[string][]byte, error) {
+	headers := map[string][]byte{}
+	for _, dir := range dirs {
+		if _, err := os.Stat(dir); err != nil {
+			return nil, err
+		}
+		found, err := filepath.Glob(filepath.Join(dir, "*.h"))
+		if err != nil {
+			return nil, err
+		}
+		for _, h := range found {
+			raw, err := os.ReadFile(h) //nolint:gosec // G304: a header beside a draft the caller names
+			if err != nil {
+				return nil, err
+			}
+			headers[filepath.Base(h)] = raw
+		}
+		for _, w := range work {
+			raw, err := os.ReadFile(filepath.Join(dir, filepath.Base(w.fn.Name)+".c")) //nolint:gosec // G304: a draft of the folder the caller names
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			if err != nil {
+				return nil, err
+			}
+			w.texts = append(w.texts, string(raw))
+		}
+	}
+	return headers, nil
 }
 
 // lineOf says which line the instruction at an offset comes from: the last line that begins at or before it.

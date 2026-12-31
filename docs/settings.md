@@ -355,6 +355,7 @@ changed on the way, but anyone on the network can read them. project.repo always
 | x86gate.depth | --depth | flag only: a per-run argument | 0 | integer | search: try every rewrite, and combinations this deep, on each draft instead of random ones; leaves out the random search, so it is refused together with a --shake above 0, given as the flag or as REDDINGTON_X86GATE_SHAKE |
 | x86gate.dir | --dir | flag only: a per-run argument | empty | string | the program's folder, as installed (read only) |
 | x86gate.donor | --donor | flag only: a per-run argument | empty | list | another project's matched functions for twins and the twin passes of rounds, as PROJECTDIR=TARGET; repeatable; rounds then implies --twins |
+| x86gate.draft_dirs | --draft-dir | flag only: a per-run argument | empty | list | search: a folder whose NAME.c is a further draft of the listed function NAME; repeatable |
 | x86gate.draft_unknown | --draft-unknown | flag only: an approximated draft is asked for by hand | empty | boolean | adopt: also write functions that read values the decompiler has no source for, marked approximated, which keep refuses |
 | x86gate.drafts | --drafts | flag only: a per-run argument | empty | string | nearmiss: a function list of first drafts; those of the near misses go into the new list too |
 | x86gate.end | --end | flag only: a per-run argument | empty | string | open: the address just past the code, 0x...; it bounds the last gap (default: code_end of the record) |
@@ -432,6 +433,7 @@ changed on the way, but anyone on the network can read them. project.repo always
 | x86gate.symbols | --symbols | flag only: it selects what the gate compares | empty | string | symbol map used to resolve calls and globals: TOML of names and addresses, or a 16-bit program's .SYM file |
 | x86gate.symbols_from_names | --symbols-from-names | flag only: it selects what the gate compares | empty | boolean | resolve fixup targets named fn_XXXXXXXX or g_XXXXXXXX to that address |
 | x86gate.symbols_sha256 | --symbols-sha256 | flag only: a pin: it belongs to the command that verifies | empty | string | pinned SHA-256 of the symbol map; a different file is refused |
+| x86gate.system_header | --system-header | flag only: a per-run argument | empty | list | adopt of a 16-bit program: a system header of the compiler's time, such as WINDOWS.H; a draft calls what it declares by its own name and includes it; repeatable |
 | x86gate.table | --table | REDDINGTON_X86GATE_TABLE | empty | string | the project's table of trusted functions, tables/functions.csv |
 | x86gate.target | --target | flag only: it selects what the gate compares | empty | string | path of the target PE executable |
 | x86gate.tries | --tries | REDDINGTON_X86GATE_TRIES | 600 | integer | search: how many spellings in a row may bring no progress before a function is given up |

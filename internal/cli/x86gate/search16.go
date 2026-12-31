@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -56,11 +57,11 @@ func lineAt(lines []object.Line) func(int) int {
 }
 
 // search16 is search for a 16-bit program. Each spelling is one run of the compiler and of the whole gate.
-func search16(cfg gate.Config, work []*drafts, runner gate.Runner, out string, tries int, furthest float64, seed int64,
+func search16(cfg gate.Config, work []*drafts, extra map[string][]byte, runner gate.Runner, out string, o permute.Options, depth int,
 	also []string, part, parts int, stdout, stderr io.Writer) int {
 	fail := func(err error) int { return usageError(stderr, "search: "+err.Error()) }
 	// A spelling is compiled in the scratch folder, so the headers beside the drafts go there too.
-	headers := map[string][]byte{}
+	headers := maps.Clone(extra)
 	for _, w := range work {
 		found, err := filepath.Glob(filepath.Join(filepath.Dir(w.fn.Source), "*.h"))
 		if err != nil {
@@ -85,6 +86,8 @@ func search16(cfg gate.Config, work []*drafts, runner gate.Runner, out string, t
 		}
 	}
 	same, open := 0, 0
+	var report strings.Builder
+	report.WriteString("address,size,verdict,first,best,tried,flags,file,left\n")
 	ranked, err := rank16(cfg, work, runner, also)
 	if err != nil {
 		return fail(err)
@@ -96,8 +99,14 @@ func search16(cfg gate.Config, work []*drafts, runner gate.Runner, out string, t
 		w, files := r.w, r.files
 		word, res := "REFUSED", permute.Result{}
 		if len(files) > 0 {
-			res, err = permute.Search(permute.Options{Seed: seed, Tries: tries, Batch: 4 * runtime.NumCPU(), Furthest: 100 * furthest},
-				files, compile16(cfg, w.fn, runner))
+			// A 16-bit distance weighs the gate's fields, so the limits of the flags are scaled to it.
+			own := o
+			own.Batch, own.Furthest, own.Close = 4*runtime.NumCPU(), 100*o.Furthest, 100*o.Close
+			if depth > 0 {
+				res, err = permute.ByDepth(own, files, compile16(cfg, w.fn, runner), depthBeam, depth)
+			} else {
+				res, err = permute.Search(own, files, compile16(cfg, w.fn, runner))
+			}
 			if err != nil {
 				return fail(err)
 			}
@@ -113,6 +122,15 @@ func search16(cfg gate.Config, work []*drafts, runner gate.Runner, out string, t
 			same, folder, state = same+1, "accepted", "MATCH"
 		} else {
 			open++
+		}
+		file := ""
+		if res.Source != "" {
+			file = folder + "/" + w.fn.Name + ".c"
+		}
+		fmt.Fprintf(&report, "0x%08x,%d,%s,%.1f,%.1f,%d,%s,%s,\n", w.fn.Address, w.fn.Size, word, res.First, res.Best, res.Tried,
+			csvField(w.fn.Flags), file)
+		if err := os.WriteFile(filepath.Join("..", "search.csv"), []byte(report.String()), 0o644); err != nil { //nolint:gosec // G306: a report
+			return fail(err)
 		}
 		if res.Source != "" {
 			path := filepath.Join("..", folder, w.fn.Name+".c")
@@ -143,19 +161,25 @@ func rank16(cfg gate.Config, work []*drafts, runner gate.Runner, also []string) 
 		for i, f := range r.files {
 			texts[i] = f.String()
 		}
-		own := w.fn.Flags
-		for _, set := range append([]string{own}, also...) {
+		// Every draft is measured under its own switches, and only the nearest under the further sets: a set that suits
+		// the function suits that draft, and each measure is a compile.
+		own, nearest := w.fn.Flags, texts
+		for i, set := range append([]string{own}, also...) {
 			under := w.fn
 			under.Flags = set
-			done, err := compile16(cfg, under, runner)(texts)
+			done, err := compile16(cfg, under, runner)(nearest)
 			if err != nil {
 				return nil, err
 			}
+			best := -1
 			for _, d := range done {
 				// A SAME verdict carries no distance, which reads as 0.
 				if far := d.Code.Distance(); far < r.far {
-					r.far, w.fn.Flags = far, set
+					r.far, w.fn.Flags, best = far, set, d.Index
 				}
+			}
+			if i == 0 && best >= 0 {
+				nearest = texts[best : best+1]
 			}
 		}
 		out = append(out, r)

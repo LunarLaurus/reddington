@@ -30,12 +30,26 @@ func runBasedon(args []string, stdout, stderr io.Writer) int {
 	root := set.String(settings.X86Root)
 	out := set.String(settings.X86Out)
 	minScore := set.Int(settings.X86MinScore)
+	symbols := set.String(settings.X86SymbolsFile)
 	fail := func(err error) int { return usageError(stderr, "basedon: "+err.Error()) }
 	if err := set.Parse(args); err != nil {
 		return fail(err)
 	}
 	if err := inProgram(set); err != nil {
 		return usageError(stderr, "basedon: "+err.Error())
+	}
+	if *target != "" && gate.Segmented(*target) {
+		if *symbols == "" || *list == "" || *out == "" {
+			return fail(fmt.Errorf("a 16-bit program needs --symbols, --functions and --out"))
+		}
+		data, err := os.ReadFile(*target)
+		if err != nil {
+			return fail(err)
+		}
+		if *root == "" {
+			*root = "."
+		}
+		return basedon16(data, *symbols, *list, *root, *out, *minScore, stdout, stderr)
 	}
 	if *target == "" || *table == "" || *list == "" || *out == "" {
 		return fail(fmt.Errorf("--target, --table, --functions and --out are required"))

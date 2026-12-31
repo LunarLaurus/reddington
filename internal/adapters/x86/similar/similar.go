@@ -125,15 +125,45 @@ func Rank(targets, known []Func, read Reader, inImage func(uint32) bool, keep in
 			pool = append(pool, d)
 		}
 	}
-	var out []Result
+	var decodedTargets []decoded
 	for _, tg := range targets {
 		d, ok, err := decode(tg, read, inImage)
 		if err != nil {
 			return nil, err
 		}
-		if !ok {
-			continue
+		if ok {
+			decodedTargets = append(decodedTargets, d)
 		}
+	}
+	return closest(decodedTargets, pool, keep), nil
+}
+
+// Sequence is a function already decoded, one token per instruction.
+type Sequence struct {
+	Address uint32
+	Tokens  []string
+}
+
+// Closest is Rank for functions the caller decodes, such as those of a 16-bit program.
+func Closest(targets, known []Sequence, keep int) []Result {
+	wrap := func(in []Sequence) []decoded {
+		out := make([]decoded, len(in))
+		for i, s := range in {
+			bag := map[string]int{}
+			for _, t := range s.Tokens {
+				bag[t]++
+			}
+			out[i] = decoded{fn: Func{Address: s.Address}, toks: s.Tokens, bag: bag}
+		}
+		return out
+	}
+	return closest(wrap(targets), wrap(known), keep)
+}
+
+func closest(targets, pool []decoded, keep int) []Result {
+	var out []Result
+	for _, d := range targets {
+		tg := d.fn
 		type cand struct {
 			p      *decoded
 			shared int
@@ -172,7 +202,7 @@ func Rank(targets, known []Func, read Reader, inImage func(uint32) bool, keep in
 		}
 		out = append(out, Result{Address: tg.Address, Size: tg.Size, Length: len(d.toks), Neighbours: ns})
 	}
-	return out, nil
+	return out
 }
 
 func decode(f Func, read Reader, inImage func(uint32) bool) (decoded, bool, error) {
