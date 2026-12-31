@@ -53,9 +53,10 @@ func Skeleton(code []byte, va uint32) (key string, nums []uint32, ok bool) {
 }
 
 // Retarget compares the numbers of two functions of one skeleton. Addresses pair up by place; every other difference is
-// an offset or a size that changed, and delta is the change seen most often (0 when none). ok is false when one address
-// would map to two.
-func Retarget(from, to []uint32, inImage func(uint32) bool) (pairs map[uint32]uint32, delta int, ok bool) {
+// an offset or a size that changed, and delta is the change seen most often (0 when none). inFrom and inTo say whether a
+// number is an address in the program of from and of to, which are two programs when from is a donor's. ok is false
+// when one address would map to two.
+func Retarget(from, to []uint32, inFrom, inTo func(uint32) bool) (pairs map[uint32]uint32, delta int, ok bool) {
 	if len(from) != len(to) {
 		return nil, 0, false
 	}
@@ -64,7 +65,7 @@ func Retarget(from, to []uint32, inImage func(uint32) bool) (pairs map[uint32]ui
 	for i, a := range from {
 		b := to[i]
 		switch {
-		case inImage(a) && inImage(b):
+		case inFrom(a) && inTo(b):
 			if old, have := pairs[a]; have && old != b {
 				return nil, 0, false
 			}

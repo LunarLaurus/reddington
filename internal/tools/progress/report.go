@@ -344,6 +344,12 @@ func (p *Project) moduleReport(entries []entry, code *CodeMap) []reportModule {
 		state := 0
 		if have {
 			state = stateOf[e.Header.State]
+		} else if f.Caught {
+			for _, o := range ours {
+				if o.Header.State == "MATCH" && reaches(o.Header, f) {
+					state = stateOf[o.Header.State]
+				}
+			}
 		}
 		k := key{f.Part, f.Module}
 		if _, seen := groups[k]; !seen {

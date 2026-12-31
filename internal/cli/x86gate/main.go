@@ -120,7 +120,7 @@ type common struct {
 	functionsSHA, symbolsSHA                                        *string
 	maxMasked                                                       *int
 	strictPaths, fromNames, fromHeader, movedBlocks, suggestSymbols *bool
-	includeDirs, importLibs                                         *[]string
+	includeDirs, importLibs, importDefs                             *[]string
 	// solved and donors are the list flags of port and rounds that name files; nil in the other commands.
 	solved, donors *[]string
 	// paths are the string flags that name a file or folder, by setting key.
@@ -141,6 +141,7 @@ func addCommon(fs *flag.FlagSet) *common {
 		set:             set,
 		includeDirs:     set.List(settings.X86IncludeDirs),
 		importLibs:      set.List(settings.X86ImportLibs),
+		importDefs:      set.List(settings.X86ImportDefs),
 		target:          set.String(settings.X86Target),
 		functions:       set.String(settings.X86Functions),
 		compilerDir:     set.String(settings.X86CompilerDir),
@@ -198,7 +199,7 @@ func parse(fs *flag.FlagSet, args []string, c *common, extraRequired ...namedFla
 // Config it returns has no Function set.
 func (c *common) load(stderr io.Writer) (gate.Config, []gate.Function, error) {
 	if *c.strictPaths {
-		for _, f := range append([]string{*c.functions, *c.symbolsFile}, *c.importLibs...) {
+		for _, f := range append(append([]string{*c.functions, *c.symbolsFile}, *c.importLibs...), *c.importDefs...) {
 			if f == "" {
 				continue
 			}
@@ -240,6 +241,11 @@ func (c *common) load(stderr io.Writer) (gate.Config, []gate.Function, error) {
 	}
 	if len(*c.importLibs) > 0 {
 		if cfg.Imports, err = gate.LoadImportLibs(*c.importLibs); err != nil {
+			return gate.Config{}, nil, err
+		}
+	}
+	if len(*c.importDefs) > 0 {
+		if cfg.ImportNames, err = gate.LoadImportDefs(*c.importDefs, *c.target); err != nil {
 			return gate.Config{}, nil, err
 		}
 	}

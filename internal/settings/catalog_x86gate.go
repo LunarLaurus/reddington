@@ -69,6 +69,9 @@ var (
 	// X86IncludeDirs are project include directories.
 	X86IncludeDirs = define(Spec{Key: "x86gate.include_dir", Command: "reddington-x86gate", Flag: "include-dir", Kind: KindList, FlagOnly: "it selects what the gate compiles against",
 		Help: "a project include directory, relative to the working tree and inside it; repeat for several"})
+	// X86ImportDefs name a program's imports by ordinal.
+	X86ImportDefs = define(Spec{Key: "x86gate.import_def", Command: "reddington-x86gate", Flag: "import-def", Kind: KindList, FlagOnly: "it selects what the gate resolves against",
+		Help: "a .def file naming what a 32-bit program imports from one DLL by ordinal, holding only the names used; repeat for several"})
 	// X86ImportLibs are import libraries.
 	X86ImportLibs = define(Spec{Key: "x86gate.import_lib", Command: "reddington-x86gate", Flag: "import-lib", Kind: KindList, FlagOnly: "it selects what the gate resolves against",
 		Help: "an import library (such as LIBW.LIB) that names a 16-bit program's calls into other modules; repeat for several"})

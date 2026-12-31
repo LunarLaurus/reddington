@@ -7,7 +7,6 @@ import (
 	"regexp"
 	"strings"
 
-	"reddington/internal/adapters/x86/pe"
 	"reddington/internal/adapters/x86/twins"
 )
 
@@ -19,16 +18,22 @@ var commentLine = regexp.MustCompile(`(?m)^//.*\n`)
 // retarget writes candidates for targets that have a matched function's skeleton but other offsets or sizes, as the
 // instantiations of one template do: the matched source with the addresses renamed and the char arrays resized. A
 // function that an exact twin already covers is left to it.
-func retarget(root, out string, img *pe.Image, known []twins.Known, targets []twins.Target, exact []twins.Proposal) (written, functions int) {
+func retarget(root, out string, read twins.Reader, inImage func(uint32) bool, known []twins.Known, targets []twins.Target,
+	exact []twins.Proposal) (written, functions int) {
 	type shape struct {
-		known twins.Known
-		nums  []uint32
+		known    twins.Known
+		nums     []uint32
+		contains func(uint32) bool // the donor's program
 	}
 	donors := map[string][]shape{}
 	for _, k := range known {
-		if code, err := img.ReadAt(k.Address, k.Size); err == nil {
+		readKnown, contains := read, inImage
+		if k.Read != nil {
+			readKnown, contains = k.Read, k.Contains
+		}
+		if code, err := readKnown(k.Address, k.Size); err == nil {
 			if key, nums, ok := twins.Skeleton(code, k.Address); ok {
-				donors[key] = append(donors[key], shape{k, nums})
+				donors[key] = append(donors[key], shape{k, nums, contains})
 			}
 		}
 	}
@@ -40,7 +45,7 @@ func retarget(root, out string, img *pe.Image, known []twins.Known, targets []tw
 		if covered[t.Address] {
 			continue
 		}
-		code, err := img.ReadAt(t.Address, t.Size)
+		code, err := read(t.Address, t.Size)
 		if err != nil {
 			continue
 		}
@@ -50,10 +55,10 @@ func retarget(root, out string, img *pe.Image, known []twins.Known, targets []tw
 		}
 		seen := map[string]bool{}
 		for _, d := range donors[key] {
-			if len(seen) == retargetLimit || d.known.Address == t.Address {
+			if len(seen) == retargetLimit || d.known.Read == nil && d.known.Address == t.Address {
 				continue
 			}
-			pairs, delta, ok := twins.Retarget(d.nums, nums, img.Contains)
+			pairs, delta, ok := twins.Retarget(d.nums, nums, d.contains, inImage)
 			if !ok {
 				continue
 			}

@@ -24,6 +24,8 @@ type Header struct {
 	// Size is the function's length in bytes; HasSize is false when the line gives none.
 	Size    int
 	HasSize bool
+	// Behind is the length of the code that follows the function inside its symbol (behind=N), 0 when the line gives none.
+	Behind int
 }
 
 // Entry is a source file and one of its headers, or no header when the file has none.
@@ -36,9 +38,9 @@ type Entry struct {
 
 var headerLine = regexp.MustCompile(`^//\s*(0x[0-9a-fA-F]{8})\s+(MATCH|OPEN|STUB)\b(?:\s+flags=(.*?))?(?:\s+size=(\d+))?\s*$`)
 
-// behindToken is the gate's behind=N, which says how many bytes of the file's own code follow the function. It counts for
-// nothing here, and stands anywhere after the state.
-var behindToken = regexp.MustCompile(`\s+behind=\d+\b`)
+// behindToken is the gate's behind=N, which says how many bytes of the file's own code follow the function. It stands
+// anywhere after the state.
+var behindToken = regexp.MustCompile(`\s+behind=(\d+)\b`)
 
 // bare is a header line without its surrounding blanks and its behind= token.
 func bare(line string) string { return behindToken.ReplaceAllString(strings.TrimSpace(line), "") }
@@ -70,6 +72,9 @@ func Parse(line string) *Header {
 			return nil
 		}
 		h.Size, h.HasSize = n, true
+	}
+	if b := behindToken.FindStringSubmatch(line); b != nil {
+		h.Behind, _ = strconv.Atoi(b[1]) // out of range is the gate's to refuse; it counts for no catch block here
 	}
 	return h
 }

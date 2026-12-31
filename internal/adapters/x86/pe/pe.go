@@ -39,6 +39,8 @@ type Image struct {
 	Entry uint32
 	// SectionAlignment is the alignment of sections in memory.
 	SectionAlignment uint32
+	// ExportRVA locates the export directory; it is 0 when the image has none.
+	ExportRVA uint32
 	// ImportRVA and ImportSize locate the import directory; both are 0 when the image has none.
 	ImportRVA, ImportSize uint32
 	// RelocRVA and RelocSize locate the base relocation directory; both are 0 when the image has none.
@@ -83,6 +85,10 @@ func Parse(data []byte) (*Image, error) {
 	img := &Image{Base: le.Uint32(data[opt+28:]), SectionAlignment: le.Uint32(data[opt+32:]), data: data}
 	if entry := le.Uint32(data[opt+16:]); entry != 0 {
 		img.Entry = img.Base + entry
+	}
+	const exportDir = 96 // the first data directory
+	if optSize >= exportDir+8 && le.Uint32(data[opt+92:]) >= 1 {
+		img.ExportRVA = le.Uint32(data[opt+exportDir:])
 	}
 	const importDir = 96 + 8 // the second data directory
 	if optSize >= importDir+8 && le.Uint32(data[opt+92:]) >= 2 {

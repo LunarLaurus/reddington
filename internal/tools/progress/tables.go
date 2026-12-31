@@ -28,6 +28,25 @@ type Function struct {
 	Module string
 	// Made is true for an inline function or one the compiler writes: it comes with its file.
 	Made bool
+	// Caught is true for a catch block, which is matched as part of the function before it.
+	Caught bool
+}
+
+// reaches reports whether the bytes a header declares, its size and what it says lies behind, hold the whole of the catch
+// block c, so that a match of that header compared the block too.
+func reaches(h *headers.Header, c Function) bool {
+	return h.HasSize && c.VA > int(h.VA) && c.VA+c.Size <= int(h.VA)+h.Size+h.Behind
+}
+
+// spans reports whether a header's size is its function's with a catch block that follows it: the size a project declares
+// when it joined the two rows by hand.
+func spans(h *headers.Header, caught []Function, size int) bool {
+	for _, c := range caught {
+		if c.VA >= int(h.VA)+size && c.VA+c.Size == int(h.VA)+h.Size {
+			return true
+		}
+	}
+	return false
 }
 
 // Module is one source file of the original, from tables/modules.csv.
@@ -138,7 +157,7 @@ func partOfKind(kind string) string {
 		part  string
 		words []string
 	}{{"mfc", []string{"mfc"}}, {"runtime", []string{"rtl", "runtime", "run-time", "library"}},
-		{"imports", []string{"import"}}, {"program", []string{"game", "program"}}} {
+		{"imports", []string{"import"}}, {"program", []string{"game", "program", "catch block"}}} {
 		for _, w := range p.words {
 			if strings.Contains(kind, w) {
 				return p.part
@@ -243,7 +262,8 @@ func LoadTables(tables string, libraryStart, libraryEnd int) (*CodeMap, error) {
 			}
 		}
 		made := strings.HasPrefix(r["detail"], "static ") || strings.Contains(r["detail"], "made by the compiler")
-		functions = append(functions, Function{va, size, part, name, pick(r, "class", "owner", "owner_class"), module, made})
+		functions = append(functions, Function{VA: va, Size: size, Part: part, Name: name,
+			Owner: pick(r, "class", "owner", "owner_class"), Module: module, Made: made, Caught: r["kind"] == "catch block"})
 	}
 	sort.SliceStable(functions, func(i, j int) bool { return lessFunction(functions[i], functions[j]) })
 	code := &CodeMap{Functions: functions, Modules: modules}

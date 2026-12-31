@@ -148,6 +148,25 @@ The scan reads every file each time it runs and keeps no result between runs. A 
 the content of the file, not on its size and time, because the answer for a file depends on its text and on the
 target.
 
+## Imports by ordinal
+
+A program may import from a DLL by number alone, so a source that calls such a function has no name to resolve against.
+The project writes a module-definition file for that DLL, commits it and passes it with `--import-def FILE`, once for
+each DLL:
+
+```
+; only what this program imports, written by the project
+LIBRARY THING.DLL
+EXPORTS
+    ?Show@@YGHPBD@Z @12 NONAME
+```
+
+The name is the one the compiler writes for the call (a C name without its underscore, a C++ name as decorated). An
+entry whose ordinal the target does not import from that DLL is refused, so the file holds only what the program uses.
+When the DLL lies beside the target, each ordinal must be one it exports, under that name if the DLL names it. Without
+the DLL the names are the project's word, as a symbol map's addresses are. Commit no vendor `.def`, import library or
+export listing.
+
 ## Symbol map
 
 `--symbols FILE` names a TOML file of public names and addresses, never bytes:
@@ -335,25 +354,25 @@ in address order:
 ```toml
 image = "widget.exe"            # the name in the export table
 def = "NAME WIDGET"             # the module definition file
-link_time = 0x64121f33          # DOS date and time of the original link
-resource_time = 0x305ec66a      # the same moment, in seconds since 1970
+link_time = 0x22216000          # DOS date and time of the original link (1997-01-01 12:00:00)
+resource_time = 0x32ca51c0      # the same moment, in seconds since 1970
 default_flags = "-3 -r- -O1 -Ov"
 
 [areas]
-code  = { start = 0x410000, end = 0x484793 }
-data  = { start = 0x490000, end = 0x4a20b4 }
-init  = { start = 0x4a20b4, end = 0x4a22e2 }
-exit  = { start = 0x4a22e2, end = 0x4a2408 }
-const = { start = 0x4a2408, end = 0x4a2450 }
-bss   = { start = 0x4a2450, end = 0x4a47ac }
+code  = { start = 0x401000, end = 0x420000 }
+data  = { start = 0x430000, end = 0x438000 }
+init  = { start = 0x438000, end = 0x438100 }
+exit  = { start = 0x438100, end = 0x438200 }
+const = { start = 0x438200, end = 0x438300 }
+bss   = { start = 0x438300, end = 0x43a000 }
 
 [thunks]                        # the import jumps the linker makes
-start = 0x484793
-end = 0x485099
+start = 0x420000
+end = 0x420600
 
 [export]
 name = "__GetExceptDLLinfo"
-address = 0x41006e
+address = 0x401060
 
 [import_names]                  # imports whose object name differs
 wsprintfA = "_wsprintfA"
@@ -362,15 +381,15 @@ wsprintfA = "_wsprintfA"
 startup = "C0W32.OBJ"
 file = "CW32.LIB"
 startup_names = ["__acrtused", "__GetExceptDLLinfo", "__TLS_index", "__TLS_index4", "___isGUI", "___isDLL", "__hInstance"]
-patch = [{ module = "vdel.cpp", old = "8bd3b802000000", new = "ba020000008bc3" }]
+patch = [{ module = "thing.cpp", old = "010203", new = "030201" }]
 
 [library.own]                   # what is left for the program's own files in each area
-code  = { start = 0x410073, end = 0x47bb50 }
-data  = { start = 0x49006e, end = 0x4a0914 }
-init  = { start = 0x4a20b4, end = 0x4a229a }
-exit  = { start = 0x4a22e2, end = 0x4a23fc }
-const = { start = 0x4a2408, end = 0x4a2408 }
-bss   = { start = 0x4a2450, end = 0x4a4320 }
+code  = { start = 0x401080, end = 0x418000 }
+data  = { start = 0x430080, end = 0x436000 }
+init  = { start = 0x438000, end = 0x4380c0 }
+exit  = { start = 0x438100, end = 0x4381c0 }
+const = { start = 0x438200, end = 0x438200 }
+bss   = { start = 0x438300, end = 0x439000 }
 ```
 
 The link time, the subsystem version and the resource folder times are written into the new program after the link. It

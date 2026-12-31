@@ -7,6 +7,7 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -298,7 +299,11 @@ func TestSweepWritesEachFunctionAsItIsDecided(t *testing.T) {
 
 func TestSweepNeedsAFolderInsideTheProject(t *testing.T) {
 	keepTree(t, map[string]string{})
-	for _, out := range []string{"../elsewhere", filepath.Join(t.TempDir(), "run")} {
+	refused := []string{"../elsewhere", "work/../../elsewhere", "/elsewhere", filepath.Join(t.TempDir(), "run")}
+	if runtime.GOOS == "windows" {
+		refused = append(refused, `\elsewhere`, "C:elsewhere")
+	}
+	for _, out := range refused {
 		var o, e bytes.Buffer
 		if got := run([]string{"sweep", "--target", "WIDGET.EXE", "--compiler-dir", "cc", "--out", out}, &o, &e, &byText{}); got != 3 {
 			t.Errorf("%s: exit %d, stderr %q", out, got, e.String())

@@ -13,7 +13,7 @@ func TestRetarget(t *testing.T) {
 	if !ok1 || !ok2 || ka != kb {
 		t.Fatalf("skeletons differ: %q %q", ka, kb)
 	}
-	pairs, delta, ok := Retarget(na, nb, inImage)
+	pairs, delta, ok := Retarget(na, nb, inImage, inImage)
 	if !ok || delta != 8 {
 		t.Fatalf("delta %d ok %v", delta, ok)
 	}

@@ -3,7 +3,8 @@
 // progress against, so every byte of the code section is accounted for exactly once.
 //
 // Functions come in two tiers. Trusted functions start at an address of the start list (Ghidra's), of the run-time
-// library table, or at the target of a direct call from a trusted function; they alone are counted. Candidates are found
+// library table, at the target of a direct call from a trusted function or, in a Microsoft program, at a catch block of
+// an exception table or a static initialiser of a start-up table; they alone are counted. Candidates are found
 // by evidence that can be wrong: a value in a data section or an immediate operand that points into the code (pointer),
 // or code that looks like a function in the space between functions (gap). A candidate never starts inside a trusted
 // function and never shortens one; candidates are listed apart so that something stronger can confirm them.
@@ -32,6 +33,9 @@ const (
 	KindProgram     = "program"
 	KindImportThunk = "import thunk"
 	KindRTL         = "rtl"
+	// KindCatch is a catch block that stands behind its function: no source matches it alone, and it is matched when
+	// the function before it is matched with a behind= that reaches over it.
+	KindCatch = "catch block"
 )
 
 // Columns are the columns of tables/functions.csv and tables/candidates.csv, in order.
@@ -46,11 +50,13 @@ type Family struct {
 	// pops ebp without pushing it, is that function's unreached tail. Borland's compiler leaves such code; in a Microsoft program, where functions sit
 	// back to back, it may be a function nothing calls, so it stays a candidate.
 	DeadTails bool
+	// Tables: the compiler writes Microsoft's exception and start-up tables, which name functions that no call reaches.
+	Tables bool
 }
 
 // Families are the code map rules of every compiler family the gate can run. A profile's Family names its entry.
 var Families = map[string]Family{
-	"msvc": {Fill: []byte{0xCC, 0x90}},
+	"msvc": {Fill: []byte{0xCC, 0x90}, Tables: true},
 	// Microsoft's early 32-bit C compilers pad with nop.
 	"msc386":  {Fill: []byte{0xCC, 0x90}},
 	"masm386": {Fill: []byte{0xCC, 0x90}},
@@ -76,7 +82,7 @@ type Function struct {
 	// CalledBy counts the trusted functions that call this one directly.
 	CalledBy int
 	// InGhidra says whether the start was in the list. FoundBy says how the start was found: "ghidra", "rtl", "call",
-	// "pointer" or "gap".
+	// "catch", "initialiser", "pointer" or "gap".
 	InGhidra bool
 	FoundBy  string
 	// pointers are the immediate operands of its instructions that point into the code section.
@@ -124,6 +130,8 @@ type mapper struct {
 	inGhidra map[uint32]bool
 	// dataPointers are the values in the data sections that point into the code section.
 	dataPointers []uint32
+	// catches and initialised are the starts that an exception table and a start-up table name.
+	catches, initialised map[uint32]bool
 }
 
 // Build maps the code section of img.
@@ -150,6 +158,7 @@ func Build(img *pe.Image, opt Options) (*Map, error) {
 		return nil, fmt.Errorf("codemap: %w", err)
 	}
 	mp := &mapper{code: code, lo: lo, hi: hi, imports: imports, inGhidra: map[uint32]bool{},
+		catches: map[uint32]bool{}, initialised: map[uint32]bool{},
 		dataPointers: dataPointers(img, lo, hi)}
 	for _, b := range opt.Family.Fill {
 		mp.fill[b] = true
@@ -171,7 +180,15 @@ func Build(img *pe.Image, opt Options) (*Map, error) {
 	}
 	sort.Slice(m.Ignored, func(i, j int) bool { return m.Ignored[i] < m.Ignored[j] })
 
-	// The trusted tier: the list, then every direct call from it, until nothing new is called.
+	// The trusted tier: the list, then every direct call from it, until nothing new is called; then what the tables of a
+	// Microsoft program name, and what that calls.
+	var catches []uint32
+	if opt.Family.Tables {
+		catches = catchBlocks(img, lo, hi)
+		for _, a := range catches {
+			mp.catches[a] = true
+		}
+	}
 	var funcs []Function
 	for round := 0; round < maxRounds; round++ {
 		funcs = mp.extents(trusted, nil)
@@ -182,6 +199,9 @@ func Build(img *pe.Image, opt Options) (*Map, error) {
 					trusted[t], added = "call", true
 				}
 			}
+		}
+		if !added && opt.Family.Tables {
+			added = mp.fromTables(img, trusted, funcs, catches)
 		}
 		if !added {
 			break
@@ -261,6 +281,26 @@ func Build(img *pe.Image, opt Options) (*Map, error) {
 		}
 	}
 	return m, nil
+}
+
+// fromTables adds to the trusted starts what the exception and start-up tables name, and reports whether it added any.
+// A catch block inside a function's extent stays part of that function, which goes on after it.
+func (mp *mapper) fromTables(img *pe.Image, trusted map[uint32]string, funcs []Function, catches []uint32) bool {
+	added := false
+	for _, a := range catches {
+		if trusted[a] == "" && !inside(a, funcs) {
+			trusted[a], added = "catch", true
+		}
+	}
+	for _, a := range mp.initialisers(img, funcs) {
+		for _, t := range append([]uint32{a}, mp.stubTargets(a)...) {
+			mp.initialised[t] = true
+			if trusted[t] == "" {
+				trusted[t], added = "initialiser", true
+			}
+		}
+	}
+	return added
 }
 
 // extents computes the functions of one tier. Each ends before the next start of its own tier and, when fixed is given,
@@ -512,6 +552,15 @@ func (mp *mapper) classify(f *Function, rtl map[uint32]string) {
 	f.Kind, f.Name, f.NameFrom = KindProgram, fmt.Sprintf("fn_%08x", f.Start), "address"
 	if name, ok := rtl[f.Start]; ok {
 		f.Kind, f.Name, f.NameFrom = KindRTL, name, "library symbol"
+	}
+	if f.Kind == KindProgram && mp.catches[f.Start] {
+		f.Kind, f.Detail = KindCatch, "the catch block of a try in the function before it"
+		return
+	}
+	if f.Kind == KindProgram && mp.initialised[f.Start] {
+		// progress reads a detail that starts with "static " as written by the compiler
+		f.Detail = "static initialiser"
+		return
 	}
 	_, insns := mp.follow(f.Start, f.End)
 	if len(insns) == 1 && insns[0].inst.Op == x86asm.JMP {
@@ -780,11 +829,11 @@ func (m *Map) Summary() string {
 	for _, f := range m.Candidates {
 		cand[f.FoundBy]++
 	}
-	return fmt.Sprintf("%d functions: %d program (%d only a jump, %d made by the compiler), %d import thunk, %d rtl; "+
-		"found by ghidra %d, rtl %d, call %d. %d candidates (pointer %d, gap %d, call %d), not counted. Code 0x%08x to "+
+	return fmt.Sprintf("%d functions: %d program (%d only a jump, %d made by the compiler), %d catch block, "+
+		"%d import thunk, %d rtl; found by ghidra %d, rtl %d, call %d, catch %d, initialiser %d. %d candidates (pointer %d, gap %d, call %d), not counted. Code 0x%08x to "+
 		"0x%08x, %d bytes: %d in functions, %d in candidates, %d fill, %d other. %d listed starts outside the code.",
-		len(m.Functions), kinds[KindProgram], jumps, compiler, kinds[KindImportThunk], kinds[KindRTL], found["ghidra"],
-		found["rtl"], found["call"], len(m.Candidates), cand["pointer"], cand["gap"], cand["call"], m.CodeStart,
+		len(m.Functions), kinds[KindProgram], jumps, compiler, kinds[KindCatch], kinds[KindImportThunk], kinds[KindRTL],
+		found["ghidra"], found["rtl"], found["call"], found["catch"], found["initialiser"], len(m.Candidates), cand["pointer"], cand["gap"], cand["call"], m.CodeStart,
 		m.CodeEnd, m.CodeEnd-m.CodeStart, m.Code.InFunctions, m.Code.InCandidates, m.Code.Fill, m.Code.Other,
 		len(m.Ignored))
 }

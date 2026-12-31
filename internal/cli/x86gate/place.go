@@ -71,7 +71,7 @@ func placeGate(c *common) error {
 		}
 	}
 	// An include folder or a list file is read from where the person stands when it is there, else from the top.
-	for _, list := range []*[]string{c.includeDirs, c.importLibs, c.solved} {
+	for _, list := range []*[]string{c.includeDirs, c.importLibs, c.importDefs, c.solved} {
 		for i := 0; list != nil && i < len(*list); i++ {
 			if _, err := os.Stat((*list)[i]); err == nil {
 				given = append(given, &(*list)[i])

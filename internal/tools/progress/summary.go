@@ -189,6 +189,14 @@ func (p *Project) summarise(entries []entry, ghidra []int, libraryStart int, cod
 			}
 		}
 	}
+	var caught []Function
+	if code != nil {
+		for _, f := range code.Functions {
+			if f.Caught {
+				caught = append(caught, f)
+			}
+		}
+	}
 	done := map[int]int{}
 	failed := map[int]bool{}
 	perFile := map[string]int{}
@@ -227,7 +235,7 @@ func (p *Project) summarise(entries []entry, ghidra []int, libraryStart int, cod
 				where = "tables/functions.csv"
 			}
 			problems = append(problems, fmt.Sprintf("%s: 0x%08x is not a function start in %s", n, va, where))
-		case have && h.HasSize && h.Size != function.Size:
+		case have && h.HasSize && h.Size != function.Size && !spans(h, caught, function.Size):
 			problems = append(problems, fmt.Sprintf("%s: 0x%08x says size=%d, tables/functions.csv says %d", n, va, h.Size, function.Size))
 		}
 		if fva, ok := p.fileVA(n); ok && perFile[e.Path] == 1 && fva != va {
@@ -241,10 +249,26 @@ func (p *Project) summarise(entries []entry, ghidra []int, libraryStart int, cod
 			if !h.HasSize {
 				problems = append(problems, n+": MATCH with no size (add `size=N`)")
 			} else {
-				if own {
-					matchedBytes += h.Size
+				// A catch block that the header's bytes hold was compared with the function, so it is matched too; where the
+				// header's size takes it in, its bytes are counted with the block and not again with the function.
+				parent := h.Size
+				for _, c := range caught {
+					if !reaches(h, c) {
+						continue
+					}
+					if c.VA < va+h.Size {
+						parent -= c.Size
+					}
+					done[c.VA] = c.Size
+					if own {
+						matched++
+						matchedBytes += c.Size
+					}
 				}
-				done[va] = h.Size
+				if own {
+					matchedBytes += parent
+				}
+				done[va] = parent
 				if code != nil && code.HasFails && len(code.Fails) > 0 && code.Fails[failKey{va, n}] {
 					failed[va] = true
 				}

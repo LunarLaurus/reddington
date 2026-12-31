@@ -117,7 +117,7 @@ func runTwins(args []string, stdout, stderr io.Writer) int {
 	}
 	_, _ = fmt.Fprintf(stdout, "%d twins: %d written, %d refused\n", len(props), written, refused)
 	if *moved {
-		n, functions := retarget(*root, *out, img, known, targets, props)
+		n, functions := retarget(*root, *out, img.ReadAt, img.Contains, known, targets, props)
 		_, _ = fmt.Fprintf(stdout, "retarget: %d candidates for %d functions\n", n, functions)
 	}
 	return 0

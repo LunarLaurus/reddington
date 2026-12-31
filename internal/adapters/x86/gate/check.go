@@ -60,6 +60,7 @@ func Check(ctx context.Context, cfg Config, run Runner) (Verdict, error) {
 func (c Config) resolverFor(img *pe.Image) symbolResolver {
 	r := c.resolver()
 	if slots, err := img.Imports(); err == nil && len(slots) > 0 {
+		slots = c.ImportNames.apply(slots)
 		r.imports = importAddresses(slots)
 		if c.SymbolsFromNames {
 			r.thunks = thunkAddresses(img, slots)

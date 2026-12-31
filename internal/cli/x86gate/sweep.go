@@ -145,9 +145,10 @@ func runSweep(args []string, stdout, stderr io.Writer, runner gate.Runner) int {
 	return 0
 }
 
-// outside reports whether path may lie outside the project: it is absolute or goes up.
+// outside reports whether path may lie outside the project: it is empty, absolute, goes up out of the project or, on
+// Windows, is rooted, drive-relative or a device name.
 func outside(path string) bool {
-	return filepath.IsAbs(path) || strings.Contains(filepath.ToSlash(path), "..")
+	return !filepath.IsLocal(path)
 }
 
 // searchArgs is args without the flags that are sweep's own.

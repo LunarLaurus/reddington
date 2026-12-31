@@ -60,6 +60,8 @@ type Config struct {
 	// Windows through these): the far call is resolved when the program relocates the site to the same module and ordinal
 	// or name. An entry in Symbols wins.
 	Imports map[string]omf.Import
+	// ImportNames names what a 32-bit program imports by ordinal (LoadImportDefs); nil leaves those slots unnamed.
+	ImportNames ImportNames
 	// FlagsFromHeader takes the switch set from the source's header (flags=) when the scratch tree has no .reddington/flags
 	// override; the list entry's switches are used only when the header declares none.
 	FlagsFromHeader bool
