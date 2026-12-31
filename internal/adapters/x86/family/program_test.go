@@ -25,6 +25,22 @@ func TestARecompiledProgramIsKnownByAnachronRsMarkers(t *testing.T) {
 	}
 }
 
+// Visual C++ 4.2 carries the same file names as 4.1 and neither stamps its objects in a way the gate can use, so only the
+// driver's hash keeps one release from being taken for the other.
+func TestEachVisualCPlusPlus4ReleaseHasADriverOfItsOwn(t *testing.T) {
+	for _, id := range []string{"msvc-4.0", "msvc-4.1", "msvc-4.2"} {
+		drivers := 0
+		for _, k := range Known {
+			if k.Profile == id {
+				drivers++
+			}
+		}
+		if drivers != 1 {
+			t.Errorf("%s has %d measured drivers, want 1", id, drivers)
+		}
+	}
+}
+
 func TestEveryMeasuredProgramNamesARealFamilyAndProfile(t *testing.T) {
 	seen := map[string]bool{}
 	for _, k := range Known {

@@ -42,6 +42,14 @@ var Known = []KnownProgram{
 		Note: "CL.EXE 12.00.8168 from the Visual Studio 6.0 disc; the Visual C++ 6.0 profiles share it"},
 	{SHA256: "bf9f9c74f756fed96e13f7f9a4273495c7dde0a1fb968e3ef6d760ad6d73dfeb", Family: "msvc", Profile: "msvc-5.0-sp3",
 		Note: "cl.exe 11.00.7022 of Visual C++ 5.0 SP3"},
+	// The 4.x compilers stamp no object in a way that tells them apart, and 4.2 carries the same file names as 4.1, so
+	// their drivers are told apart by hash.
+	{SHA256: "f097e736bb04d38391c8b524945d58809ec4c42e97c056eca6f40bba2de910c3", Family: "msvc", Profile: "msvc-4.0",
+		Note: "CL.EXE of Visual C++ 4.0"},
+	{SHA256: "899f0f597f01d496a4bdfb8e0185a0a3ba68967d98079589e80de192fc035703", Family: "msvc", Profile: "msvc-4.1",
+		Note: "CL.EXE 10.10.6038 of Visual C++ 4.1"},
+	{SHA256: "c5bf7ad84482e8a54d5753fcbd3e648d8a1192f5ca8b8cf1f5d23b651750585f", Family: "msvc", Profile: "msvc-4.2",
+		Note: "CL.EXE of Visual C++ 4.2"},
 }
 
 // LookupKnown returns the measured program whose hash is sha (lower-case hex).
