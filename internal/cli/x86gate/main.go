@@ -93,6 +93,8 @@ func run(args []string, stdout, stderr io.Writer, runner gate.Runner) int {
 			return runDiff(args[1:], stdout, stderr, runner)
 		case "open":
 			return runOpen(args[1:], stdout, stderr)
+		case "destructors":
+			return runDestructors(args[1:], stdout, stderr, runner)
 		case "tables":
 			return runTables(args[1:], stdout, stderr)
 		case "lint":

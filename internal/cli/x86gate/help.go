@@ -32,6 +32,9 @@ func commandHelp() map[string]struct {
 		"cleanups": {"Add the exception clean-up routines of matched parents.", gated(func() int {
 			return runCleanups(nil, io.Discard, io.Discard, nil)
 		})},
+		"destructors": {"Write the destructor of every class the program's records give one.", gated(func() int {
+			return runDestructors(nil, io.Discard, io.Discard, nil)
+		})},
 		"diff": {"Show a source's instructions beside the target's.", gated(func() int {
 			return runDiff(nil, io.Discard, io.Discard, nil)
 		})},

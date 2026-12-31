@@ -100,6 +100,39 @@ func TestTheListOfASecondProgramNamesItsSourcesFromTheRoot(t *testing.T) {
 	}
 }
 
+// The scaffolded check workflow calls function-list with no --src and no --out. A program below a folder of its own,
+// beside the include folder every program shares, is then listed with its sources named from the top, where the gate runs.
+func TestTheBareCallListsEveryProgramsSourcesFromTheTop(t *testing.T) {
+	t.Chdir(t.TempDir())
+	hash := strings.Repeat("a", 64)
+	record := "shared_include = \"include\"\nsha256 = [\"" + hash + "\"]\n\n[[version]]\nname = \"base\"\n" +
+		"title = \"Base\"\n\n[[version.file]]\nprefix = \"ex\"\ntitle = \"T\"\nexe = \"EX.EXE\"\n" +
+		"compiler = \"msvc-6.0-8168\"\nsha256 = \"" + hash + "\"\n"
+	for name, text := range map[string]string{
+		".reddington/scaffold.toml": record,
+		"include/shared.h":          "int shared(void);\n",
+		"targets/base/ex/src/ex_0047fc40.cpp": "// 0x0047fc40 MATCH flags=/O1 size=7\n#include \"shared.h\"\n" +
+			"int get() { return 1; }\n",
+	} {
+		if err := os.MkdirAll(filepath.Dir(name), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(name, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, mode := range []string{"--write", "--check"} {
+		var stdout, stderr bytes.Buffer
+		if got := run([]string{"function-list", mode}, &stdout, &stderr); got != 0 {
+			t.Fatalf("%s: exit %d, stdout %q, stderr %q", mode, got, stdout.String(), stderr.String())
+		}
+	}
+	data, err := os.ReadFile("targets/base/ex/functions.toml")
+	if err != nil || !strings.Contains(string(data), "source = \"targets/base/ex/src/ex_0047fc40.cpp\"\n") {
+		t.Fatalf("list: %q, %v", data, err)
+	}
+}
+
 func TestFunctionListNeedsOneModeAndAPrefix(t *testing.T) {
 	src, out := project(t)
 	for _, args := range [][]string{

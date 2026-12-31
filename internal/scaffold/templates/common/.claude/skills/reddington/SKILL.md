@@ -55,6 +55,7 @@ choice and not yours.
 | write the tables of a Borland program's classes and virtual tables | `tables` |
 | check the sources' text: no forced code, no fixed address | `lint` |
 | link a Borland program again with the matched sources and compare every byte | `relink` |
+| match the destructors of the classes the type records name | `destructors` |
 | match getters, setters, wrappers, constructors and destructors | `rounds` (`seeds` writes one round of it) |
 | match code that equals a matched function except for addresses | `twins` |
 | find the matched source to learn from | `similar` |
