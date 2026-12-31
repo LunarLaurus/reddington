@@ -263,6 +263,17 @@ func TestAFolderWithOtherFilesIsNotReplaced(t *testing.T) {
 	}
 }
 
+func TestAFileNamedAsTheFolderIsNotRemoved(t *testing.T) {
+	f := fixture(t, compiled(t, 0xa1, "@fn_00401020$qv"), func(d []byte) []byte { return d })
+	f.opts.Out = "src/a.cpp"
+	if _, err := Run(context.Background(), f.opts, f.tools); err == nil || !strings.Contains(err.Error(), "is a file") {
+		t.Fatal(err)
+	}
+	if st, err := os.Stat(filepath.Join(f.dir, "src", "a.cpp")); err != nil || !st.Mode().IsRegular() {
+		t.Fatal(st, err)
+	}
+}
+
 func TestResourceFileAndLibraryPatch(t *testing.T) {
 	res := resFile([]resource{{kind: []byte{0xff, 0xff, 3, 0}, name: []byte{'A', 0, 0, 0}, language: 0x409, data: []byte{1, 2, 3}}})
 	if len(res)%4 != 0 || len(res) != 32+36 || res[32] != 3 || namedText(res[40:44]) != "#3" || namedText([]byte{'A', 0, 0, 0}) != "A" {

@@ -69,7 +69,7 @@ func Run(ctx context.Context, o Options, tools Toolset) (Result, error) {
 	c := o.Config
 	if o.WithLibrary {
 		if c.Library == nil {
-			return Result{}, errors.New("relink.toml has no [library] table, which --lib needs")
+			return Result{}, errors.New("relink.toml has no [library] table, which --from-library needs")
 		}
 		areas := map[string]Span{}
 		for _, k := range kinds {
@@ -546,6 +546,9 @@ func patched(data []byte, patches []Patch) ([]byte, error) {
 // bytes no link can give. That folder then takes the place of the last one, also when the linker fails, so that its log can
 // be read; a run that stops before the linker leaves the last one as it is.
 func link(ctx context.Context, o Options, final string, c Config, l *layout, tools Toolset) ([]byte, int, error) {
+	if st, err := os.Stat(final); err == nil && !st.IsDir() {
+		return nil, 0, fmt.Errorf("%s is a file: give an empty or new folder with --out", final)
+	}
 	if entries, err := os.ReadDir(final); err == nil && len(entries) > 0 {
 		if _, err := os.Stat(filepath.Join(final, "link.rsp")); err != nil {
 			return nil, 0, fmt.Errorf("the folder %s holds other files: give an empty or new folder with --out", final)

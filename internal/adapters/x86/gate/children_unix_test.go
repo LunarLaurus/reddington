@@ -15,8 +15,19 @@ import (
 
 func TestAStoppedCompilerTakesItsPassesAlong(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "pid")
-	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
+	// The command is stopped once the driver has written the pass's process id whole. A stop on a timer can come before
+	// that on a loaded host, and leaves nothing to look for.
+	go func() {
+		for ctx.Err() == nil {
+			if raw, err := os.ReadFile(file); err == nil && strings.HasSuffix(string(raw), "\n") { //nolint:gosec // G304: the test's own file
+				cancel()
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}()
 	began := time.Now()
 	// A driver that waits for a pass which never ends and which holds the driver's output.
 	if _, err := (ExecRunner{}).RunIn(ctx, "", "/bin/sh", []string{"-c", "sleep 60 & echo $! > " + file + "; wait"}, nil); err == nil {

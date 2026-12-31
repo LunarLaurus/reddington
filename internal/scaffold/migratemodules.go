@@ -121,6 +121,13 @@ func (m *migration) planModules(programs []program) []string {
 	if len(names) == 0 {
 		return bad
 	}
+	// The module file of each version is moved or written there, so nothing may be in its place.
+	for _, name := range names {
+		to := path.Join("targets", name, "modules.toml")
+		if _, err := os.Lstat(filepath.Join(m.dir, filepath.FromSlash(to))); err == nil {
+			bad = append(bad, to+" is already there: move it out of the way")
+		}
+	}
 	m.moves = append(m.moves, Move{oldModules, path.Join("targets", names[0], "modules.toml")})
 	for _, name := range names {
 		to := path.Join("targets", name, "modules.toml")

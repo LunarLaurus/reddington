@@ -284,6 +284,26 @@ func TestMigrateKeepsTwoReleasesApart(t *testing.T) {
 	}
 }
 
+// A module file already where a version's one goes is kept, whether the old one would be moved there or a new one written.
+func TestMigrateKeepsAModuleFileInTheWay(t *testing.T) {
+	for _, at := range []string{"targets/base/modules.toml", "targets/1.1/modules.toml"} {
+		dir := migrationProject(t)
+		addOldProgram(t, dir)
+		addRelease(t, dir, "1.1")
+		putFiles(t, dir, map[string]string{at: "# mine\n"})
+		commit(t, dir)
+		if _, err := Migrate(dir); err == nil || !strings.Contains(err.Error(), at+" is already there") {
+			t.Errorf("%s: %v", at, err)
+		}
+		if got := read(t, dir, at); got != "# mine\n" {
+			t.Errorf("%s: %q", at, got)
+		}
+		if out, err := exec.Command("git", "-C", dir, "status", "--porcelain").Output(); err != nil || len(out) != 0 {
+			t.Errorf("%s: the tree changed: %v\n%s", at, err, out)
+		}
+	}
+}
+
 func TestMigrateDoesNotMergeTwoReleases(t *testing.T) {
 	dir := migrationProject(t)
 	addOldProgram(t, dir)
