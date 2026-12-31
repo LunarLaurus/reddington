@@ -292,6 +292,10 @@ var (
 	X86WriteStore = define(Spec{Key: "x86gate.write_store", Command: "reddington-x86gate", Flag: "write-store",
 		FlagOnly: "a per-run output path",
 		Help:     "libmatch: write the signature store of each library into this directory (names, lengths, relocation positions and hashes, no bytes); no target is needed"})
+	// X86Stores is the directory identify and survey read signature stores from.
+	X86Stores = define(Spec{Key: "x86gate.stores", Command: "reddington-x86gate", Flag: "stores", Default: "signatures",
+		FlagOnly: "a per-run argument",
+		Help:     "identify, survey: the directory of signature stores, one directory per toolset"})
 	// X86CheckKind filters the table libmatch checks against.
 	X86CheckKind = define(Spec{Key: "x86gate.check_kind", Command: "reddington-x86gate", Flag: "check-kind", FlagOnly: "a per-run argument",
 		Help: "libmatch --check: keep only the rows of the table whose kind column is this, such as function"})

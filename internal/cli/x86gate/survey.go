@@ -27,6 +27,7 @@ func runSurvey(args []string, stdout, stderr io.Writer) int {
 	target := set.String(settings.Target)
 	out := set.String(settings.X86Out.WithDefault(".reddington/modules.toml"))
 	check := set.Bool(settings.X86Check)
+	stores := set.String(settings.X86Stores)
 	if err := set.Parse(args); err != nil {
 		return usageError(stderr, "survey: "+err.Error())
 	}
@@ -58,6 +59,11 @@ func runSurvey(args []string, stdout, stderr io.Writer) int {
 	_, _ = fmt.Fprintln(stdout, surveySummary(f))
 	for _, d := range f.Dropped {
 		_, _ = fmt.Fprintf(stdout, "dropped: %s is no longer in the folder\n", d)
+	}
+	if !*check {
+		if err := surveyIdentification(stdout, filepath.Join(*dir, filepath.FromSlash(*target)), *stores); err != nil {
+			return usageError(stderr, "survey: "+err.Error())
+		}
 	}
 	if *check {
 		if !bytes.Equal(body, current) {

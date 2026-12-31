@@ -53,6 +53,7 @@ func commandHelp() map[string]struct {
 		})},
 		"disasm":   {"Show one function of the program as disassembly.", discard(runDisasm)},
 		"libmap":   {"Name the library functions of a 16-bit program.", discard(runLibmatch)},
+		"identify": {"Rank the toolsets a program may have been built with.", discard(runIdentify)},
 		"libmatch": {"Name library functions, which nobody needs to write.", discard(runLibmatch)},
 		"lint":     {"Check the text of the sources for forced code and fixed addresses.", discard(runLint)},
 		"map":      {"List the functions of a program and name what they call.", discard(runMap)},

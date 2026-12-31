@@ -47,6 +47,8 @@ func run(args []string, stdout, stderr io.Writer, runner gate.Runner) int {
 			return runScaffold(args[1:], stdout, stderr)
 		case "map":
 			return runMap(args[1:], stdout, stderr)
+		case "identify":
+			return runIdentify(args[1:], stdout, stderr)
 		case "survey":
 			return runSurvey(args[1:], stdout, stderr)
 		case "libmap":

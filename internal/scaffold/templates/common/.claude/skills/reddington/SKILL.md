@@ -46,6 +46,7 @@ choice and not yours.
 | list the functions of a program and name what they call | `map` |
 | name library functions, which nobody needs to write | `libmatch`, or `libmap` for a 16-bit program |
 | see a program's modules | `survey` |
+| say which compiler release a program was built with, from signature stores | `identify` |
 | see what is left, by shape | `census` |
 | write or check the list of open functions | `open` |
 | read a Borland type descriptor | `typeinfo` |

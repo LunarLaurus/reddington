@@ -129,6 +129,19 @@ func Read(dir, target string) ([]Module, error) {
 	return mods, nil
 }
 
+// LinkerVersion is the linker version a PE file's optional header states, such as "5.10".
+func LinkerVersion(data []byte) (string, error) {
+	if _, err := pe.Parse(data); err != nil {
+		return "", err
+	}
+	return linkerVersion(data, int(binary.LittleEndian.Uint32(data[0x3c:]))), nil
+}
+
+// linkerVersion reads the version from the PE file whose signature is at at.
+func linkerVersion(data []byte, at int) string {
+	return fmt.Sprintf("%d.%02d", data[at+24+2], data[at+24+3])
+}
+
 // facts reads what a file states about itself; ok is false when it is neither a PE nor an NE program.
 func facts(name string, data []byte) (m Module, ok bool) {
 	m.File = name
@@ -138,7 +151,7 @@ func facts(name string, data []byte) (m Module, ok bool) {
 		if stamp := binary.LittleEndian.Uint32(data[at+8:]); stamp != 0 {
 			m.Date = time.Unix(int64(stamp), 0).UTC().Format("2006-01-02")
 		}
-		m.Linker = fmt.Sprintf("%d.%02d", data[at+24+2], data[at+24+3])
+		m.Linker = linkerVersion(data, at)
 		for _, s := range img.Sections {
 			if s.Characteristics&0x20 != 0 {
 				m.CodeBytes += int(s.VirtualSize)
