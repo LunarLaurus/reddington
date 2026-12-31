@@ -39,15 +39,15 @@ type Image struct {
 	Entry uint32
 	// SectionAlignment is the alignment of sections in memory.
 	SectionAlignment uint32
-	// ExportRVA locates the export directory; it is 0 when the image has none.
-	ExportRVA uint32
 	// ImportRVA and ImportSize locate the import directory; both are 0 when the image has none.
 	ImportRVA, ImportSize uint32
 	// RelocRVA and RelocSize locate the base relocation directory; both are 0 when the image has none.
 	RelocRVA, RelocSize uint32
 	// Sections are the section table entries in file order.
 	Sections []Section
-	data     []byte
+	// ExportRVA and ExportSize locate the export directory; both are 0 when the image has none.
+	ExportRVA, ExportSize uint32
+	data                  []byte
 }
 
 // Parse reads the headers of a PE32 i386 image held in memory.
@@ -88,7 +88,7 @@ func Parse(data []byte) (*Image, error) {
 	}
 	const exportDir = 96 // the first data directory
 	if optSize >= exportDir+8 && le.Uint32(data[opt+92:]) >= 1 {
-		img.ExportRVA = le.Uint32(data[opt+exportDir:])
+		img.ExportRVA, img.ExportSize = le.Uint32(data[opt+exportDir:]), le.Uint32(data[opt+exportDir+4:])
 	}
 	const importDir = 96 + 8 // the second data directory
 	if optSize >= importDir+8 && le.Uint32(data[opt+92:]) >= 2 {

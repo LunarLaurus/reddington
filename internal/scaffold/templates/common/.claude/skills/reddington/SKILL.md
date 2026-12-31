@@ -49,6 +49,7 @@ choice and not yours.
 | see what is left, by shape | `census` |
 | write or check the list of open functions | `open` |
 | read a Borland type descriptor | `typeinfo` |
+| work out the layout of each C++ class of a Visual C++ program, and write its header | `classes` |
 | write or check the symbol file | `symbols` |
 | read one function's disassembly | `disasm` |
 | find which compiler switches reproduce some functions | `switches` |

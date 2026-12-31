@@ -345,6 +345,7 @@ changed on the way, but anyone on the network can read them. project.repo always
 | x86gate.check | --check | flag only: a per-run mode | empty | boolean | write nothing; exit 1 when the files are not current |
 | x86gate.check_kind | --check-kind | flag only: a per-run argument | empty | string | libmatch --check: keep only the rows of the table whose kind column is this, such as function |
 | x86gate.check_table | --check | flag only: a per-run argument | empty | string | libmatch: check that every function found is a row of this table (address,name) at the same address with the same name; rows only the table has are allowed. Prints OK or DIFFERENT; exit 0, 1, or 2 when an input cannot be read |
+| x86gate.classes | --classes | flag only: a per-run argument | empty | string | seeds: the methods.csv a classes run wrote; a getter, setter, store or constant it names is drafted as the method's definition against the class header instead of a struct of its own |
 | x86gate.close | --close | REDDINGTON_X86GATE_CLOSE | 10 | integer | search and nearmiss: the largest distance from the target that is a near miss |
 | x86gate.compiler | --compiler | flag only: it selects what the gate compares | empty | string | compiler profile, for example msvc-7.1; checked once against the target's Rich header. Empty runs the default profile of --obj-format |
 | x86gate.compiler_dir | --compiler-dir | flag only: it selects what the gate compiles with | empty | string | root of the unpacked compiler |
@@ -379,6 +380,7 @@ changed on the way, but anyone on the network can read them. project.repo always
 | x86gate.import_def | --import-def | flag only: it selects what the gate resolves against | empty | list | a .def file naming what a 32-bit program imports from one DLL by ordinal, holding only the names used; repeat for several |
 | x86gate.import_lib | --import-lib | flag only: it selects what the gate resolves against | empty | list | an import library (such as LIBW.LIB) that names a 16-bit program's calls into other modules; repeat for several |
 | x86gate.include_dir | --include-dir | flag only: it selects what the gate compiles against | empty | list | a project include directory, relative to the working tree and inside it; repeat for several |
+| x86gate.include_prefix | --include-prefix | flag only: a per-run argument | classes | string | classes: the folder below include/ that holds the class headers, so a source includes <prefix>/Name.h |
 | x86gate.inline_csv | --inline-csv | flag only: a per-run output path | empty | string | also write the inline functions the compiler wrote that SAME functions proved equal to the target |
 | x86gate.into | --into | flag only: a per-run argument | empty | string | a project's source folder to copy the accepted sources into; a file there is never replaced |
 | x86gate.jobs | --jobs | REDDINGTON_X86GATE_JOBS | 2 | integer | functions checked at once (1 to 4; more is cut to 4) |
@@ -403,6 +405,7 @@ changed on the way, but anyone on the network can read them. project.repo always
 | x86gate.obj_format | --obj-format | flag only: it selects what the gate compares | empty | string | omf (Borland, the default) or coff (MSVC); a --compiler profile implies it |
 | x86gate.only_src | --only-src | flag only: a per-run mode | empty | boolean | relink: check the sources against the program without linking |
 | x86gate.open_drafted | --drafted | flag only: a per-run mode | empty | boolean | open: a 16-bit program: list only the functions that have a source already, with its header's switches |
+| x86gate.operator_new | --operator-new | flag only: a per-run argument | empty | list | classes: the address of operator new in a program that links the run-time library statically and exports no name for it; repeat for several. Without it no class size is read from the code |
 | x86gate.out | --out | flag only: a per-run output path | empty | string | where the subcommand writes its output (a file or a new folder, see docs/X86-GATE.md) |
 | x86gate.passes | --passes | flag only: a per-run argument | 1 | integer | sweep: the most rounds, each with its own seed; it stops when a round writes nothing |
 | x86gate.record | --record | flag only: a per-run argument | .reddington/scaffold.toml | string | open: the scaffold record to read prefix and code_end from, when the flags are not given |

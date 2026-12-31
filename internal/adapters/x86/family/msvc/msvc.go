@@ -8,8 +8,10 @@ import (
 	"strings"
 
 	"reddington/internal/adapters/x86/coff"
+	"reddington/internal/adapters/x86/demangle"
 	"reddington/internal/adapters/x86/family"
 	"reddington/internal/adapters/x86/object"
+	"reddington/internal/adapters/x86/pe"
 )
 
 // Family is the Microsoft compiler family. The zero value is ready to use.
@@ -43,6 +45,31 @@ func (Family) CheckSwitches(flags []string) error { return family.CheckSwitches(
 
 // Parse reads an i386 COFF object.
 func (Family) Parse(raw []byte) (*object.Object, error) { return coff.Parse(raw) }
+
+// Demangle reads a Visual C++ decorated name; with ClassRecords, OperatorNew and NewSites it makes the family a
+// family.ClassReader.
+func (Family) Demangle(name string) (demangle.Symbol, error) { return demangle.Parse(name) }
+
+// ClassRecords reads the classes the program's run-time type information holds (built with /GR).
+func (Family) ClassRecords(img *pe.Image) ([]family.ClassRecord, error) { return ReadRTTI(img) }
+
+// VTableSlots reads the code addresses of the virtual function table at va.
+func (Family) VTableSlots(img *pe.Image, va uint32) []uint32 { return VTableSlots(img, va) }
+
+// OperatorNew finds operator new by its exported and imported names.
+func (Family) OperatorNew(exports []pe.Export, imports map[uint32]string) (direct, slots map[uint32]bool) {
+	return OperatorNew(exports, imports)
+}
+
+// OperatorNewCandidates counts the calls of the form "push N; call F; add esp,4" by target.
+func (Family) OperatorNewCandidates(img *pe.Image) map[uint32]int { return NewCandidates(img) }
+
+// NewSites finds the new-expressions that call a constructor on the block.
+func (Family) NewSites(img *pe.Image, direct, slots map[uint32]bool) ([]family.NewSite, error) {
+	return NewSites(img, direct, slots)
+}
+
+var _ family.ClassReader = Family{}
 
 // AddressFromName reads the address a name spells, by the shared rule after Microsoft's special-member prefix is
 // reduced to the single ? an ordinary name starts with: a constructor, destructor, operator new or delete of a class named

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"reddington/internal/adapters/x86/census"
+	"reddington/internal/adapters/x86/classes"
 	"reddington/internal/adapters/x86/gate"
 	"reddington/internal/adapters/x86/lift"
 	"reddington/internal/adapters/x86/pe"
@@ -34,8 +35,21 @@ func runSeeds(args []string, stdout, stderr io.Writer) int {
 	flagSets := set.List(settings.X86SwitchSets)
 	lifting := set.Bool(settings.X86Lift)
 	compiler := set.String(settings.X86Compiler)
+	classFile := set.String(settings.X86Classes)
 	if err := set.Parse(args); err != nil {
 		return usageError(stderr, "seeds: "+err.Error())
+	}
+	var members map[uint32][]classes.Row
+	if *classFile != "" {
+		f, err := os.Open(*classFile)
+		if err != nil {
+			return usageError(stderr, "seeds: "+err.Error())
+		}
+		members, err = classes.ReadRows(f)
+		_ = f.Close()
+		if err != nil {
+			return usageError(stderr, "seeds: "+*classFile+": "+err.Error())
+		}
 	}
 	if *target == "" || *table == "" || *list == "" || *out == "" || *round < 0 {
 		return usageError(stderr, "seeds needs --target, --table, --functions and --out, and a --round of 0 or more")
@@ -80,15 +94,40 @@ func runSeeds(args []string, stdout, stderr io.Writer) int {
 	refused.WriteString("address,size,reason\n")
 	kinds := map[string]int{}
 	eligible, written := 0, 0
+	seenAddress := map[uint32]bool{}
 	for _, r := range rows {
 		if matched[r.Address] {
 			continue
+		}
+		if members != nil {
+			// The methods table lists a function once for each exported name, and a program whose linker folded
+			// identical functions has two names at one address. One draft serves both: the gate compares the bytes.
+			if seenAddress[r.Address] {
+				continue
+			}
+			seenAddress[r.Address] = true
 		}
 		code, err := img.ReadAt(r.Address, r.Size)
 		if err != nil {
 			return usageError(stderr, "seeds: "+err.Error())
 		}
 		kind, cands, ok := reader(*lifting, *compiler)(code, r.Address, img, sets)
+		if named := members[r.Address]; len(named) > 0 {
+			// A member the classes run named is drafted as its method against the class header, when the header names
+			// the member it touches. Otherwise the ordinary candidates stand.
+			if facts, isSeed := seeds.Read(code); isSeed {
+				if drafts := classes.DraftsAt(named, facts, sets); len(drafts) > 0 {
+					// The class drafts come first, and the ordinary candidates follow them, so that a later round
+					// still has a form to try when a draft is DIFFERENT.
+					kind, ok = string(facts.Kind), true
+					var first []seedgen.Candidate
+					for _, d := range drafts {
+						first = append(first, seedgen.Candidate{Form: d.Form, Flags: d.Flags, Render: d.Render})
+					}
+					cands = append(first, cands...)
+				}
+			}
+		}
 		if !ok {
 			if kind != "no call" {
 				fmt.Fprintf(&refused, "0x%08x,%d,%s\n", r.Address, r.Size, csvField(kind))

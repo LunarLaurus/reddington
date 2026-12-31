@@ -109,6 +109,8 @@ func run(args []string, stdout, stderr io.Writer, runner gate.Runner) int {
 			return runSymbols(args[1:], stdout, stderr, runner)
 		case "typeinfo":
 			return runTypeinfo(args[1:], stdout, stderr)
+		case "classes":
+			return runClasses(args[1:], stdout, stderr)
 		}
 	}
 	return runSingle(args, stdout, stderr, runner)

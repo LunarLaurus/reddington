@@ -92,6 +92,20 @@ var (
 	X86SwitchSets = define(Spec{Key: "x86gate.flags", Command: "reddington-x86gate", Flag: "flags", Kind: KindList,
 		FlagOnly: "a switch set holds characters (a colon in /Zc:x) that a variable list would split",
 		Help:     "a switch set to try; repeat for several (default: the three the list uses most)"})
+	// X86IncludePrefix is the folder below include/ that holds the class headers.
+	X86IncludePrefix = define(Spec{Key: "x86gate.include_prefix", Command: "reddington-x86gate", Flag: "include-prefix",
+		Default: "classes", FlagOnly: "a per-run argument",
+		Help: "classes: the folder below include/ that holds the class headers, so a source includes <prefix>/Name.h"})
+	// X86OperatorNew are addresses of operator new the program names nowhere.
+	X86OperatorNew = define(Spec{Key: "x86gate.operator_new", Command: "reddington-x86gate", Flag: "operator-new",
+		Kind: KindList, FlagOnly: "a per-run argument",
+		Help: "classes: the address of operator new in a program that links the run-time library statically and " +
+			"exports no name for it; repeat for several. Without it no class size is read from the code"})
+	// X86Classes is the methods table a classes run wrote.
+	X86Classes = define(Spec{Key: "x86gate.classes", Command: "reddington-x86gate", Flag: "classes",
+		FlagOnly: "a per-run argument",
+		Help: "seeds: the methods.csv a classes run wrote; a getter, setter, store or constant it names is drafted " +
+			"as the method's definition against the class header instead of a struct of its own"})
 	// X86Tries is how long the search goes on without progress.
 	X86Tries = define(Spec{Key: "x86gate.tries", Command: "reddington-x86gate", Flag: "tries", Env: "REDDINGTON_X86GATE_TRIES", Kind: KindInt,
 		Default: "600", Help: "search: how many spellings in a row may bring no progress before a function is given up"})

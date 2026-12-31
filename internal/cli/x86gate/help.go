@@ -29,6 +29,7 @@ func commandHelp() map[string]struct {
 		"basedon": {"Write drafts from the closest matched source, to be searched.", discard(runBasedon)},
 		"census":  {"Count what is left to match, by shape.", discard(runCensus)},
 		"unjump":  {"Write sources again with fewer gotos, doing the same.", discard(runUnjump)},
+		"classes": {"Work out the layout of each C++ class of a Visual C++ program, and write its header.", discard(runClasses)},
 		"cleanups": {"Add the exception clean-up routines of matched parents.", gated(func() int {
 			return runCleanups(nil, io.Discard, io.Discard, nil)
 		})},
