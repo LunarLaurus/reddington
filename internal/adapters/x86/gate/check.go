@@ -27,9 +27,11 @@ func Check(ctx context.Context, cfg Config, run Runner) (Verdict, error) {
 	if err != nil {
 		return Verdict{}, err
 	}
-	obj, err := Compile(ctx, cfg, run)
-	if err != nil {
-		return Verdict{}, err
+	obj := cfg.prebuilt
+	if obj == nil {
+		if obj, err = Compile(ctx, cfg, run); err != nil {
+			return Verdict{}, err
+		}
 	}
 	if cfg.Function, err = withHeader(cfg.Function); err != nil {
 		return Verdict{}, &RefusedError{Token: "a source header the gate cannot accept: " + err.Error()}

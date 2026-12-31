@@ -79,6 +79,13 @@ type Config struct {
 	// verdict, and it is for one Check at a time.
 	Listing *Listing
 
+	// Batch is how many compiles of a list RunAll runs from one batch file under wine, so that wine and its command
+	// interpreter start once for them; below 2, each compile is run alone. It never changes a verdict: see prebuild.
+	Batch int
+
+	// prebuilt, when set, is the object of this function's source, from a batch.
+	prebuilt *object.Object
+
 	// lines asks the compiler for line numbers, which do not change the code. Only a search does.
 	lines bool
 }

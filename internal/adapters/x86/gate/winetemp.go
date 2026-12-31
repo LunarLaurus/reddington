@@ -40,37 +40,42 @@ func wineTempBatch(dir, tmp string, args []string) (string, []string, error) {
 	if tmp == "" || len(args) == 0 {
 		return "", nil, errors.New("a wine compile needs a temporary directory and a program")
 	}
-	var b strings.Builder
-	b.WriteString("@echo off\r\n")
-	for _, name := range []string{"TMP", "TEMP"} {
-		line, err := batchSet(name, tmp)
-		if err != nil {
-			return "", nil, err
-		}
-		b.WriteString(line + "\r\n")
-	}
-	words := make([]string, len(args))
-	for i, a := range args {
-		w, err := batchWord(a, i == 0)
-		if err != nil {
-			return "", nil, err
-		}
-		words[i] = w
-	}
-	line := strings.Join(words, " ")
-	if len(line) > maxBatchLine {
-		return "", nil, fmt.Errorf("%w: %d characters, the limit is %d", errBatchLineTooLong, len(line), maxBatchLine)
+	sets, line, err := batchCompile(tmp, args)
+	if err != nil {
+		return "", nil, err
 	}
 	// exit /b hands the compiler's own exit code to wine; without it the batch file ends with the code of its last line.
-	b.WriteString(line + "\r\nexit /b %ERRORLEVEL%\r\n")
+	text := "@echo off\r\n" + sets + line + "\r\nexit /b %ERRORLEVEL%\r\n"
 	abs, err := filepath.Abs(filepath.Join(dir, scratchBatch))
 	if err != nil {
 		return "", nil, err
 	}
-	if err := os.WriteFile(abs, []byte(b.String()), 0o600); err != nil {
+	if err := os.WriteFile(abs, []byte(text), 0o600); err != nil {
 		return "", nil, fmt.Errorf("write %s: %w", scratchBatch, err)
 	}
 	return "wine", []string{WinePath(abs)}, nil
+}
+
+// batchCompile writes the lines that set TMP and TEMP for one compile and the compiler's command line.
+func batchCompile(tmp string, args []string) (sets, line string, err error) {
+	for _, name := range []string{"TMP", "TEMP"} {
+		set, err := batchSet(name, tmp)
+		if err != nil {
+			return "", "", err
+		}
+		sets += set + "\r\n"
+	}
+	words := make([]string, len(args))
+	for i, a := range args {
+		if words[i], err = batchWord(a, i == 0); err != nil {
+			return "", "", err
+		}
+	}
+	line = strings.Join(words, " ")
+	if len(line) > maxBatchLine {
+		return "", "", fmt.Errorf("%w: %d characters, the limit is %d", errBatchLineTooLong, len(line), maxBatchLine)
+	}
+	return sets, line, nil
 }
 
 // batchSet writes the line that sets the variable name to value. The quotes keep a space and the characters & | < > ^ in

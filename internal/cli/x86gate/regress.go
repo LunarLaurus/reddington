@@ -208,8 +208,14 @@ func runRegress(args []string, stdout, stderr io.Writer, runner gate.Runner) int
 			return usageError(stderr, err.Error())
 		}
 	}
+	cfg.Batch = gate.DefaultBatch
 	heldBefore := gate.HeldOutputs()
+	sessionsBefore, batchedBefore := gate.Batches()
 	results := gate.RunAll(context.Background(), cfg, list, *jobs, runner)
+	if sessions, batched := gate.Batches(); sessions > sessionsBefore {
+		_, _ = fmt.Fprintf(stderr, "NOTE %d of %d functions were compiled in %d batches\n", batched-batchedBefore, len(list),
+			sessions-sessionsBefore)
+	}
 	if held := gate.HeldOutputs() - heldBefore; held > 0 {
 		_, _ = fmt.Fprintf(stderr, "NOTE %d compiles exited with success while a process they started still held the output; "+
 			"each was counted as run and its object checked\n", held)

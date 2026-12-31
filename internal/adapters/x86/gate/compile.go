@@ -31,6 +31,58 @@ func withLineInfo(flags []string, prof family.Profile, lines bool) []string {
 // compiler and returns the parsed object. The errors are those of Check: *RefusedError, *CompileError, or a plain error
 // for unusable arguments and files.
 func Compile(ctx context.Context, cfg Config, run Runner) (*object.Object, error) {
+	j, err := prepare(cfg, run)
+	if err != nil {
+		return nil, err
+	}
+	defer j.remove()
+	name, args := j.name, j.args
+	if cfg.Runner == "wine" {
+		if name, args, err = wineTempBatch(j.dir, j.tmp, j.args); err != nil {
+			return nil, err
+		}
+	}
+	out, runErr := runCommand(ctx, run, j.iso, name, args, j.env)
+	if runErr != nil {
+		return nil, &CompileError{Output: string(out), Err: runErr}
+	}
+	return j.object(out)
+}
+
+// job is one compile that has passed every check made before the compiler runs, with its scratch directory.
+type job struct {
+	prof family.Profile
+	fam  compilerFamily
+	prog program
+	iso  isolation
+	// dir is the scratch directory and remove takes it away.
+	dir    string
+	remove func()
+	name   string
+	args   []string
+	env    []string
+	// tmp is the temporary directory a wine compile is given.
+	tmp string
+}
+
+// object reads what the compiler wrote; out is what it printed, for the error when that is nothing usable.
+func (j *job) object(out []byte) (*object.Object, error) {
+	objBytes, err := readObject(j.iso.objPath)
+	if err != nil {
+		return nil, &CompileError{Output: string(out), Err: fmt.Errorf("the compiler wrote no object: %w", err)}
+	}
+	obj, err := j.fam.Parse(objBytes)
+	if err != nil {
+		return nil, &CompileError{Output: string(out), Err: err}
+	}
+	if err := checkStamp(j.prof, obj); err != nil {
+		return nil, err
+	}
+	return obj, nil
+}
+
+// prepare makes every check of a compile and its scratch directory, and runs nothing. The caller removes the job.
+func prepare(cfg Config, run Runner) (prepared *job, err error) {
 	prof, fam, err := profileFor(cfg.Compiler, cfg.ObjFormat)
 	if err != nil {
 		return nil, err
@@ -121,7 +173,11 @@ func Compile(ctx context.Context, cfg Config, run Runner) (*object.Object, error
 	if err != nil {
 		return nil, fmt.Errorf("make scratch directory: %w", err)
 	}
-	defer remove()
+	defer func() {
+		if prepared == nil {
+			remove()
+		}
+	}()
 	// Compiles that run at once must not share a file name: each has its own temporary directory, and a recompiled one its
 	// own working directory too (see isolate).
 	_, perDir := run.(DirRunner)
@@ -145,6 +201,7 @@ func Compile(ctx context.Context, cfg Config, run Runner) (*object.Object, error
 	if err != nil {
 		return nil, err
 	}
+	j := &job{prof: prof, fam: fam, prog: prog, iso: iso, dir: dir, remove: remove, name: name, args: args, env: env}
 	if cfg.Runner == "wine" {
 		// wine hands the program its prefix's TMP and TEMP, not ours: set them inside wine (see wineTempBatch). The batch
 		// file would turn a missing program into the interpreter's "not recognized" (exit 9009), so look for it first.
@@ -157,30 +214,12 @@ func Compile(ctx context.Context, cfg Config, run Runner) (*object.Object, error
 		}
 		// A recompiled program's TMP is a path on the drive D: that only a native build maps (see isolate), which wine
 		// does not have, so wine is given the Z: form of the same directory.
-		tmp := iso.tmpDir
+		j.tmp = iso.tmpDir
 		if prog.Recompiled {
-			tmp = WinePath(iso.tmpHost)
-		}
-		if name, args, err = wineTempBatch(dir, tmp, args); err != nil {
-			return nil, err
+			j.tmp = WinePath(iso.tmpHost)
 		}
 	}
-	out, runErr := runCommand(ctx, run, iso, name, args, env)
-	if runErr != nil {
-		return nil, &CompileError{Output: string(out), Err: runErr}
-	}
-	objBytes, err := readObject(iso.objPath)
-	if err != nil {
-		return nil, &CompileError{Output: string(out), Err: fmt.Errorf("the compiler wrote no object: %w", err)}
-	}
-	obj, err := fam.Parse(objBytes)
-	if err != nil {
-		return nil, &CompileError{Output: string(out), Err: err}
-	}
-	if err := checkStamp(prof, obj); err != nil {
-		return nil, err
-	}
-	return obj, nil
+	return j, nil
 }
 
 // parseObject reads an object in format ("omf" or "coff") with the reader of the family that writes it.

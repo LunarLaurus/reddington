@@ -6,6 +6,8 @@ import (
 	"sort"
 	"strings"
 	"sync"
+
+	"reddington/internal/adapters/x86/object"
 )
 
 // MaxJobs is the most compiles RunAll runs at once, whatever is asked for.
@@ -33,16 +35,27 @@ func RunAll(ctx context.Context, base Config, list []Function, jobs int, run Run
 	results := make([]Result, len(list))
 	slots := make(chan struct{}, jobs)
 	var wg sync.WaitGroup
-	for i, fn := range list {
+	size := batchSize(base)
+	for at := 0; at < len(list); at += size {
+		part := list[at:min(at+size, len(list))]
 		wg.Add(1)
 		slots <- struct{}{}
 		go func() {
 			defer wg.Done()
 			defer func() { <-slots }()
-			cfg := base
-			cfg.Function = fn
-			v, err := Check(ctx, cfg, run)
-			results[i] = Result{Function: fn, Verdict: v, Err: err}
+			var built []*object.Object
+			if size > 1 {
+				built = prebuild(ctx, base, part, run)
+			}
+			for i, fn := range part {
+				cfg := base
+				cfg.Function = fn
+				if built != nil {
+					cfg.prebuilt = built[i]
+				}
+				v, err := Check(ctx, cfg, run)
+				results[at+i] = Result{Function: fn, Verdict: v, Err: err}
+			}
 		}()
 	}
 	wg.Wait()
