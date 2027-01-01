@@ -173,14 +173,13 @@ case), in the main line, the parts, the history and the function list. A 16-bit 
   `runtime_label` and `[basis]`; `--prefix` and `--library-start` give them on the command line. Two optional keys carry what
   a hand-written script had in its code: `library_end` (the last library address; function starts after it are import thunks;
   default: `code_end`) and `main_line` (`carve`, the scaffold's way: functions the tables name as run-time library or import
-  thunk are taken out of the main line wherever the linker put them; `union`: the line counts over the function starts of
-  Ghidra and the tables together, which is Widget Workshop's way).
+  thunk are taken out of the main line; `union`: the line walks the function starts of Ghidra and the tables together).
 
-With `tables/functions.csv` the headline figure `program_functions` leaves the import thunks and the run-time library
-out, as the byte count does. In `carve` mode it also counts the starts below `code_end` that the tables hold and the
-Ghidra list does not: functions the map found by a call or a start-up table, and catch blocks, each matched with the
-function whose header reaches over it, as on the program's own line. The bytes of the main line stay the span of the
-Ghidra list less the library.
+With `tables/functions.csv` the headline is the program's own part of the code map, in both figures: the functions the
+tables mark as the program's, the sum of their sizes, and the matches among them from every source. Where the tables
+list the check's failures (`check_fail.csv`), only the matches the check passes and the gate's inline proofs count. The basis stays the one the
+project records for the main line. Run-time library, import thunk and class library rows count only in their own parts, and the space between
+functions counts nowhere. `main_line` does not change these figures.
 
 ### Versions and several programs
 

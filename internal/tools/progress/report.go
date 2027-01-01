@@ -83,15 +83,19 @@ func (pt Part) obj() Obj {
 // Report builds the public progress report: counts, addresses and sizes, and with the tables also names. Never bytes.
 func (p *Project) Report(everything []entry, ghidra []int, commit, generated string, code *CodeMap, queue []int, site Obj) Obj {
 	entries, summary := p.MainLine(everything, ghidra, code)
-	line, caught := ghidra, []Function(nil)
-	if code != nil && !p.UnionMainLine { // the bands and the ranges count what the headline does
-		var added []int
-		added, caught = p.tableStarts(ghidra, code)
-		line = append(append(line[:0:0], ghidra...), added...)
-		sort.Ints(line)
+	counted := entries // what the bands and the ranges count: the matches the headline does
+	if code != nil {
+		kept, _, _ := p.OwnCode(everything, ghidra, code)
+		counted = nil
+		for _, e := range kept {
+			if e.Header != nil && code.HasFails && code.Fails[failKey{int(e.Header.VA), name(e)}] {
+				continue
+			}
+			counted = append(counted, e)
+		}
 	}
 	var program, library, thunks []int
-	for _, a := range line {
+	for _, a := range ghidra {
 		switch {
 		case a < p.LibraryStart:
 			program = append(program, a)
@@ -109,9 +113,24 @@ func (p *Project) Report(everything []entry, ghidra []int, commit, generated str
 		}
 		gaps[a] = next - a
 	}
+	var caught []Function
+	if code != nil { // the bands and the ranges count what the headline does: the program's own part, by function size
+		program, gaps = nil, map[int]int{}
+		for _, f := range code.Functions {
+			if f.Part != "program" {
+				continue
+			}
+			program = append(program, f.VA)
+			gaps[f.VA] = f.Size
+			if f.Caught {
+				caught = append(caught, f)
+			}
+		}
+		sort.Ints(program)
+	}
 	matched := map[int]int{}
 	flagCounts := map[string]int{}
-	for _, e := range entries {
+	for _, e := range counted {
 		h := e.Header
 		if h != nil && h.State == "MATCH" && h.HasSize {
 			if _, in := gaps[int(h.VA)]; in {
@@ -124,9 +143,16 @@ func (p *Project) Report(everything []entry, ghidra []int, commit, generated str
 			}
 		}
 	}
+	if code != nil { // a function the gate proves inline is matched with no header of its own
+		for va, size := range code.Inline {
+			if gap, in := gaps[va]; in && size == gap {
+				matched[va] = size
+			}
+		}
+	}
 	// A catch block is matched with the function whose header reaches over it, and its bytes are counted once.
 	for _, c := range caught {
-		for _, e := range entries {
+		for _, e := range counted {
 			h := e.Header
 			if h == nil || h.State != "MATCH" || !reaches(h, c) {
 				continue

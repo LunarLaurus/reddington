@@ -1,9 +1,8 @@
-matched: 4 functions, 50 bytes of 1,044,424 (0.00 percent); open: 0
-program functions: 10; library: 0; import thunks: 0
+matched: 4 functions, 78 bytes of 150 (52.00 percent); open: 4
+program functions: 8; library: 0; import thunks: 0
 own code: 6 functions, 90 bytes of 150 (60.00 percent); open: 4
 | part | functions | bytes | MATCH in a header line, or inline and proved by the gate | of these `check.py` passes | figures |
 |---|---|---|---|---|---|
-| All code below the run-time library (main line) | 10 | 1,044,424 | 4, 50 bytes (0.00 percent) | 3, 38 bytes | reproduced |
 | The program's own code | 8 | 150 | 5, 90 bytes (60.00 percent) | 4, 78 bytes | contributor-claimed |
 | of the program's own code: inline functions and those that the compiler writes | 1 | 14 | 0, 0 bytes | 0, 0 bytes | contributor-claimed |
 | Microsoft's MFC library | 2 | 48 | 1, 24 bytes (50.00 percent) | 1, 24 bytes | reproduced |

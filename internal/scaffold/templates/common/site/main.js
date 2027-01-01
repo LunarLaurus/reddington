@@ -275,13 +275,9 @@
     if (data.programs && data.programs.tables_program) {
       document.querySelector('#parts-section h2').textContent = 'What ' + name + ' consists of';
     }
-    document.getElementById('counting').textContent = 'The main line counts the code of ' + name + ' from its first ' +
-      'function to the end of its code, ' + number(data.overall.program_bytes) + ' bytes, with the libraries named ' +
-      'below left out wherever the linker put them' + (linked.length ? ': ' + linked.join(', ') : '') + '. It still ' +
-      'holds the data between functions. Its own code alone is ' + number(own.bytes) + ' bytes: ' +
-      number(own.matched) + ' functions and ' + number(own.matched_bytes) + ' bytes of it are matched, ' +
-      percent(own.bytes ? 100 * own.matched_bytes / own.bytes : 0) + ', the files with several functions included.' +
-      passed;
+    document.getElementById('counting').textContent = 'The main line counts the functions of ' + name + ' that are its ' +
+      'own, ' + number(data.overall.program_bytes) + ' bytes in all. The libraries named below are counted apart' +
+      (linked.length ? ': ' + linked.join(', ') : '') + ', and the data between functions is not counted.' + passed;
   }
 
   function partsTable(data) {

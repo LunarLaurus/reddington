@@ -3,26 +3,26 @@
 "site": {"title":"Fix","prefix":"zz","exe":"ZZ.EXE","runtime_label":"Fix run-time"},
 "generated": "t",
 "commit": "c",
-"overall": {"matched":3,"matched_bytes":40,"open":0,"program_functions":10,"program_bytes":1044424,"matched_pct_bytes":0.003829862201557988,"matched_pct_functions":30.0,"basis":"reproduced"},
+"overall": {"matched":3,"matched_bytes":38,"open":0,"program_functions":8,"program_bytes":150,"matched_pct_bytes":25.333333333333332,"matched_pct_functions":37.5,"basis":"reproduced"},
 "bands": [
-{"label":"1-16","total":3,"matched":1,"bytes_total":48,"bytes_matched":8},
-{"label":"17-32","total":6,"matched":2,"bytes_total":192,"bytes_matched":32},
-{"label":"33-64","total":2,"matched":0,"bytes_total":112,"bytes_matched":0},
+{"label":"1-16","total":5,"matched":2,"bytes_total":60,"bytes_matched":18},
+{"label":"17-32","total":2,"matched":1,"bytes_total":50,"bytes_matched":20},
+{"label":"33-64","total":1,"matched":0,"bytes_total":40,"bytes_matched":0},
 {"label":"65-128","total":0,"matched":0,"bytes_total":0,"bytes_matched":0},
 {"label":"129-256","total":0,"matched":0,"bytes_total":0,"bytes_matched":0},
 {"label":"257-512","total":0,"matched":0,"bytes_total":0,"bytes_matched":0},
 {"label":"513-1024","total":0,"matched":0,"bytes_total":0,"bytes_matched":0},
-{"label":"1025+","total":1,"matched":0,"bytes_total":1044128,"bytes_matched":0}
+{"label":"1025+","total":0,"matched":0,"bytes_total":0,"bytes_matched":0}
 ],
 "flags": [
-{"flags":"/O1","count":3}
+{"flags":"/O1","count":2}
 ],
 "ranges": [
 [4198400,20],
-[4198432,12],
-[4198512,8]
+[4198512,8],
+[4198736,10]
 ],
-"regions": {"program":{"start":4198400,"end":5242880,"functions":12},"library":{"start":5242880,"end":5242880,"functions":0},"thunks":{"start":0,"functions":0}},
+"regions": {"program":{"start":4198400,"end":5242880,"functions":8},"library":{"start":5242880,"end":5242880,"functions":0},"thunks":{"start":0,"functions":0}},
 "parts": [
 {"key":"program","label":"The program's own code","basis":"contributor-claimed","functions":8,"bytes":150,"matched":4,"matched_bytes":50,"passed":2,"passed_bytes":28},
 {"key":"mfc","label":"Microsoft's MFC library","basis":"reproduced","functions":2,"bytes":48,"matched":0,"matched_bytes":0,"passed":0,"passed_bytes":0},
@@ -44,5 +44,5 @@
 ["docs/b.md","b"],
 ["docs/c.md","Title C"]
 ],
-"programs": {"target":"ZZ.EXE","tables_program":"ZZ.EXE","rows":[{"file":"ZZ.EXE","kind":"binary","confirmed":true,"format":"pe","maker":"Me","product":null,"description":null,"version":null,"linker":null,"date":null,"compiler":"msvc-6.0-8168","code_bytes":1000,"notices":["MFC"],"counted":true,"matched":3,"matched_bytes":40,"open":0,"own_bytes":150,"library_bytes":98,"thunk_bytes":6,"segments":null,"own_from":"tables","library":[],"gate":null},{"file":"ZZ16.EXE","kind":"launcher","confirmed":null,"format":"ne","maker":null,"product":null,"description":null,"version":null,"linker":null,"date":null,"compiler":null,"code_bytes":500,"notices":[],"counted":true,"matched":3,"matched_bytes":74,"open":3,"own_bytes":244,"library_bytes":256,"thunk_bytes":null,"segments":[{"number":1,"name":"one","bytes":300,"matched":0,"matched_bytes":0,"library_bytes":256}],"own_from":"library ranges","library":[{"start":"1:0000","end":"1:0100","name":"The library","basis":"because"}],"gate":{"run":"regress run 2026-01-01","checked":3,"same":2,"confirmed":1,"confirmed_bytes":50}},{"file":"SYS.DLL","kind":"system","confirmed":null,"format":null,"maker":null,"product":null,"description":null,"version":null,"linker":null,"date":null,"compiler":null,"code_bytes":40,"notices":[],"counted":false,"matched":null,"matched_bytes":null,"open":null,"own_bytes":null,"library_bytes":null,"thunk_bytes":null,"segments":null,"own_from":null,"library":[],"gate":null}],"game":{"programs":["ZZ.EXE"],"matched":3,"matched_bytes":40,"own_bytes":150,"at_most_bytes":150,"complete":true,"missing":[],"matched_pct_bytes":26.666666666666668},"with_optional":{"programs":["ZZ.EXE","ZZ16.EXE"],"matched":6,"matched_bytes":114,"own_bytes":394,"at_most_bytes":394,"complete":true,"missing":[],"matched_pct_bytes":28.934010152284262},"rebuildable":null}
+"programs": {"target":"ZZ.EXE","tables_program":"ZZ.EXE","rows":[{"file":"ZZ.EXE","kind":"binary","confirmed":true,"format":"pe","maker":"Me","product":null,"description":null,"version":null,"linker":null,"date":null,"compiler":"msvc-6.0-8168","code_bytes":1000,"notices":["MFC"],"counted":true,"matched":3,"matched_bytes":38,"open":0,"own_bytes":150,"library_bytes":98,"thunk_bytes":6,"segments":null,"own_from":"tables","library":[],"gate":null},{"file":"ZZ16.EXE","kind":"launcher","confirmed":null,"format":"ne","maker":null,"product":null,"description":null,"version":null,"linker":null,"date":null,"compiler":null,"code_bytes":500,"notices":[],"counted":true,"matched":3,"matched_bytes":74,"open":3,"own_bytes":244,"library_bytes":256,"thunk_bytes":null,"segments":[{"number":1,"name":"one","bytes":300,"matched":0,"matched_bytes":0,"library_bytes":256}],"own_from":"library ranges","library":[{"start":"1:0000","end":"1:0100","name":"The library","basis":"because"}],"gate":{"run":"regress run 2026-01-01","checked":3,"same":2,"confirmed":1,"confirmed_bytes":50}},{"file":"SYS.DLL","kind":"system","confirmed":null,"format":null,"maker":null,"product":null,"description":null,"version":null,"linker":null,"date":null,"compiler":null,"code_bytes":40,"notices":[],"counted":false,"matched":null,"matched_bytes":null,"open":null,"own_bytes":null,"library_bytes":null,"thunk_bytes":null,"segments":null,"own_from":null,"library":[],"gate":null}],"game":{"programs":["ZZ.EXE"],"matched":3,"matched_bytes":38,"own_bytes":150,"at_most_bytes":150,"complete":true,"missing":[],"matched_pct_bytes":25.333333333333332},"with_optional":{"programs":["ZZ.EXE","ZZ16.EXE"],"matched":6,"matched_bytes":112,"own_bytes":394,"at_most_bytes":394,"complete":true,"missing":[],"matched_pct_bytes":28.426395939086294},"rebuildable":null}
 }

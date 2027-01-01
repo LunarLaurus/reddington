@@ -251,7 +251,7 @@ func TestAGhidraListIsReadSortedWithCommentsSkipped(t *testing.T) {
 
 // TestTheMainLineLeavesOutLibraryCodeAmongTheProgramsOwn counts a scaffolded project. Microsoft's linker places a
 // static library's objects among the program's own, so a run-time library function below the library's start must not
-// count towards the main line, neither as a function nor with its bytes.
+// count towards the main line, neither as a function nor with its bytes; nor does the space between the functions.
 func TestTheMainLineLeavesOutLibraryCodeAmongTheProgramsOwn(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "out")
 	if _, err := Write(dir, options(t, "msvc-5.0-sp3")); err != nil {
@@ -278,8 +278,8 @@ func TestTheMainLineLeavesOutLibraryCodeAmongTheProgramsOwn(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &got); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	if got.ProgramFunctions != 2 || got.ProgramBytes != 0x9000-64 {
-		t.Fatalf("main line: %d functions, %d bytes; want 2 and %d (the code from 0x401000 to 0x40a000 without _atexit)",
-			got.ProgramFunctions, got.ProgramBytes, 0x9000-64)
+	if got.ProgramFunctions != 2 || got.ProgramBytes != 32+4096 {
+		t.Fatalf("main line: %d functions, %d bytes; want 2 and %d (the two program functions' sizes)",
+			got.ProgramFunctions, got.ProgramBytes, 32+4096)
 	}
 }

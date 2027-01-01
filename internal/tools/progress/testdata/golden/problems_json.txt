@@ -1,12 +1,12 @@
 {
   "matched": 4,
-  "matched_bytes": 50,
-  "open": 0,
-  "program_functions": 10,
-  "program_bytes": 1044424,
+  "matched_bytes": 78,
+  "open": 4,
+  "program_functions": 8,
+  "program_bytes": 150,
   "library_functions": 0,
   "thunk_functions": 0,
-  "percent": 0.004787327751947485,
+  "percent": 52.0,
   "problems": [
     "dup.cpp: duplicate address 0x00401040 (also in many.cpp)",
     "lib.cpp: 0x00401100 is library code, not the program's own code",

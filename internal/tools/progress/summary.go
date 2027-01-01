@@ -29,6 +29,8 @@ type Parts map[string]Part
 
 // Summary is the counts and the problems found.
 type Summary struct {
+	// unchecked are the functions only the gate's inline proof matches, which no header names.
+	unchecked                        map[int]bool
 	Matched, MatchedBytes, Open      int
 	ProgramFunctions, ProgramBytes   int
 	LibraryFunctions, ThunkFunctions int
@@ -43,8 +45,8 @@ type Project struct {
 	Prefix string
 	// LibraryStart and LibraryEnd bound the run-time library: functions below are the program's, above the end are import thunks.
 	LibraryStart, LibraryEnd int
-	// UnionMainLine counts the main line over the function starts of Ghidra and of the tables together, as Widget Workshop does,
-	// instead of taking out the run-time library functions the tables name.
+	// UnionMainLine walks the main line over the function starts of Ghidra and of the tables together. With the tables, the
+	// headline is the program's own part either way, so this changes only which file problems are looked for.
 	UnionMainLine bool
 	// Labels and Basis come from .reddington/scaffold.toml.
 	Labels map[string]string
@@ -63,7 +65,6 @@ var defaultLabels = map[string]string{
 
 const (
 	madeLabel = "of the program's own code: inline functions and those that the compiler writes"
-	mainLabel = "All code below the run-time library (main line)"
 )
 
 var defaultBasis = map[string]string{"main": "contributor-claimed", "program": "contributor-claimed", "made": "contributor-claimed",
@@ -106,13 +107,6 @@ func (p *Project) gated(file string) bool {
 type entry = headers.Entry
 
 func name(e entry) string { return filepath.Base(e.Path) }
-
-func upper(h *headers.Header) int {
-	if h.HasSize {
-		return h.Size
-	}
-	return 0
-}
 
 // dropSuperseded splits off the PREFIX_ADDRESS.cpp files whose one function also stands in a file that holds several
 // functions. Such a function is counted once, in the larger file.
@@ -315,6 +309,7 @@ func (p *Project) summarise(entries []entry, ghidra []int, libraryStart int, cod
 			merged[va] = true
 		}
 		s.Parts = parts(code, done, merged)
+		s.unchecked = unchecked
 	}
 	return s
 }
@@ -408,7 +403,7 @@ func (p *Project) tableStarts(ghidra []int, code *CodeMap) (added []int, caught 
 // MainLine returns the entries and the counts of the main line. Without the tables every file counts. With them, a function
 // the tables name as run-time library or import thunk is left out, with its bytes, wherever the linker put it: Microsoft's
 // linker places a static library's objects among the program's own, so 'below the run-time library' alone counts them. The
-// starts only the tables hold are counted too (tableStarts); the bytes are still the span of the list less the library.
+// starts only the tables hold are counted too (tableStarts). The counts are those of the program's own part (headline).
 func (p *Project) MainLine(entries []entry, ghidra []int, code *CodeMap) ([]entry, Summary) {
 	if code == nil {
 		return entries, p.summarise(entries, ghidra, p.LibraryStart, nil)
@@ -432,7 +427,7 @@ func (p *Project) MainLine(entries []entry, ghidra []int, code *CodeMap) ([]entr
 			union = append(union, a)
 		}
 		sort.Ints(union)
-		return gated, p.summarise(gated, union, p.LibraryStart, nil, lineExtra{candidates: code.Candidates})
+		return gated, p.headline(p.summarise(gated, union, p.LibraryStart, nil, lineExtra{candidates: code.Candidates}), entries, ghidra, code)
 	}
 	var gated []entry
 	for _, e := range entries {
@@ -456,25 +451,31 @@ func (p *Project) MainLine(entries []entry, ghidra []int, code *CodeMap) ([]entr
 	rest = append(rest, added...)
 	sort.Ints(rest)
 	summary := p.summarise(gated, rest, p.LibraryStart, nil, lineExtra{candidates: code.Candidates, caught: caught})
-	span, first := 0, -1
-	for _, a := range ghidra {
-		if a < p.LibraryStart && (first < 0 || a < first) {
-			first = a
+	return gated, p.headline(summary, entries, ghidra, code)
+}
+
+// headline replaces the counts of s with those of the program's own part of the code map: its functions, the sum of their
+// sizes and the matches among them, from every source. Where the project lists its check's failures, only the matches the
+// check passes count. Run-time library, import thunk and class library rows count only in their own parts, and the space
+// between functions counts nowhere. The problems of s stay.
+func (p *Project) headline(s Summary, entries []entry, ghidra []int, code *CodeMap) Summary {
+	_, own, _ := p.OwnCode(entries, ghidra, code)
+	part := own.Parts["program"]
+	s.ProgramFunctions, s.ProgramBytes = part.Functions, part.Bytes
+	s.Matched, s.MatchedBytes, s.Open = part.Matched, part.MatchedBytes, own.Open
+	if part.Passed != nil {
+		s.Matched, s.MatchedBytes = *part.Passed, *part.PassedBytes
+		// The check does not look at a function only the gate proves inline, so `passed` holds none; the proof counts.
+		for va := range own.unchecked {
+			s.Matched, s.MatchedBytes = s.Matched+1, s.MatchedBytes+code.Inline[va]
 		}
 	}
-	if first >= 0 {
-		span = p.LibraryStart - first
+	s.Parts = own.Parts
+	s.Percent = 0
+	if part.Bytes != 0 {
+		s.Percent = 100.0 * float64(s.MatchedBytes) / float64(part.Bytes)
 	}
-	programBytes := span
-	for _, size := range library {
-		programBytes -= size
-	}
-	summary.ProgramBytes = programBytes
-	summary.Percent = 0
-	if programBytes != 0 {
-		summary.Percent = 100.0 * float64(summary.MatchedBytes) / float64(programBytes)
-	}
-	return gated, summary
+	return s
 }
 
 // ownCode returns the entries and the counts by the tables: each function once, a function that is too short is open. And notes.
@@ -531,24 +532,7 @@ func commas(n int) string {
 }
 
 // TableRows is the table of STATUS.md, one text for each line.
-func (p *Project) TableRows(top Summary, topEntries []entry, own Summary, code *CodeMap) []string {
-	var lines []entry
-	for _, e := range topEntries {
-		if e.Header != nil && e.Header.State == "MATCH" {
-			lines = append(lines, e)
-		}
-	}
-	first := Part{Functions: top.ProgramFunctions, Bytes: top.ProgramBytes, Matched: top.Matched, MatchedBytes: top.MatchedBytes}
-	if code.HasFails {
-		good, goodBytes := 0, 0
-		for _, e := range lines {
-			if !code.Fails[failKey{int(e.Header.VA), name(e)}] {
-				good++
-				goodBytes += upper(e.Header)
-			}
-		}
-		first.Passed, first.PassedBytes = intp(good), intp(goodBytes)
-	}
+func (p *Project) TableRows(own Summary, code *CodeMap) []string {
 	counted := "MATCH in a header line"
 	if len(code.Inline) > 0 {
 		counted = "MATCH in a header line, or inline and proved by the gate"
@@ -558,7 +542,7 @@ func (p *Project) TableRows(top Summary, topEntries []entry, own Summary, code *
 		key, label string
 		part       Part
 	}
-	rowsOf := []labelled{{"main", mainLabel, first}, {"program", p.label("program"), own.Parts["program"]}, {"made", madeLabel, own.Parts["made"]}}
+	rowsOf := []labelled{{"program", p.label("program"), own.Parts["program"]}, {"made", madeLabel, own.Parts["made"]}}
 	for _, k := range partKeys {
 		if k != "program" {
 			rowsOf = append(rowsOf, labelled{k, p.label(k), own.Parts[k]})

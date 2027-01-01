@@ -56,8 +56,8 @@ func run(t *testing.T, o Options) (int, string, string) {
 }
 
 // The golden files are what the scaffold's Python tools/progress.py printed for the same project, so these tests hold the Go
-// port to the script's output. One figure differs on purpose: with tables, the headline function count of the report leaves
-// the import thunks and the run-time library out, as the byte count and the STATUS.md table always did.
+// port to the script's output. The headline differs on purpose: with tables, its functions, bytes and matches are those of
+// the program's own part of the code map, where the script took the span of the code below the run-time library.
 
 func TestTheCheckSaysEveryProblemTheScriptSaid(t *testing.T) {
 	root := copyTree(t, filepath.Join("testdata", "problems"))
@@ -159,12 +159,12 @@ func TestAnotherGhidraListLeavesTheTablesOut(t *testing.T) {
 	}
 }
 
-func TestTheUnionMainLineCountsTheLibraryFunctionsToo(t *testing.T) {
+// Both ways of walking the starts give the same figures: the headline is the program's own part of the code map.
+func TestTheUnionMainLineGivesTheSameFigures(t *testing.T) {
 	root := copyTree(t, filepath.Join("testdata", "problems"))
 	_, carve, _ := run(t, Options{Root: root})
 	_, union, _ := run(t, Options{Root: root, MainLine: "union"})
-	if !strings.Contains(carve, "program functions: 10; library: 0") || !strings.Contains(union, "program functions: 12; library: 0") ||
-		!strings.Contains(union, "bytes of 1,044,480 (") {
+	if carve != union {
 		t.Fatalf("carve:\n%s\nunion:\n%s", carve, union)
 	}
 }

@@ -9,7 +9,7 @@ import (
 )
 
 // The map trusts starts the list does not hold: what only a call or a start-up table leads to, and catch blocks. The main
-// line counts them as the program's own code does, and its bytes stay the span less the library.
+// line counts them as the program's own code does, and its bytes are the sum of the program's function sizes.
 func TestTheMainLineCountsTheStartsOnlyTheTablesHold(t *testing.T) {
 	dir := t.TempDir()
 	table := "address,end,size,kind,name\n" +
@@ -37,7 +37,7 @@ func TestTheMainLineCountsTheStartsOnlyTheTablesHold(t *testing.T) {
 	ghidra := []int{0x401000, 0x401040}
 
 	_, s := p.MainLine(entries, ghidra, code)
-	wantBytes := 0x1000 - 16 - 6
+	wantBytes := 32 + 6 + 8 + 16
 	if s.ProgramFunctions != 4 || s.Matched != 3 || s.MatchedBytes != 46 || s.ProgramBytes != wantBytes || len(s.Problems) != 0 {
 		t.Errorf("%d functions, matched %d, %d of %d bytes, problems %v", s.ProgramFunctions, s.Matched, s.MatchedBytes,
 			s.ProgramBytes, s.Problems)

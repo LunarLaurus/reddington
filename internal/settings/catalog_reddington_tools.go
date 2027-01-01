@@ -91,7 +91,7 @@ var (
 		Help: "progress: the function start list exported from Ghidra (default: ghidra_functions.txt in the repository); another list belongs to another exe, so the tables do not apply"})
 	// ToolsMainLine picks how the main line counts.
 	ToolsMainLine = define(Spec{Key: "tools.main_line", Command: "reddington-tools", Flag: "main-line", FlagOnly: "a per-run argument",
-		Help: "progress: carve, the default (take out the run-time library functions the tables name, the scaffold's way) or union (count over the function starts of Ghidra and the tables together); default: main_line in .reddington/scaffold.toml"})
+		Help: "progress: carve (the default) or union, the function starts the main line is checked over; the headline figures are those of the program's own part either way; default: main_line in .reddington/scaffold.toml"})
 	// ToolsLibraryStart is the first address of the run-time library.
 	ToolsLibraryStart = define(Spec{Key: "tools.library_start", Command: "reddington-tools", Flag: "library-start", FlagOnly: "a per-run argument",
 		Help: "progress: the first run-time library address, in hex (default: code_end in .reddington/scaffold.toml)"})

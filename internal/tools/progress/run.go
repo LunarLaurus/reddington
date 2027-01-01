@@ -200,7 +200,7 @@ func Run(o Options, stdout, stderr io.Writer) int {
 				problems = append(problems, p)
 			}
 		}
-		tableRows = project.TableRows(summary, entries, ownSummary, code)
+		tableRows = project.TableRows(ownSummary, code)
 	}
 	status := o.Status
 	if o.Check && status == "" {

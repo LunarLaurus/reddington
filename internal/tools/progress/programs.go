@@ -399,6 +399,34 @@ func (p *Project) programRow(root string, m map[string]any) (Obj, error) {
 				}
 				return n
 			}
+			// A match of library code is not the program's own: the row counts the program part, as the headline does.
+			parts := map[int]string{}
+			for _, f := range code.Functions {
+				parts[f.VA] = f.Part
+			}
+			// The row follows the headline: no library match, no match the check fails, and the gate's inline proofs.
+			matched, matchedBytes := 0, 0
+			headed := map[int]bool{}
+			for _, h := range done {
+				va := addressKey(h.address)
+				headed[va] = true
+				if part, known := parts[va]; known && part != "program" {
+					continue
+				}
+				if code.HasFails && code.Fails[failKey{va, filepath.Base(h.path)}] {
+					continue
+				}
+				matched++
+				matchedBytes += sumSizes([]headerRef{h})
+			}
+			for _, f := range code.Functions {
+				if size, ok := code.Inline[f.VA]; ok && !headed[f.VA] && f.Part == "program" && size == f.Size {
+					matched++
+					matchedBytes += size
+				}
+			}
+			row.Set("matched", matched)
+			row.Set("matched_bytes", matchedBytes)
 			row.Set("own_bytes", size("program"))
 			row.Set("library_bytes", size("runtime", "mfc"))
 			row.Set("thunk_bytes", size("imports"))
