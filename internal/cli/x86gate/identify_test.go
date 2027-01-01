@@ -32,6 +32,25 @@ func oneStore(t *testing.T) string {
 	return dir
 }
 
+func TestLoadStoresTriesBesideTheProgramOnlyWhenTheFlagWasNotGiven(t *testing.T) {
+	stores := oneStore(t)
+	release := t.TempDir()
+	if err := os.Rename(stores, filepath.Join(release, "signatures")); err != nil {
+		t.Fatal(err)
+	}
+	old := thisProgram
+	defer func() { thisProgram = old }()
+	thisProgram = func() (string, error) { return filepath.Join(release, "reddington"), nil }
+	t.Chdir(t.TempDir())
+
+	if sets, err := loadStores("signatures", false); err != nil || len(sets) != 1 {
+		t.Fatalf("beside the program: %d toolsets, %v", len(sets), err)
+	}
+	if sets, err := loadStores("signatures", true); err == nil || len(sets) != 0 {
+		t.Fatalf("a given directory that is missing: %d toolsets, %v", len(sets), err)
+	}
+}
+
 func TestIdentifyPrintsTheLinkerAndTheRankingAndSurveyShowsTheSame(t *testing.T) {
 	dir, stores := surveyFolder(t), oneStore(t)
 	var stdout, stderr bytes.Buffer
@@ -57,6 +76,38 @@ func TestIdentifyPrintsTheLinkerAndTheRankingAndSurveyShowsTheSame(t *testing.T)
 		filepath.Join(stores, "none")}, &stdout, &stderr, gate.ExecRunner{}); code != 0 ||
 		strings.Contains(stdout.String(), "linker ") {
 		t.Fatalf("survey without stores: exit %d: %s", code, stdout.String())
+	}
+}
+
+func TestSurveyDoesNotRankA16BitProgramAgainst32BitStores(t *testing.T) {
+	target := filepath.Join(t.TempDir(), "GAME.EXE")
+	code := []byte{0xb8, 1, 0, 0, 0, 0x90, 0x90, 0xc3}
+	if err := os.WriteFile(target, x86fixture.NE([]x86fixture.NESegment{{Code: true, Data: code}}, nil, nil, nil), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct {
+		bits   int
+		ranked bool
+	}{"32-bit": {32, false}, "16-bit": {16, true}, "no width": {0, true}} {
+		stores := t.TempDir()
+		data, err := libmatch.EncodeStore(libmatch.Library{Name: "crt.lib", Bits: c.bits, Modules: 1,
+			Segments: []libmatch.Shape{{Module: "one", Name: "_TEXT", Code: code, Mask: make([]bool, len(code))}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Join(stores, "toolset"), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(stores, "toolset", "crt.lib.sig.gz"), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		var stdout bytes.Buffer
+		if err := surveyIdentification(&stdout, target, stores, true); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got := strings.Contains(stdout.String(), " 1. toolset: "); got != c.ranked {
+			t.Errorf("%s: ranked %v:\n%s", name, got, stdout.String())
+		}
 	}
 }
 

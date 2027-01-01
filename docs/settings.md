@@ -427,7 +427,7 @@ changed on the way, but anyone on the network can read them. project.repo always
 | x86gate.solved | --solved | flag only: a per-run argument | empty | list | port: a function list of another program or release whose sources are tried on this one; repeat for several |
 | x86gate.source_dir | --source-dir | flag only: a per-run argument | empty | string | open: for a 16-bit program, the repository folder its sources go in, such as src/simantw (default: src) |
 | x86gate.src | --src | flag only: a per-run argument | empty | string | open: a source folder whose MATCH header lines (// 0x00401234 MATCH) name matched functions to leave out |
-| x86gate.stores | --stores | flag only: a per-run argument | signatures | string | identify, survey: the directory of signature stores, one directory per toolset |
+| x86gate.stores | --stores | flag only: a per-run argument | signatures | string | identify, survey: the directory of signature stores, one directory per toolset; unset, also tried beside the program |
 | x86gate.strict_paths | --strict-paths | flag only: a gate strictness: the environment must not loosen it | empty | boolean | require the function list and symbol map to be outside the working directory |
 | x86gate.suggest_symbols | --suggest-symbols | flag only: it only adds report lines | empty | boolean | after a verdict that is not SAME, print the address the target implies for each name the symbol map lacks; the verdict does not change |
 | x86gate.sweep_drafts | --drafts | flag only: a per-run argument | empty | list | sweep: a folder of drafts, each headed with its function, to start from; repeat for several |

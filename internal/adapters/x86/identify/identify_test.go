@@ -124,6 +124,27 @@ func TestASixteenBitProgramIsRankedByTheSegmentsPlacedInIt(t *testing.T) {
 	}
 }
 
+func TestAStoreServesOnlyAProgramOfItsWidth(t *testing.T) {
+	sets := func(lib libmatch.Library) []Toolset {
+		return []Toolset{{Name: "t", Libraries: []libmatch.Library{lib}}}
+	}
+	functions, segments := []libmatch.Candidate{{Name: "f"}}, []libmatch.Shape{{Module: "m"}}
+	for name, c := range map[string]struct {
+		lib             libmatch.Library
+		sixteen, thirty bool
+	}{
+		"32-bit OMF":               {libmatch.Library{Bits: 32, Functions: functions, Segments: segments}, false, true},
+		"16-bit OMF":               {libmatch.Library{Bits: 16, Functions: functions, Segments: segments}, true, false},
+		"no width, functions only": {libmatch.Library{Functions: functions}, false, true},
+		"no width, both":           {libmatch.Library{Functions: functions, Segments: segments}, true, true},
+		"nothing":                  {libmatch.Library{}, false, false},
+	} {
+		if got16, got32 := Serves(sets(c.lib), 16), Serves(sets(c.lib), 32); got16 != c.sixteen || got32 != c.thirty {
+			t.Errorf("%s: 16-bit %v, 32-bit %v", name, got16, got32)
+		}
+	}
+}
+
 func TestADamagedStoreIsNamed(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(dir, "x"), 0o750); err != nil {

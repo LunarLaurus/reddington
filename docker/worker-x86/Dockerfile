@@ -51,6 +51,8 @@ RUN useradd --uid "${WORKER_UID}" --no-create-home --home-dir /data/home --shell
     install -d -o worker -g worker -m 0755 /data /opt/wineprefix-seed
 
 COPY --from=build /out/ /usr/local/bin/
+# The signature stores lie beside the gate, where identify and survey look for them.
+COPY signatures/ /usr/local/bin/signatures/
 COPY docker/worker-x86/entrypoint.sh /usr/local/bin/entrypoint.sh
 COPY docker/worker-x86/open-loop.sh /usr/local/bin/open-loop.sh
 COPY docker/worker-x86/loop.sh /usr/local/bin/loop.sh

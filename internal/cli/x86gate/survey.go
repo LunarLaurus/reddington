@@ -61,7 +61,8 @@ func runSurvey(args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintf(stdout, "dropped: %s is no longer in the folder\n", d)
 	}
 	if !*check {
-		if err := surveyIdentification(stdout, filepath.Join(*dir, filepath.FromSlash(*target)), *stores); err != nil {
+		if err := surveyIdentification(stdout, filepath.Join(*dir, filepath.FromSlash(*target)), *stores,
+			set.Source(settings.X86Stores.Key) != "default"); err != nil {
 			return usageError(stderr, "survey: "+err.Error())
 		}
 	}

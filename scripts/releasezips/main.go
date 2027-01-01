@@ -142,6 +142,11 @@ func buildPlatform(root, out, version, goos, goarch string) (string, error) {
 		}
 		entries = append(entries, entry{name: doc, data: data})
 	}
+	stores, err := storeEntries(root)
+	if err != nil {
+		return "", err
+	}
+	entries = append(entries, stores...)
 	entries = append(entries, entry{name: "README.txt", data: []byte(readme(version, goos, zipBase(version, goos, goarch)))})
 
 	base := zipBase(version, goos, goarch)
@@ -155,6 +160,27 @@ func buildPlatform(root, out, version, goos, goarch string) (string, error) {
 		return "", err
 	}
 	return zipPath, nil
+}
+
+// storeEntries are the committed signature stores, at the same paths, so that they lie beside the unpacked binaries.
+func storeEntries(root string) ([]entry, error) {
+	files, err := filepath.Glob(filepath.Join(root, "signatures", "*", "*.sig.gz"))
+	if err != nil {
+		return nil, err
+	}
+	var entries []entry
+	for _, file := range files {
+		data, err := os.ReadFile(file) //nolint:gosec // G304: a file found under the repository root
+		if err != nil {
+			return nil, err
+		}
+		name, err := filepath.Rel(root, file)
+		if err != nil {
+			return nil, err
+		}
+		entries = append(entries, entry{name: filepath.ToSlash(name), data: data})
+	}
+	return entries, nil
 }
 
 // compile builds one command for one platform and returns the binary.
@@ -203,6 +229,8 @@ source repository for the flags and what stays on your machine.
 Check the download against the .sha256 file published next to the archive:
 
   sha256sum -c %[4]s.zip.sha256
+
+The signatures directory holds the signature stores that reddington x86gate identify reads. Keep it beside the programs.
 
 LICENSE and NOTICE are the licence of this software (Apache License 2.0).
 `, version, exe, run, base)

@@ -145,24 +145,12 @@ func MatchWith(starts []uint32, window Window, cands []Candidate, opts Options) 
 	hits := map[uint32][]found{}
 	named := map[uint32]map[[2]string]bool{} // call target -> (callee, caller)
 	callsFrom := map[[2]any][]calleeAt{}     // (start, caller) -> its named calls
-	for _, c := range cands {
-		size := c.Size()
-		if size == 0 || (size < MinBytes && !c.Whole) {
+	fits := fitAll(views, cands)
+	for n, c := range cands {
+		if fits[n].count != 1 {
 			continue
 		}
-		at := -1
-		count := 0
-		for i, v := range views {
-			if c.fits(v) {
-				at, count = i, count+1
-				if count > 1 {
-					break
-				}
-			}
-		}
-		if count != 1 {
-			continue
-		}
+		size, at := c.Size(), fits[n].at
 		start := starts[at]
 		hits[start] = append(hits[start], found{c.Name, c.Member, size})
 		if size < MinBytes {

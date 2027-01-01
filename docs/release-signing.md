@@ -254,8 +254,14 @@ deleted at its end) and puts on a GitHub Release of the mirror, through `scripts
 reddington-vX.Y.Z-linux-amd64          reddington-vX.Y.Z-linux-amd64.sha256
 reddington-vX.Y.Z-darwin-arm64         reddington-vX.Y.Z-darwin-arm64.sha256
 reddington-vX.Y.Z-windows-amd64.exe    reddington-vX.Y.Z-windows-amd64.exe.sha256
+reddington-vX.Y.Z-signatures.zip       reddington-vX.Y.Z-signatures.zip.sha256
 reddington-vX.Y.Z-release.json         reddington-vX.Y.Z-release.json.sig
 ```
+
+`signatures.zip` holds the committed [signature stores](../signatures/README.md) and is listed in the signed file like a
+binary. Check it the same way (`--binary reddington-vX.Y.Z-signatures.zip`) and unpack it in the folder of the binary, so
+that `identify` and `survey` find `signatures/` beside it. `--update` replaces the binary only; download the zip of a new
+release to have its stores.
 
 The release is created as a draft, every file is uploaded, and only then is it published, so a failed run leaves no half
 release. A tag that is already published with these files is left alone, and one with other files is refused: a published
@@ -287,7 +293,7 @@ sha256sum -c reddington-v1.0.0-linux-amd64.sha256
 
 The same command on a client release file or a root-signed statement still needs `--root-key`, and is refused without it.
 
-`verify` prints `accepted: tools release 1.0.0, 3 files, key_id ...` and `file ok: <name>` for each `--binary`, and prints
+`verify` prints `accepted: tools release 1.0.0, 4 files, key_id ...` and `file ok: <name>` for each `--binary`, and prints
 nothing of the kind when anything fails (exit 1, with the reason). It checks the signature of the file against the release
 key, and the file you give against the digest the signed list holds, so a binary swapped on the release page is refused. The
 `.sha256` file is a convenience that agrees with the list; the signed list is what is trusted. `--zip` and the sequence flags

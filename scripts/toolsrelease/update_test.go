@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -62,6 +63,14 @@ func TestABuiltReleaseUpdatesAnOlderBinary(t *testing.T) {
 	}
 	files, err := publishFiles(dist, tag)
 	if err != nil {
+		t.Fatal(err)
+	}
+	// The zip of signature stores is a file of the signed list, and an update installs with it on the release.
+	packed, err := os.ReadFile(filepath.Join(dist, storesName(tag))) //nolint:gosec // G304: a file the test built
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := releasesign.CheckToolsFile(prepared, storesName(tag), sha256.Sum256(packed)); err != nil {
 		t.Fatal(err)
 	}
 	var srv *httptest.Server

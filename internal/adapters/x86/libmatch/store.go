@@ -43,6 +43,8 @@ type Library struct {
 	// matched against.
 	Modules  int
 	Segments []Shape
+	// Bits is the width of the library's code, 16 or 32; 0 when it is not known, as for a store written without it.
+	Bits int
 }
 
 type storeFile struct {
@@ -51,6 +53,7 @@ type storeFile struct {
 	SHA256    string          `json:"sha256"`
 	Skipped   map[string]int  `json:"skipped,omitempty"`
 	Modules   int             `json:"modules,omitempty"`
+	Bits      int             `json:"bits,omitempty"`
 	Functions []storeFunction `json:"functions,omitempty"`
 	Segments  []storeSegment  `json:"segments,omitempty"`
 }
@@ -83,8 +86,12 @@ type storeSegment struct {
 // sumOf hashes the first len(mask) bytes of view as a signature does. Where near holds an offset and view has the nop
 // there that the linker writes when it makes a far call near, the far call's opcode is hashed instead.
 func sumOf(view []byte, mask []bool, near []int) Sum {
-	buf := make([]byte, len(mask))
-	copy(buf, view)
+	return sumInto(make([]byte, len(mask)), view, mask, near)
+}
+
+// sumInto is sumOf with the caller's buffer, which is as long as the mask.
+func sumInto(buf, view []byte, mask []bool, near []int) Sum {
+	clear(buf[copy(buf, view):])
 	for _, at := range near {
 		if buf[at] == opNop {
 			buf[at] = opCallFar
@@ -149,7 +156,7 @@ func IsStore(data []byte) bool { return len(data) > 2 && data[0] == 0x1f && data
 
 // EncodeStore writes a library as a signature store. The same library gives the same bytes.
 func EncodeStore(lib Library) ([]byte, error) {
-	f := storeFile{Format: storeFormat, Library: lib.Name, SHA256: lib.SHA256, Skipped: lib.Skipped, Modules: lib.Modules}
+	f := storeFile{Format: storeFormat, Library: lib.Name, SHA256: lib.SHA256, Skipped: lib.Skipped, Modules: lib.Modules, Bits: lib.Bits}
 	for _, c := range lib.Functions {
 		sum := c.Sum
 		mask := c.Mask
@@ -211,7 +218,7 @@ func DecodeStore(data []byte) (Library, error) {
 	if f.Format != storeFormat {
 		return Library{}, fmt.Errorf("signature store: format %q, this version reads %q", f.Format, storeFormat)
 	}
-	lib := Library{Name: f.Library, SHA256: f.SHA256, Skipped: f.Skipped, Modules: f.Modules}
+	lib := Library{Name: f.Library, SHA256: f.SHA256, Skipped: f.Skipped, Modules: f.Modules, Bits: f.Bits}
 	for _, s := range f.Functions {
 		mask, err := maskOf(s.Reloc, s.Length)
 		if err != nil {

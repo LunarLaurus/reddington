@@ -8,6 +8,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"reddington/internal/adapters/x86/codemap"
@@ -36,7 +37,7 @@ func runIdentify(args []string, stdout, stderr io.Writer) int {
 	if *target == "" {
 		return usageError(stderr, "identify needs --target")
 	}
-	sets, err := identify.LoadStores(*stores)
+	sets, err := loadStores(*stores, set.Source(settings.X86Stores.Key) != "default")
 	if err != nil {
 		return usageError(stderr, "identify: "+err.Error())
 	}
@@ -50,15 +51,51 @@ func runIdentify(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// surveyIdentification prints the ranking for the survey's target when the stores folder holds a store; a project
-// without stores gets the survey alone.
-func surveyIdentification(stdout io.Writer, target, stores string) error {
-	sets, err := identify.LoadStores(stores)
+// thisProgram is the path of the running program; a test replaces it.
+var thisProgram = os.Executable
+
+// loadStores reads the signature stores below dir. When --stores was not given and dir holds none, it reads the
+// directory of that name beside this program, where a release puts its stores.
+func loadStores(dir string, given bool) ([]identify.Toolset, error) {
+	sets, err := identify.LoadStores(dir)
+	if given || len(sets) > 0 || err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return sets, err
+	}
+	exe, exeErr := thisProgram()
+	if exeErr != nil {
+		return sets, err
+	}
+	// A link named reddington-<tool> may live elsewhere than the program it points at.
+	if resolved, resolveErr := filepath.EvalSymlinks(exe); resolveErr == nil {
+		exe = resolved
+	}
+	beside, besideErr := identify.LoadStores(filepath.Join(filepath.Dir(exe), dir))
+	if errors.Is(besideErr, fs.ErrNotExist) || besideErr == nil && len(beside) == 0 {
+		return sets, err
+	}
+	return beside, besideErr
+}
+
+// surveyIdentification prints the ranking for the survey's target when there is a store of the program's width to read;
+// a project without one gets the survey alone.
+func surveyIdentification(stdout io.Writer, target, stores string, given bool) error {
+	sets, err := loadStores(stores, given)
 	switch {
 	case errors.Is(err, fs.ErrNotExist) || err == nil && len(sets) == 0:
 		return nil
 	case err != nil:
 		return err
+	}
+	data, err := os.ReadFile(target) //nolint:gosec // G304: the program the user names
+	if err != nil {
+		return err
+	}
+	bits := 32
+	if _, err := ne.Parse(data); err == nil {
+		bits = 16
+	}
+	if !identify.Serves(sets, bits) {
+		return nil
 	}
 	return writeIdentification(stdout, target, "", sets)
 }

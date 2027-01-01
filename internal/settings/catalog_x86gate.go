@@ -295,7 +295,7 @@ var (
 	// X86Stores is the directory identify and survey read signature stores from.
 	X86Stores = define(Spec{Key: "x86gate.stores", Command: "reddington-x86gate", Flag: "stores", Default: "signatures",
 		FlagOnly: "a per-run argument",
-		Help:     "identify, survey: the directory of signature stores, one directory per toolset"})
+		Help:     "identify, survey: the directory of signature stores, one directory per toolset; unset, also tried beside the program"})
 	// X86CheckKind filters the table libmatch checks against.
 	X86CheckKind = define(Spec{Key: "x86gate.check_kind", Command: "reddington-x86gate", Flag: "check-kind", FlagOnly: "a per-run argument",
 		Help: "libmatch --check: keep only the rows of the table whose kind column is this, such as function"})

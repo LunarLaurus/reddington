@@ -348,6 +348,7 @@ func (p *parser) segdef(r *rec, big bool) {
 		Name:   name,
 		Class:  class,
 		Code:   name == "_TEXT" || hasSuffixFold(class, "CODE"),
+		Use32:  attr&1 != 0, // the P bit of the segment attributes
 		Length: length,
 	})
 	p.segdefs = append(p.segdefs, len(p.obj.Segments)-1)

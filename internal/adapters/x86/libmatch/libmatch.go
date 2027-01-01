@@ -4,6 +4,8 @@
 package libmatch
 
 import (
+	"fmt"
+	"slices"
 	"sort"
 
 	"reddington/internal/adapters/x86/object"
@@ -94,8 +96,9 @@ func Place(mods []omf.Module, target []byte) []Placement { return PlaceShapes(Sh
 
 // PlaceShapes is Place for the shapes of libraries, read from them or from their signature stores.
 func PlaceShapes(shapes []Shape, target []byte) []Placement {
+	at := findAll(target, shapes)
 	var out []Placement
-	for _, s := range shapes {
+	for n, s := range shapes {
 		if s.Unreadable != "" {
 			out = append(out, Placement{Module: s.Module, Verdict: Unreadable, Detail: s.Unreadable})
 			continue
@@ -104,7 +107,7 @@ func PlaceShapes(shapes []Shape, target []byte) []Placement {
 		if s.Size() < MinBytes {
 			p.Verdict = TooShort
 		} else {
-			p.At = find(target, s)
+			p.At = at[n]
 			switch len(p.At) {
 			case 0:
 				p.Verdict = Absent
@@ -117,6 +120,62 @@ func PlaceShapes(shapes []Shape, target []byte) []Placement {
 		out = append(out, p)
 	}
 	return out
+}
+
+// placing is what store shapes must share for one hash of an offset to serve them all.
+type placing struct {
+	shape
+	near string
+}
+
+// findAll is find for every shape that is searched, in the shapes' order. Shapes from signature stores that share a
+// length, a mask and far-call positions share one hash per offset, and the groups are shared between the processors.
+func findAll(target []byte, shapes []Shape) [][]int {
+	at := make([][]int, len(shapes))
+	var groups [][]int
+	keys := map[placing]int{}
+	for i, s := range shapes {
+		if s.Unreadable != "" || s.Size() < MinBytes {
+			continue
+		}
+		if s.Code != nil {
+			groups = append(groups, []int{i})
+			continue
+		}
+		key := placing{shape{s.Length, maskKey(s.Mask)}, fmt.Sprint(s.NearCalls)}
+		g, ok := keys[key]
+		if !ok {
+			g = len(groups)
+			keys[key] = g
+			groups = append(groups, nil)
+		}
+		groups[g] = append(groups[g], i)
+	}
+	shared(len(groups), func(g int, buf *[]byte) {
+		group := groups[g]
+		first := shapes[group[0]]
+		if first.Code != nil {
+			at[group[0]] = find(target, first)
+			return
+		}
+		bySum := map[Sum][]int{}
+		for _, n := range group {
+			bySum[shapes[n].Sum] = nil
+		}
+		if cap(*buf) < len(first.Mask) {
+			*buf = make([]byte, len(first.Mask))
+		}
+		for i := 0; i+first.Length <= len(target); i++ {
+			sum := sumInto((*buf)[:len(first.Mask)], target[i:], first.Mask, first.NearCalls)
+			if places, ok := bySum[sum]; ok && len(places) < maxPlaces {
+				bySum[sum] = append(places, i)
+			}
+		}
+		for _, n := range group {
+			at[n] = slices.Clone(bySum[shapes[n].Sum])
+		}
+	})
+	return at
 }
 
 // opCallFar and opNop are the opcodes of a far call and of the nop the linker puts in its place when it makes the call
@@ -140,20 +199,15 @@ func nearCalls(s *object.Segment) []int {
 
 // find returns the offsets of target where the shape is at every byte its mask does not cover, at most maxPlaces of them.
 // At an offset of NearCalls the target may hold the nop of a far call the linker made near instead of the opcode.
+// s has its bytes; findAll searches the shapes of signature stores.
 func find(target []byte, s Shape) []int {
-	var nearCall map[int]bool
-	if s.Code != nil {
-		nearCall = make(map[int]bool, len(s.NearCalls))
-		for _, at := range s.NearCalls {
-			nearCall[at] = true
-		}
+	nearCall := make(map[int]bool, len(s.NearCalls))
+	for _, at := range s.NearCalls {
+		nearCall[at] = true
 	}
 	var at []int
 	for i := 0; i+s.Size() <= len(target); i++ {
 		same := true
-		if s.Code == nil {
-			same = sumOf(target[i:], s.Mask, s.NearCalls) == s.Sum
-		}
 		for j, b := range s.Code {
 			if nearCall[j] && target[i+j] == opNop {
 				continue

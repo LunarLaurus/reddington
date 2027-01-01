@@ -8,15 +8,18 @@
 // writes each binary, a <binary>.sha256 file in `sha256sum -c` format and tools-draft.json, the draft of the tools release
 // file that `reddington-release sign` signs. With --twice it builds everything a second time and fails if one byte differs.
 // build never signs and never uploads.
+// It also packs the committed signature stores into reddington-<tag>-signatures.zip, which has its own .sha256 file and
+// line in the draft: unpacked beside a binary, it gives identify and survey their stores.
 //
-// publish puts the files of --dir (the binaries, their .sha256 files, the signed release file and its .sig) on a GitHub
-// Release of --tag in --repo. It creates the release as a draft, uploads every file and only then publishes it, so a failed
+// publish puts the files of --dir (the binaries, the zip of signature stores, their .sha256 files, the signed release
+// file and its .sig) on a GitHub Release of --tag in --repo. It creates the release as a draft, uploads every file and only then publishes it, so a failed
 // run leaves no half release. A release that is already published with exactly these files is left alone; one with other
 // files is an error. A draft left by an earlier failed run is replaced. The token is in the environment variable named by
 // --token-env (MIRROR_GITHUB_TOKEN), never in a flag, a URL or any output.
 package main
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -73,6 +76,9 @@ func assetName(tag string, t target) string {
 	return fmt.Sprintf("reddington-%s-%s-%s%s", tag, t.goos, t.goarch, t.suffix)
 }
 
+// storesName is the file name of the zip of signature stores for a tag.
+func storesName(tag string) string { return "reddington-" + tag + "-signatures.zip" }
+
 // releaseName and signatureName are the names of the signed tools release file and of its signature.
 func releaseName(tag string) string   { return "reddington-" + tag + "-release.json" }
 func signatureName(tag string) string { return releaseName(tag) + ".sig" }
@@ -119,7 +125,7 @@ func runBuild(args []string, stdout, stderr io.Writer) int {
 				return 1
 			}
 		}
-		_, _ = fmt.Fprintln(stdout, "reproducible: a second build gave the same bytes for every binary")
+		_, _ = fmt.Fprintln(stdout, "reproducible: a second build gave the same bytes for every file")
 	}
 	if err := writeDraft(*out, version, *tag, sums); err != nil {
 		_, _ = fmt.Fprintln(stderr, "toolsrelease:", err)
@@ -158,7 +164,7 @@ func ldflags(tag string) string {
 	return "-s -w -buildid= -X main.version=" + strings.TrimPrefix(tag, "v")
 }
 
-// buildAll builds every target into dir and returns the SHA-256 of each binary by file name.
+// buildAll builds every target and the zip of signature stores into dir and returns the SHA-256 of each by file name.
 func buildAll(root, dir, tag string) (map[string]string, error) {
 	sums := map[string]string{}
 	for _, t := range targets {
@@ -171,17 +177,69 @@ func buildAll(root, dir, tag string) (map[string]string, error) {
 		if err := cmd.Run(); err != nil {
 			return nil, fmt.Errorf("build %s: %w", name, err)
 		}
-		sum, err := fileSHA256(filepath.Join(dir, name))
+		sum, err := writeChecksum(dir, name)
 		if err != nil {
-			return nil, err
-		}
-		line := fmt.Sprintf("%s  %s\n", sum, name)
-		if err := os.WriteFile(filepath.Join(dir, name+".sha256"), []byte(line), 0o644); err != nil { //nolint:gosec // G306: a public checksum file
 			return nil, err
 		}
 		sums[name] = sum
 	}
+	name := storesName(tag)
+	if err := zipStores(root, filepath.Join(dir, name)); err != nil {
+		return nil, fmt.Errorf("pack %s: %w", name, err)
+	}
+	sum, err := writeChecksum(dir, name)
+	if err != nil {
+		return nil, err
+	}
+	sums[name] = sum
 	return sums, nil
+}
+
+// writeChecksum writes NAME.sha256 beside a file of dir, in `sha256sum -c` form, and returns the digest.
+func writeChecksum(dir, name string) (string, error) {
+	sum, err := fileSHA256(filepath.Join(dir, name))
+	if err != nil {
+		return "", err
+	}
+	line := fmt.Sprintf("%s  %s\n", sum, name)
+	return sum, os.WriteFile(filepath.Join(dir, name+".sha256"), []byte(line), 0o644) //nolint:gosec // G306: a public checksum file
+}
+
+// zipStores packs signatures/*/*.sig.gz of root at the same paths, so that unpacking beside a binary puts them where it
+// looks. The entries are in name order, stored as they are (they are compressed already) and carry no time, so the same
+// stores give the same bytes. A repository with no store is an error.
+func zipStores(root, out string) error {
+	files, err := filepath.Glob(filepath.Join(root, "signatures", "*", "*.sig.gz"))
+	if err != nil {
+		return err
+	}
+	if len(files) == 0 {
+		return errors.New("there is no signature store under signatures/")
+	}
+	sort.Strings(files)
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for _, file := range files {
+		data, err := os.ReadFile(file) //nolint:gosec // G304: a file found under the repository root
+		if err != nil {
+			return err
+		}
+		name, err := filepath.Rel(root, file)
+		if err != nil {
+			return err
+		}
+		w, err := zw.CreateHeader(&zip.FileHeader{Name: filepath.ToSlash(name), Method: zip.Store})
+		if err != nil {
+			return err
+		}
+		if _, err := w.Write(data); err != nil {
+			return err
+		}
+	}
+	if err := zw.Close(); err != nil {
+		return err
+	}
+	return os.WriteFile(out, buf.Bytes(), 0o644) //nolint:gosec // G306: a public release file
 }
 
 func fileSHA256(path string) (string, error) {
@@ -206,8 +264,12 @@ type draftFile struct {
 
 func writeDraft(dir, version, tag string, sums map[string]string) error {
 	d := draft{Version: version}
+	var names []string
 	for _, t := range targets {
-		name := assetName(tag, t)
+		names = append(names, assetName(tag, t))
+	}
+	names = append(names, storesName(tag))
+	for _, name := range names {
 		d.Files = append(d.Files, draftFile{name, sums[name]})
 	}
 	data, err := json.MarshalIndent(d, "", "  ")
@@ -257,14 +319,14 @@ func runPublish(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// publishFiles lists the files of a release, sorted by name: the three binaries with their .sha256 files, the release file and
-// its signature. A missing one is an error: nothing half signed is ever published.
+// publishFiles lists the files of a release, sorted by name: the three binaries and the zip of signature stores, each
+// with its .sha256 file, the release file and its signature. A missing one is an error: nothing half signed is ever published.
 func publishFiles(dir, tag string) ([]string, error) {
 	var names []string
 	for _, t := range targets {
 		names = append(names, assetName(tag, t), assetName(tag, t)+".sha256")
 	}
-	names = append(names, releaseName(tag), signatureName(tag))
+	names = append(names, storesName(tag), storesName(tag)+".sha256", releaseName(tag), signatureName(tag))
 	sort.Strings(names)
 	var paths []string
 	for _, n := range names {
@@ -366,7 +428,8 @@ func (c *client) publish(ctx context.Context, tag string, files []string) (strin
 	}
 
 	payload, err := json.Marshal(map[string]any{"tag_name": tag, "name": "reddington " + tag, "draft": true,
-		"body": "The reddington binaries of " + tag + ", with a SHA-256 for each and a release file signed with Reddington's release key. " +
+		"body": "The reddington binaries of " + tag + " and a zip of signature stores to unpack beside them, with a SHA-256 for each " +
+			"and a release file signed with Reddington's release key. " +
 			"See docs/release-signing.md on how to verify a download."})
 	if err != nil {
 		return "", err

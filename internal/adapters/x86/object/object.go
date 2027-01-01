@@ -21,6 +21,8 @@ type Segment struct {
 	Class string
 	// Code is true when the segment holds instructions.
 	Code bool
+	// Use32 is true for an OMF segment whose SEGDEF says 32-bit addressing; it is false for COFF.
+	Use32 bool
 	// Communal is true for a Borland virtual segment, one per COMDEF entry (an inline function or template member).
 	// Its Code field says whether the linker places it in a code segment; only those count as functions.
 	Communal bool

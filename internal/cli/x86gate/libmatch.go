@@ -17,6 +17,7 @@ import (
 	"reddington/internal/adapters/x86/coff"
 	"reddington/internal/adapters/x86/libmatch"
 	"reddington/internal/adapters/x86/ne"
+	"reddington/internal/adapters/x86/object"
 	"reddington/internal/adapters/x86/omf"
 	"reddington/internal/adapters/x86/pe"
 	"reddington/internal/settings"
@@ -182,6 +183,7 @@ func libraryFunctions(path string, data []byte) (libmatch.Library, error) {
 			return lib, fmt.Errorf("%s: %w", path, err)
 		}
 		lib.Functions = libmatch.Candidates(filepath.Base(path), obj)
+		lib.Bits = codeWidth(obj)
 		return lib, nil
 	}
 	if len(data) > 0 && data[0] == omfLibraryMagic {
@@ -196,6 +198,7 @@ func libraryFunctions(path string, data []byte) (libmatch.Library, error) {
 				continue
 			}
 			lib.Functions = append(lib.Functions, libmatch.Candidates(m.Name, obj)...)
+			lib.Bits = max(lib.Bits, codeWidth(obj))
 		}
 		return lib, nil
 	}
@@ -203,6 +206,7 @@ func libraryFunctions(path string, data []byte) (libmatch.Library, error) {
 	if err != nil {
 		return lib, fmt.Errorf("%s: %w", path, err)
 	}
+	lib.Bits = 32 // the COFF reader takes i386 objects only
 	for _, m := range members {
 		obj, err := coff.Parse(m.Data)
 		if err != nil {
@@ -212,6 +216,22 @@ func libraryFunctions(path string, data []byte) (libmatch.Library, error) {
 		lib.Functions = append(lib.Functions, libmatch.Candidates(m.Name, obj)...)
 	}
 	return lib, nil
+}
+
+// codeWidth is the width of an OMF object's code: 32 if a code segment uses 32-bit addressing, else 16, and 0 for an
+// object with no code.
+func codeWidth(obj *object.Object) int {
+	width := 0
+	for _, s := range obj.Segments {
+		switch {
+		case !s.Code:
+		case s.Use32:
+			return 32
+		default:
+			width = 16
+		}
+	}
+	return width
 }
 
 // writeStores writes the signature store of each library into dir, as NAME.sig.gz in lower case. An OMF library gives

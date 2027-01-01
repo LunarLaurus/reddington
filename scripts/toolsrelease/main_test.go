@@ -1,6 +1,7 @@
 package main
 
 import (
+	"archive/zip"
 	"bytes"
 	"encoding/json"
 	"fmt"
@@ -57,7 +58,7 @@ func TestBuildIsReproducibleAndWritesTheChecksumAndTheDraft(t *testing.T) {
 	out := t.TempDir()
 	var stdout, stderr bytes.Buffer
 	code := run([]string{"build", "--root", "../..", "--out", out, "--tag", "v" + versionOfRepo(t), "--twice"}, &stdout, &stderr)
-	if code != 0 || !strings.Contains(stdout.String(), "reproducible: a second build gave the same bytes") {
+	if code != 0 || !strings.Contains(stdout.String(), "reproducible: a second build gave the same bytes for every file") {
 		t.Fatalf("build: exit %d\n%s\n%s", code, stdout.String(), stderr.String())
 	}
 	name := assetName("v"+versionOfRepo(t), target{"linux", "amd64", ""})
@@ -71,8 +72,40 @@ func TestBuildIsReproducibleAndWritesTheChecksumAndTheDraft(t *testing.T) {
 	}
 	var d draft
 	data, err := os.ReadFile(filepath.Join(out, draftName)) //nolint:gosec // G304: a file the test built
-	if err != nil || json.Unmarshal(data, &d) != nil || d.Version != versionOfRepo(t) || len(d.Files) != 1 || d.Files[0].Name != name || d.Files[0].SHA256 != sum {
+	if err != nil || json.Unmarshal(data, &d) != nil || d.Version != versionOfRepo(t) || len(d.Files) != 2 || d.Files[1].Name != storesName("v"+versionOfRepo(t)) || d.Files[0].Name != name || d.Files[0].SHA256 != sum {
 		t.Fatalf("draft: %s, %v", data, err)
+	}
+}
+
+func TestTheZipOfStoresHoldsThemAtTheirPathsAndWantsOne(t *testing.T) {
+	root := t.TempDir()
+	out := filepath.Join(t.TempDir(), "s.zip")
+	if err := zipStores(root, out); err == nil || !strings.Contains(err.Error(), "no signature store") {
+		t.Fatalf("no store: %v", err)
+	}
+	for _, p := range []string{"signatures/b/x.lib.sig.gz", "signatures/a/y.lib.sig.gz", "signatures/README.md"} {
+		full := filepath.Join(root, filepath.FromSlash(p))
+		if err := os.MkdirAll(filepath.Dir(full), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte(p), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := zipStores(root, out); err != nil {
+		t.Fatal(err)
+	}
+	r, err := zip.OpenReader(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = r.Close() }()
+	var names []string
+	for _, f := range r.File {
+		names = append(names, f.Name)
+	}
+	if got := strings.Join(names, " "); got != "signatures/a/y.lib.sig.gz signatures/b/x.lib.sig.gz" {
+		t.Fatalf("entries: %s", got)
 	}
 }
 
@@ -150,7 +183,7 @@ func releaseFolder(t *testing.T, tag string) ([]string, string) {
 	for _, tg := range targets {
 		names = append(names, assetName(tag, tg), assetName(tag, tg)+".sha256")
 	}
-	names = append(names, releaseName(tag), signatureName(tag))
+	names = append(names, storesName(tag), storesName(tag)+".sha256", releaseName(tag), signatureName(tag))
 	for _, n := range names {
 		if err := os.WriteFile(filepath.Join(dir, n), []byte("content of "+n), 0o600); err != nil {
 			t.Fatal(err)
@@ -171,10 +204,10 @@ func TestPublishCreatesADraftUploadsEveryFileAndOnlyThenPublishes(t *testing.T) 
 	f := newFakeGitHub(t)
 	files, _ := releaseFolder(t, "v0.88.0")
 	msg, err := f.client().publish(t.Context(), "v0.88.0", files)
-	if err != nil || msg != "published release v0.88.0 with 8 files" {
+	if err != nil || msg != "published release v0.88.0 with 10 files" {
 		t.Fatalf("publish: %q, %v", msg, err)
 	}
-	if len(f.uploads) != 8 || f.uploads["reddington-v0.88.0-release.json.sig"] != "content of reddington-v0.88.0-release.json.sig" {
+	if len(f.uploads) != 10 || f.uploads["reddington-v0.88.0-release.json.sig"] != "content of reddington-v0.88.0-release.json.sig" {
 		t.Fatalf("uploads: %v", f.uploads)
 	}
 	log := strings.Join(f.log, "\n")
@@ -195,7 +228,7 @@ func TestAReleaseThatIsAlreadyPublishedIsLeftAloneOrRefused(t *testing.T) {
 		f.existing.Assets = append(f.existing.Assets, ghAsset{Name: filepath.Base(p)})
 	}
 	msg, err := f.client().publish(t.Context(), "v0.88.0", files)
-	if err != nil || !strings.Contains(msg, "already published with these 8 files; nothing was uploaded") || len(f.log) != 1 {
+	if err != nil || !strings.Contains(msg, "already published with these 10 files; nothing was uploaded") || len(f.log) != 1 {
 		t.Fatalf("same files: %q, %v, log %v", msg, err, f.log)
 	}
 	f.existing.Assets = f.existing.Assets[:3]

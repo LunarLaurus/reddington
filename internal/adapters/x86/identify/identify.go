@@ -75,6 +75,24 @@ func LoadStores(dir string) ([]Toolset, error) {
 	return out, nil
 }
 
+// Serves reports whether a store can say anything about a program of the given width, 16 or 32. A 16-bit program is
+// matched by segments and a 32-bit one by functions, and a store that records another width serves neither; one that
+// records no width is taken on what it holds.
+func Serves(sets []Toolset, bits int) bool {
+	for _, set := range sets {
+		for _, lib := range set.Libraries {
+			holds := len(lib.Functions)
+			if bits == 16 {
+				holds = len(lib.Segments)
+			}
+			if holds > 0 && (lib.Bits == 0 || lib.Bits == bits) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // codeSection is IMAGE_SCN_CNT_CODE.
 const codeSection = 0x20
 
