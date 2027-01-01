@@ -23,6 +23,9 @@ type Family struct{ msc16.Family }
 // Name returns "masm16".
 func (Family) Name() string { return "masm16" }
 
+// Assembles marks an assembler: it has no preprocessor, and CheckSource stands in for the check of preprocessed text.
+func (Family) Assembles() {}
+
 // AllowsBasedExterns reports false: a based extern is a C declaration.
 func (Family) AllowsBasedExterns() bool { return false }
 

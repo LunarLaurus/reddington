@@ -21,6 +21,9 @@ type Family struct{ msc386.Family }
 // Name returns "masm386".
 func (Family) Name() string { return "masm386" }
 
+// Assembles marks an assembler: it has no preprocessor, and CheckSource stands in for the check of preprocessed text.
+func (Family) Assembles() {}
+
 // jumpTable is the one data directive a source may use: a table of the places a jump goes to, each named by a label, so
 // that it holds no bytes of the writer's choosing.
 var jumpTable = regexp.MustCompile(`(?i)^\s*dd\s+offset\s+[A-Za-z_@$?][A-Za-z0-9_@$?]*\s*$`)

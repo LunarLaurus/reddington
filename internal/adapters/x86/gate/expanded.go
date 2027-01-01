@@ -25,6 +25,23 @@ type preprocessor interface {
 	Preprocess(recompiled bool, args []string, out string) (sibling string, ppArgs []string, toFile bool)
 }
 
+// assembler is a family that assembles. It has no preprocessor, whatever methods the C family it builds on lends it: what
+// it would build a word with (macros, equates, includes) its CheckSource refuses, so the source is read as written.
+type assembler interface {
+	sourceChecker
+	// Assembles marks the family.
+	Assembles()
+}
+
+// preprocessorOf returns the family's preprocessor, if it has one.
+func preprocessorOf(fam compilerFamily) (preprocessor, bool) {
+	if _, ok := fam.(assembler); ok {
+		return nil, false
+	}
+	pp, ok := fam.(preprocessor)
+	return pp, ok
+}
+
 // scratchExpanded is the preprocessed text of one compile, inside its scratch directory. The name is a DOS name, which
 // is all a 16-bit compiler writes.
 const scratchExpanded = "pp.i"

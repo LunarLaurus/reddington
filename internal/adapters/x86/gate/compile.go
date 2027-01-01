@@ -263,7 +263,7 @@ func prepare(cfg Config, run Runner) (prepared *job, err error) {
 			j.tmp = WinePath(iso.tmpHost)
 		}
 	}
-	if pp, ok := fam.(preprocessor); ok {
+	if pp, ok := preprocessorOf(fam); ok {
 		if err := j.prepareExpansion(pp, cfg, flags); err != nil {
 			return nil, err
 		}
