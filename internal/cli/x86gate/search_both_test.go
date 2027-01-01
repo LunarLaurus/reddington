@@ -32,7 +32,7 @@ func TestSearchBothKeepsTheNearerOfTwoDifferentResults(t *testing.T) {
 				}
 				fns = append(fns, gate.Function{Name: name, Source: name, Address: 0x401000, Size: 4})
 			}
-			work := draftsOf(fns)
+			work := draftsOf(fns, "")
 			res, from, err := searchBoth(work[0], func(w *drafts) (searched, error) {
 				if gate.SourceExt(w.fn.Source) == ".c" {
 					return searched{word: "DIFFERENT", source: "c", best: tc.c, tried: 2,
@@ -70,7 +70,7 @@ func TestSearchBothKeepsTheFirstOfTwoAsNearResults(t *testing.T) {
 		}
 		fns = append(fns, gate.Function{Name: name, Source: name, Address: 0x401000, Size: 4})
 	}
-	res, from, err := searchBoth(draftsOf(fns)[0], func(w *drafts) (searched, error) {
+	res, from, err := searchBoth(draftsOf(fns, "")[0], func(w *drafts) (searched, error) {
 		return searched{word: "DIFFERENT", source: w.fn.Source, best: 2}, nil
 	})
 	if err != nil || res.source != "a.cpp" || from.fn.Source != "a.cpp" {

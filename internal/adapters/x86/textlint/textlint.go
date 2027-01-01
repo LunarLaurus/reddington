@@ -45,7 +45,7 @@ var (
 	number    = regexp.MustCompile(`^(0x[0-9a-fA-F]+|\d{7,})[uUlL]*$`)
 	octal     = regexp.MustCompile(`^0[0-7]+$`)
 	codeFlag  = regexp.MustCompile(`^-(?:[345]|r|r-|rd|k-?|O[12]?|O-?[a-zA-Z]-?|O-|a[1248]?|a-|b-?|d-?|x-?|xd-?|RT-?|K-?|vi-?)$`)
-	flagsLine = regexp.MustCompile(`(?m)^//.*?\bflags=((?:\s*-\S+)*)`)
+	flagsLine = regexp.MustCompile(`(?m)^//.*?\bflags=((?:\s*[-/]\S+)*)`)
 	array     = regexp.MustCompile(`\b(?:char|BYTE|short|int|long|unsigned|WORD|DWORD)\b[^;{}()]*\[[^\]]*\]\s*=\s*\{([^{}]*)\}`)
 	quoted    = regexp.MustCompile(`(?s)//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'`)
 	include   = regexp.MustCompile(`(?m)^[ \t]*#[ \t]*include\b[ \t]*([^\n]*)`)
@@ -170,13 +170,21 @@ func looksLikeCode(b string) bool {
 }
 
 // Text returns everything in a source that the rules forbid, read both with and without its lines joined.
-func Text(text string, space Range) []Finding {
+func Text(text string, space Range) []Finding { return textWith(text, space, nil) }
+
+// textWith is Text with the switches of the project's compiler; nil allows the Borland code switches.
+func textWith(text string, space Range, allowed func(string) bool) []Finding {
+	notAllowed := "Allowed are only switches for code, like -3 -r- -O1 -Ov"
+	if allowed == nil {
+		allowed = codeFlag.MatchString
+	} else {
+		notAllowed = "The project's compiler does not allow it: only switches that change the code are"
+	}
 	out := append(lintCode(blank(splice(text), false), space), lintCode(blank(text, false), space)...)
 	switches := func(line int, flags string) {
 		for _, f := range strings.Fields(flags) {
-			if !codeFlag.MatchString(f) {
-				out = append(out, Finding{line, "the switch " + f +
-					" in flags=. Allowed are only switches for code, like -3 -r- -O1 -Ov"})
+			if !allowed(f) {
+				out = append(out, Finding{line, "the switch " + f + " in flags=. " + notAllowed})
 			}
 		}
 	}
@@ -200,6 +208,8 @@ type Options struct {
 	// Src, Tables and Config are the program's sources, tables and config folder below Root; empty means "src",
 	// "tables" and "config".
 	Src, Tables, Config string
+	// Switches says whether the project's compiler allows a switch in flags=; nil allows the Borland code switches.
+	Switches func(string) bool
 }
 
 // Report is what a whole project gave.
@@ -334,7 +344,7 @@ func (l *linter) file(path, base string) ([]string, error) {
 		return nil, err
 	}
 	text := string(raw)
-	findings := Text(text, l.Addresses)
+	findings := textWith(text, l.Addresses, l.Switches)
 	if strings.HasPrefix(path, filepath.Join(l.Root, "include")+string(filepath.Separator)) {
 		findings = append(findings, l.slotFaults(text)...)
 	}

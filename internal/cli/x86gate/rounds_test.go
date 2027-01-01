@@ -77,6 +77,27 @@ func TestRoundsGateEachRoundAndKeepWhatIsSame(t *testing.T) {
 	}
 }
 
+// Twins copy matched sources, which may include the project's headers, so those runs take --include-dir.
+func TestRoundsWithTwinsCopyTheProjectsHeaders(t *testing.T) {
+	dir, seedArgs := seedsFixture(t)
+	t.Chdir(dir)
+	if err := os.MkdirAll("include", 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("include/types.h", []byte("struct T { int a; };\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	args := append([]string{"rounds"}, seedArgs[1:]...)
+	args = append(args, "--compiler-dir", "cc", "--flags", "-O2", "--twins", "--include-dir", "include")
+	var stdout, stderr bytes.Buffer
+	if c := run(args, &stdout, &stderr, flagStub{right: "-O2"}); c != 0 {
+		t.Fatalf("exit %d: %s", c, stderr.String())
+	}
+	if _, err := os.Stat(filepath.Join(dir, "out", "include", "types.h")); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestRoundsRefusesAnIncludeDirAndAnExistingOut(t *testing.T) {
 	dir, seedArgs := seedsFixture(t)
 	t.Chdir(dir)

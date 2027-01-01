@@ -348,7 +348,8 @@ they include from the project, and `config/link_names.txt`. It needs no program 
 assembly and emitted bytes, registers used by name, `#pragma`s that change the compiler, arrays that look like machine
 code, data called as a function, numbers inside `--addresses`, switches in `flags=` that are not for code, and includes
 from outside the project: a file that an `#include` reaches outside the project's folder, directly or through a link,
-is refused and not read. The switches it knows are Borland's only. With `tables/vtables.csv` it checks each virtual table
+is refused and not read. The switches allowed in `flags=` are those the gate allows the project's compiler, named by
+`compiler` in `.reddington/scaffold.toml` or by `--compiler`; with neither they are Borland's. With `tables/vtables.csv` it checks each virtual table
 slot a header names, and with `tables/functions.csv` and `tables/globals.csv` it checks `config/link_names.txt`. Exit 0
 pass, 1 fail, 3 bad arguments.
 
@@ -723,7 +724,8 @@ reddington-x86gate stitch --target T --functions list.toml --compiler-dir D \
 `stitch` compiles every function of the list as the gate does, and writes the bytes the linker would write (the compiler's
 bytes with every fixup replaced by the value computed from the symbol map or the name-encoded address, the same value the
 comparison uses) into a copy of the target at the function's address. The address is mapped to a file offset through the PE
-section table. Bytes outside the functions stay exactly as in the original. Per function:
+section table. Bytes outside the functions stay exactly as in the original. Alignment padding that the compiler wrote
+behind a function is cut as the gate cuts it. Per function:
 
 - `STITCHED`: its bytes were written.
 - `SKIPPED`: a fixup is unresolved (not in the map, not 4 bytes wide, or no name). The original bytes stay, and the reason
@@ -815,6 +817,10 @@ reddington-x86gate search --target <exe> --functions drafts.toml --compiler-dir 
 - **Input.** A function list whose sources are the drafts. Several entries with one address are drafts of the same function.
   A draft holds one function in plain C or C++ (`internal/csrc`); one that is not understood is `REFUSED`, with
   the line. `--table` names further function starts, so that a jump to another function is not followed.
+- **Held addresses.** `--hold LOW-HIGH`, repeatable, leaves the functions from hexadecimal address LOW up to, not
+  including, HIGH alone. `rounds` takes it too, and writes nothing at those addresses.
+- **A list in another folder.** A source the list names that is not below the current directory is read from the
+  folder of the project whose `.reddington` folder holds the list.
 - **Further drafts.** `--draft-dir DIR`, repeatable, adds `DIR/NAME.c` as a further draft of the listed function NAME,
   such as one `basedon` wrote. The headers beside them are used by a 16-bit program's search.
 - **16-bit programs.** Every draft is measured under its own switches, and only the nearest under each `--also` set.

@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -21,6 +22,7 @@ import (
 	"reddington/internal/adapters/x86/lift"
 	"reddington/internal/adapters/x86/object"
 	"reddington/internal/adapters/x86/pe"
+	"reddington/internal/adapters/x86/textlint"
 	"reddington/internal/csrc"
 	"reddington/internal/learn"
 	"reddington/internal/permute"
@@ -51,6 +53,7 @@ func runSearch(args []string, stdout, stderr io.Writer, runner gate.Runner) int 
 	shard := c.set.String(settings.X86Shard)
 	learnFrom := c.set.List(settings.X86Learn)
 	more := c.set.List(settings.X86DraftDirs)
+	hold := c.set.List(settings.X86Hold)
 	fail := func(err error) int { return usageError(stderr, "search: "+err.Error()) }
 	if err := parse(fs, args, c, namedFlag{"--out", out}); err != nil {
 		return fail(err)
@@ -84,8 +87,13 @@ func runSearch(args []string, stdout, stderr io.Writer, runner gate.Runner) int 
 	if err != nil {
 		return fail(err)
 	}
+	held, err := heldRanges(*hold)
+	if err != nil {
+		return fail(err)
+	}
 	// The sources and headers are read before the working directory changes.
-	work := draftsOf(fns)
+	work := draftsOf(slices.DeleteFunc(slices.Clone(fns), func(f gate.Function) bool { return held.has(f.Address) }),
+		projectOf(*c.functions))
 	// Before the learning, so that the further drafts are taught too.
 	extra, err := addDrafts(work, *more)
 	if err != nil {
@@ -256,7 +264,7 @@ func (w *drafts) files() []*csrc.File {
 
 // draftsOf reads the sources of a list, the smallest function first. Entries with the same address are drafts of one
 // function; those of each language are kept apart, and the first one's name and switches are used.
-func draftsOf(fns []gate.Function) []*drafts {
+func draftsOf(fns []gate.Function, project string) []*drafts {
 	at := map[uint32]*drafts{}
 	var out []*drafts
 	for _, fn := range fns {
@@ -272,6 +280,9 @@ func draftsOf(fns []gate.Function) []*drafts {
 			w = w.other
 		}
 		raw, err := os.ReadFile(fn.Source)
+		if errors.Is(err, fs.ErrNotExist) && project != "" && filepath.IsLocal(fn.Source) {
+			raw, err = os.ReadFile(filepath.Join(project, fn.Source)) //nolint:gosec // G304: a source the list names, inside its project
+		}
 		if err != nil {
 			w.faults = append(w.faults, err.Error())
 			continue
@@ -280,6 +291,33 @@ func draftsOf(fns []gate.Function) []*drafts {
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].fn.Size < out[j].fn.Size })
 	return out
+}
+
+// projectOf is the folder of the project whose .reddington folder holds list, or "" for a list that lies elsewhere.
+func projectOf(list string) string {
+	if dir := filepath.Dir(list); filepath.Base(dir) == ".reddington" {
+		return filepath.Dir(dir)
+	}
+	return ""
+}
+
+// addresses are ranges a run leaves alone.
+type addresses []textlint.Range
+
+func heldRanges(texts []string) (addresses, error) {
+	var out addresses
+	for _, text := range texts {
+		r, ok := parseRange(text)
+		if !ok {
+			return nil, fmt.Errorf("--hold %q is not LOW-HIGH in hexadecimal", text)
+		}
+		out = append(out, r)
+	}
+	return out, nil
+}
+
+func (a addresses) has(address uint32) bool {
+	return slices.ContainsFunc(a, func(r textlint.Range) bool { return uint64(address) >= r.Low && uint64(address) < r.High })
 }
 
 // addDrafts gives each listed function the drafts further folders hold under its name, and returns the headers beside

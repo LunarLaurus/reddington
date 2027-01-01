@@ -1,12 +1,14 @@
 package x86gate
 
 import (
+	"cmp"
 	"flag"
 	"fmt"
 	"io"
 	"strconv"
 	"strings"
 
+	"reddington/internal/adapters/x86/gate"
 	"reddington/internal/adapters/x86/textlint"
 	"reddington/internal/layout"
 	"reddington/internal/settings"
@@ -30,6 +32,7 @@ func runLint(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(io.Discard)
 	set := settings.New(fs, settings.ProcessEnv)
 	addresses := set.String(settings.X86Addresses)
+	named := set.String(settings.X86Compiler)
 	if err := set.Parse(args); err != nil {
 		return usageError(stderr, "lint: "+err.Error())
 	}
@@ -50,6 +53,7 @@ func runLint(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return usageError(stderr, "lint: "+err.Error())
 	}
+	compiler := place.Record.Compiler
 	if len(place.Record.Versions) > 0 {
 		unit, err := place.Select()
 		if err != nil {
@@ -57,6 +61,14 @@ func runLint(args []string, stdout, stderr io.Writer) int {
 		}
 		options.Root, options.Src, options.Tables = place.Up, unit.Src(), unit.Tables()
 		options.Config = unit.Path("config")
+		compiler = unit.File.Compiler
+	}
+	// The switches a source may declare are the ones the gate allows the project's compiler.
+	if compiler = cmp.Or(*named, compiler); compiler != "" {
+		if err := gate.CheckSwitchesFor(compiler, "", nil); err != nil {
+			return usageError(stderr, "lint: "+err.Error())
+		}
+		options.Switches = func(flag string) bool { return gate.CheckSwitchesFor(compiler, "", []string{flag}) == nil }
 	}
 	report, err := textlint.Tree(options)
 	if err != nil {

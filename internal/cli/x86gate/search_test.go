@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -133,6 +134,37 @@ func TestSearchTakesItsShard(t *testing.T) {
 		if c := run(append(append(args[:len(args)-1:len(args)-1], "out3"), extra...), &stdout, &stderr, copyStub{}); c != 3 {
 			t.Errorf("%v: exit %d, want 3", extra, c)
 		}
+	}
+}
+
+// A held address range is not worked on.
+func TestSearchLeavesHeldAddressRangesAlone(t *testing.T) {
+	args := searchFixture(t)
+	var stdout, stderr bytes.Buffer
+	if c := run(append(args, "--hold", "0x401010-0x401020"), &stdout, &stderr, copyStub{}); c != 0 ||
+		strings.Contains(stdout.String(), "c_00401010") || !strings.Contains(stdout.String(), "1 functions searched: 0 SAME, 1 still open") {
+		t.Errorf("exit %d: %s%s", c, stdout.String(), stderr.String())
+	}
+	if c := run(append(args[:len(args)-1:len(args)-1], "out2", "--hold", "0x401020"), &stdout, &stderr, copyStub{}); c != 3 {
+		t.Errorf("a hold that is no range: exit %d, want 3", c)
+	}
+}
+
+// A project's list, named from another folder, has its sources in the project's folder.
+func TestSearchReadsAListsSourcesFromItsProject(t *testing.T) {
+	args := searchFixture(t)
+	for from, to := range map[string]string{"f.toml": "proj/.reddington/functions.toml", "src": "proj/src"} {
+		if err := os.MkdirAll(filepath.Dir(to), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(from, to); err != nil {
+			t.Fatal(err)
+		}
+	}
+	args[slices.Index(args, "f.toml")] = "proj/.reddington/functions.toml"
+	var stdout, stderr bytes.Buffer
+	if c := run(args, &stdout, &stderr, copyStub{}); c != 0 || !strings.Contains(stdout.String(), "2 functions searched: 1 SAME, 1 still open") {
+		t.Errorf("exit %d: %s%s", c, stdout.String(), stderr.String())
 	}
 }
 

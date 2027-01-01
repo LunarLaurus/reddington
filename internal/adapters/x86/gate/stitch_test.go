@@ -82,6 +82,39 @@ func TestStitchSkipsAFunctionWithAnUnresolvedFixup(t *testing.T) {
 	}
 }
 
+// The gate passes a function whose object carries alignment padding behind it, so Stitch writes it too.
+func TestStitchWritesAPaddedFunction(t *testing.T) {
+	cfg, list, stub, original := stitchWorkspace(t, 3)
+	stub.objects["f1.cpp"] = x86fixture.OMF([]x86fixture.Func{{Name: "@f1$qv", Code: append(codeOf(1), 0x90, 0x90, 0xcc)}})
+	rep, err := Stitch(context.Background(), cfg, list, original, StitchOptions{FromZero: true}, stub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !rep.Equal || rep.Stitched != 3 || rep.BytesStitched != 9 {
+		t.Fatalf("report = %+v", rep)
+	}
+}
+
+// Bytes behind the declared size that are not padding, and padding behind bytes that do not end the function, stay refused.
+func TestStitchRefusesATailThatIsNotPadding(t *testing.T) {
+	for name, f := range map[string]x86fixture.Func{
+		"code behind": {Name: "@f1$qv", Code: append(codeOf(1), 0x90, 0xc3)},
+		"reference behind": {Name: "@f1$qv", Code: append(codeOf(1), 0x90, 0x90, 0x90, 0x90),
+			Refs: []x86fixture.Ref{{Offset: 3, Symbol: "_printf", Rel: true}}},
+		"no ret before": {Name: "@f1$qv", Code: []byte{0xb0, 0x01, 0x40, 0x90}},
+	} {
+		cfg, list, stub, original := stitchWorkspace(t, 3)
+		stub.objects["f1.cpp"] = x86fixture.OMF([]x86fixture.Func{f})
+		rep, err := Stitch(context.Background(), cfg, list, original, StitchOptions{}, stub)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if e := rep.Entries[1]; e.Status != StatusRefused || !e.Different {
+			t.Errorf("%s: entry = %+v", name, e)
+		}
+	}
+}
+
 func TestStitchRefusesASizeMismatch(t *testing.T) {
 	cfg, list, stub, original := stitchWorkspace(t, 3)
 	list[1].Size = 2 // the object's function is 3 bytes

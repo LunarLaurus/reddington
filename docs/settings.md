@@ -378,6 +378,7 @@ changed on the way, but anyone on the network can read them. project.repo always
 | x86gate.ghidra | --ghidra | REDDINGTON_X86GATE_GHIDRA | ghidra_functions.txt for map, none for scaffold | string | the function start list exported from Ghidra |
 | x86gate.graft | --graft | flag only: a per-run output folder | empty | string | similar --runs: write into this folder, for each open function, the sources of its donors under its name |
 | x86gate.header | --header | flag only: a per-run argument | empty | string | open: a file with the comment that opens the list (default: a line naming this command) |
+| x86gate.hold | --hold | flag only: a per-run argument | empty | list | search and rounds: LOW-HIGH, hexadecimal addresses from LOW up to, not including, HIGH that are not worked on; repeatable |
 | x86gate.import_def | --import-def | flag only: it selects what the gate resolves against | empty | list | a .def file naming what a 32-bit program imports from one DLL by ordinal, holding only the names used; repeat for several |
 | x86gate.import_lib | --import-lib | flag only: it selects what the gate resolves against | empty | list | an import library (such as LIBW.LIB) that names a 16-bit program's calls into other modules; repeat for several |
 | x86gate.include_dir | --include-dir | flag only: it selects what the gate compiles against | empty | list | a project include directory, relative to the working tree and inside it; repeat for several |

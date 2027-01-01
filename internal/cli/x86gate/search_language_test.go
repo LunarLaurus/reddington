@@ -18,7 +18,7 @@ func TestDraftsOfOneFunctionAreSearchedInTheirOwnLanguage(t *testing.T) {
 		}
 		fns = append(fns, gate.Function{Name: name, Source: name, Address: 0x401000, Size: 4})
 	}
-	work := draftsOf(fns)
+	work := draftsOf(fns, "")
 	if len(work) != 1 || len(work[0].texts) != 2 || work[0].other == nil || len(work[0].other.texts) != 1 {
 		t.Fatalf("%+v", work)
 	}

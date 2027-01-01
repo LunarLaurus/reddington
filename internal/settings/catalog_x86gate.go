@@ -360,6 +360,10 @@ var (
 	// X86DraftDirs are further folders of drafts for the search.
 	X86DraftDirs = define(Spec{Key: "x86gate.draft_dirs", Command: "reddington-x86gate", Flag: "draft-dir", Kind: KindList,
 		FlagOnly: "a per-run argument", Help: "search: a folder whose NAME.c is a further draft of the listed function NAME; repeatable"})
+	// X86Hold names address ranges that are not worked on.
+	X86Hold = define(Spec{Key: "x86gate.hold", Command: "reddington-x86gate", Flag: "hold", Kind: KindList, FlagOnly: "a per-run argument",
+		Help: "search and rounds: LOW-HIGH, hexadecimal addresses from LOW up to, not including, HIGH that are not worked on; " +
+			"repeatable"})
 	// X86Refresh refreshes a scaffolded project.
 	X86Refresh = define(Spec{Key: "x86gate.refresh", Command: "reddington-x86gate", Flag: "refresh", FlagOnly: "a per-run argument",
 		Help: "a scaffolded project: write the template's own files again from its record"})

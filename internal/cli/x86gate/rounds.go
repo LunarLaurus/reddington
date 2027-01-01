@@ -34,7 +34,8 @@ type roundEntry struct {
 //
 // The gate takes sources relative to the working directory and inside it, so rounds resolves every path it is given
 // first and then works inside --out, where each round's sources are written to roundN/. Generated sources include
-// nothing, so --include-dir is refused.
+// nothing, so --include-dir is taken only with --twins or --donors, whose copies of matched sources may include the
+// project's headers; those are copied into --out.
 func runRounds(args []string, stdout, stderr io.Writer, runner gate.Runner) int {
 	fs := flag.NewFlagSet("reddington-x86gate rounds", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
@@ -49,12 +50,13 @@ func runRounds(args []string, stdout, stderr io.Writer, runner gate.Runner) int 
 	twinning := c.set.Bool(settings.X86Twins)
 	donors := c.set.List(settings.X86Donors)
 	c.donors = donors
+	hold := c.set.List(settings.X86Hold)
 	if err := parse(fs, args, c, namedFlag{"--table", table}, namedFlag{"--out", out}); err != nil {
 		return usageError(stderr, "rounds: "+err.Error())
 	}
 	switch {
-	case len(*c.includeDirs) > 0:
-		return usageError(stderr, "rounds: generated sources include nothing, so --include-dir is not used")
+	case len(*c.includeDirs) > 0 && !*twinning && len(*donors) == 0:
+		return usageError(stderr, "rounds: generated sources include nothing, so --include-dir needs --twins or --donors")
 	case *c.maxMasked != 0:
 		return usageError(stderr, "rounds: only --max-masked 0 is kept")
 	case *maxRounds < 1 || *jobs < 1:
@@ -79,6 +81,15 @@ func runRounds(args []string, stdout, stderr io.Writer, runner gate.Runner) int 
 		return usageError(stderr, "rounds: "+err.Error())
 	}
 	entries, err := seedEntries(cfg.Target, *table, fns, *flagSets, *lifting, cfg.Compiler)
+	if err != nil {
+		return usageError(stderr, "rounds: "+err.Error())
+	}
+	held, err := heldRanges(*hold)
+	if err != nil {
+		return usageError(stderr, "rounds: "+err.Error())
+	}
+	// Read before the working directory changes.
+	headers, err := readHeaders(*c.includeDirs)
 	if err != nil {
 		return usageError(stderr, "rounds: "+err.Error())
 	}
@@ -122,12 +133,26 @@ func runRounds(args []string, stdout, stderr io.Writer, runner gate.Runner) int 
 		return usageError(stderr, "rounds: "+err.Error())
 	}
 	defer func() { _ = os.Chdir(back) }()
+	if err := headers.copyHere(); err != nil {
+		return usageError(stderr, "rounds: "+err.Error())
+	}
 	prefix := commonPrefix(fns)
 	accepted := map[uint32]bool{}
 	acceptedFlags := map[uint32]string{}
 	taken := map[uint32]bool{} // the list's functions and the extra functions of kept sources: never written again
 	for _, f := range fns {
 		taken[f.Address] = true
+	}
+	// A held address is never written, by a seed, a twin or as another function of a source.
+	for _, e := range entries {
+		if held.has(e.row.Address) {
+			taken[e.row.Address] = true
+		}
+	}
+	for _, row := range rows {
+		if held.has(row.Address) {
+			taken[row.Address] = true
+		}
 	}
 	keptSymbols := map[string]uint32{} // the names the accepted sources need beyond the project's map
 	var report strings.Builder

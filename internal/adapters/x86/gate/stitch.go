@@ -153,6 +153,10 @@ func stitchOne(ctx context.Context, base Config, fn Function, off int, image []b
 		e.Reason = err.Error()
 		return e
 	}
+	// The compiler's padding behind the function is cut exactly as the gate cuts it before comparing.
+	if trimmed, ok := withoutPadding(f, fn.Size); ok {
+		f = trimmed
+	}
 	if len(f.Bytes) != fn.Size {
 		e.Different = true
 		e.Reason = fmt.Sprintf("size differs: the object's function %q is %d bytes, declared %d", f.Name, len(f.Bytes), fn.Size)
