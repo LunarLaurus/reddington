@@ -19,6 +19,7 @@ import (
 	"reddington/internal/adapters/x86/gate"
 	"reddington/internal/csrc"
 	"reddington/internal/settings"
+	"reddington/internal/tools/headers"
 )
 
 // spelledAddress is a name that a generated source gives a function or a global.
@@ -94,7 +95,18 @@ func runPort(args []string, stdout, stderr io.Writer, runner gate.Runner) int {
 			if err != nil {
 				return fail(err)
 			}
-			f, err := csrc.Parse(string(text))
+			// A guessed name of the other program's function is its own: the port is named by its address.
+			unnamed, err := headers.Unname(string(text))
+			if err != nil {
+				_, _ = fmt.Fprintf(stderr, "port: %s skipped: %v\n", fn.Source, err)
+				continue
+			}
+			if names, err := headers.Names(string(text)); err == nil {
+				for _, n := range names {
+					fn.Symbol = headers.ReplaceName(fn.Symbol, n.Name, headers.Placeholder(n.VA))
+				}
+			}
+			f, err := csrc.Parse(unnamed)
 			if err != nil {
 				// The search and the port take the same sources; one the reader cannot read is named, not dropped in silence.
 				_, _ = fmt.Fprintf(stderr, "port: %s skipped: %v\n", fn.Source, err)

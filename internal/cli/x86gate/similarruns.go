@@ -14,6 +14,7 @@ import (
 	"reddington/internal/adapters/x86/ne"
 	"reddington/internal/adapters/x86/pe"
 	"reddington/internal/adapters/x86/similar"
+	"reddington/internal/tools/headers"
 )
 
 var headerState = regexp.MustCompile(`(?m)^// (0x[0-9a-fA-F]+) (MATCH|OPEN) flags=(.*?) size=\d+`)
@@ -210,7 +211,11 @@ var symbolLine = regexp.MustCompile(`(?m)^// SYMBOL: *([^\s|]+)[ \t]*$`)
 // donor's address in names replaced by the target's. ok is false when the source holds more than one function, or does
 // not name its function by its address.
 func graftSource(donor string, from, to uint32, flags string, size int) (string, bool) {
-	donor = strings.ReplaceAll(donor, "\r", "")
+	// The donor's guessed name is its own: the graft is named by its address.
+	donor, err := headers.Unname(strings.ReplaceAll(donor, "\r", ""))
+	if err != nil {
+		return "", false
+	}
 	old, now := fmt.Sprintf("%08x", from), fmt.Sprintf("%08x", to)
 	lines := strings.Split(donor, "\n")
 	k := 0

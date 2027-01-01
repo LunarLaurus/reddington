@@ -97,6 +97,39 @@ func TestPortGivesASourceItsNewAddresses(t *testing.T) {
 	}
 }
 
+func TestPortTakesADonorThatHasAGuessedName(t *testing.T) {
+	t.Chdir(t.TempDir())
+	code := bytes.Repeat([]byte{0x90}, 0x60)
+	copy(code[0x10:], []byte{0xe8, 0x2b, 0, 0, 0, 0x40, 0xc3}) // 0x401010: call 0x401040; inc eax; ret
+	files := map[string]string{
+		"T.EXE":         string(x86fixture.PE(0x400000, code)),
+		"functions.csv": "address,end,size,kind\n0x00401010,0x00401017,7,program\n0x00401040,0x00401043,3,program\n",
+		"have.toml":     "[[function]]\nname = \"x_00401040\"\nsource = \"src/x_00401040.cpp\"\naddress = \"0x00401040\"\nsize = 3\nflags = \"/O2\"\n",
+		"other/f.toml":  "[[function]]\nname = \"o\"\nsource = \"o.cpp\"\naddress = \"0x10001000\"\nsize = 7\nflags = \"/O2\"\nsymbol = \"Bump\"\n",
+		"other/o.cpp":   "int fn_10005000(void);\n\n// fn_10001000 (src: GUESS, low)\nint Bump(void)\n{\n    return fn_10005000() + 1;\n}\n",
+	}
+	for name, text := range files {
+		if i := strings.LastIndexByte(name, '/'); i > 0 {
+			if err := os.MkdirAll(name[:i], 0o750); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.WriteFile(name, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var stdout, stderr bytes.Buffer
+	args := []string{"port", "--target", "T.EXE", "--functions", "have.toml", "--compiler-dir", "cc", "--obj-format", "coff",
+		"--table", "functions.csv", "--out", "out", "--solved", "other/f.toml"}
+	if c := run(args, &stdout, &stderr, callStub{}); c != 0 {
+		t.Fatalf("exit %d: %s", c, stderr.String())
+	}
+	got, err := os.ReadFile("out/accepted/x_00401010.cpp")
+	if err != nil || strings.Contains(string(got), "Bump") || !strings.Contains(string(got), "fn_00401010(void)") {
+		t.Errorf("ported (%v):\n%s\n%s", err, got, stdout.String())
+	}
+}
+
 // countStub is callStub of a compiler that writes inc only below a declaration or a header, and dec without one.
 type countStub struct{}
 

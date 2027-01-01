@@ -73,6 +73,14 @@ func TestRewriteRenamesTheFunctionAndItsTargets(t *testing.T) {
 	}
 }
 
+func TestRewriteDoesNotHandOnTheDonorsGuessedName(t *testing.T) {
+	src := "// 0x00401000 MATCH flags=-3 size=6\n// fn_00401000 (src: GUESS, low)\nint AddScore() { return 0; }\n"
+	got, err := Rewrite(src, 0x00401000, 0x00401110, 6, nil)
+	if err != nil || got != "// 0x00401110 MATCH flags=-3 size=6\nint fn_00401110() { return 0; }\n" {
+		t.Fatalf("%v: %q", err, got)
+	}
+}
+
 func TestRewriteRenamesGlobalsAndKeepsOtherNames(t *testing.T) {
 	src := "// 0x00401000 MATCH flags=/O1 size=9\nextern int g_0049a000;\nint fn_00401000() { return g_0049a000 + 16; }\n"
 	got, err := Rewrite(src, 0x00401000, 0x00402000, 9, map[uint32]uint32{0x0049a000: 0x0049a004})

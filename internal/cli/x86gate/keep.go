@@ -16,6 +16,7 @@ import (
 	"reddington/internal/adapters/x86/gate"
 	"reddington/internal/foreign"
 	"reddington/internal/settings"
+	"reddington/internal/tools/headers"
 )
 
 // stateWord is the state word of a header line, with what comes before it.
@@ -409,6 +410,11 @@ func writeKept(cfg gate.Config, best, kept *attempt, note string, runner gate.Ru
 	if kept != nil {
 		prior = kept.text
 	}
+	// A guessed name belongs to the function, so a rewrite takes it over from the source it replaces.
+	text, err := carryName(text, string(prior), best.fn.Address)
+	if err != nil {
+		return err
+	}
 	if err := os.MkdirAll(filepath.Dir(best.listed), 0o755); err != nil { //nolint:gosec // G301: a source folder
 		return err
 	}
@@ -420,6 +426,7 @@ func writeKept(cfg gate.Config, best, kept *attempt, note string, runner gate.Ru
 	}
 	again := best.fn
 	again.Source = best.listed
+	again.Symbol = symbolOf(text, again.Address, again.Symbol)
 	cfg.Function = again
 	v, err := gate.Check(context.Background(), cfg, runner)
 	if err == nil && v.Same && v.Masked == 0 {
@@ -434,6 +441,22 @@ func writeKept(cfg gate.Config, best, kept *attempt, note string, runner gate.Ru
 		return fmt.Errorf("the file written does not pass the gate again, and was taken back: %w", err)
 	}
 	return errors.New("the file written does not pass the gate again, and was taken back")
+}
+
+// carryName gives text the guessed name that old has for the function at va, unless text names the function itself.
+func carryName(text, old string, va uint32) (string, error) {
+	name, ok, err := headers.NameOf(old, va)
+	if err != nil || !ok {
+		return text, nil // a source whose marker cannot be read has no name to hand on
+	}
+	if _, own, err := headers.NameOf(text, va); err == nil && own {
+		return text, nil
+	}
+	out, err := headers.Rename(text, name)
+	if err != nil {
+		return "", fmt.Errorf("the kept source's guessed name %s cannot be carried to the rewrite: %w", name.Name, err)
+	}
+	return out, nil
 }
 
 // firstOf is the first of its arguments that is not empty.

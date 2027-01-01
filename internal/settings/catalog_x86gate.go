@@ -261,6 +261,19 @@ var (
 	X86Floor = define(Spec{Key: "x86gate.floor", Command: "reddington-x86gate", Flag: "floor", Kind: KindInt, Default: "10",
 		FlagOnly: "a floor is given by hand for one run, so no other run takes it up",
 		Help:     "keep: the percent of the target's bytes a first attempt needs right (10, the least there is, to 100)"})
+	// X86NameList and the four settings after it are the arguments of name.
+	X86NameList = define(Spec{Key: "x86gate.name_list", Command: "reddington-x86gate", Flag: "list", Kind: KindBool,
+		FlagOnly: "a per-run mode", Help: "name: print the guessed names of the sources under --src (default src)"})
+	X86NameSource = define(Spec{Key: "x86gate.name_source", Command: "reddington-x86gate", Flag: "source", FlagOnly: "a per-run argument",
+		Help: "name: the source whose function is named"})
+	X86NameAs = define(Spec{Key: "x86gate.name_as", Command: "reddington-x86gate", Flag: "as", FlagOnly: "a per-run argument",
+		Help: "name: the guessed name"})
+	X86NameFrom = define(Spec{Key: "x86gate.name_from", Command: "reddington-x86gate", Flag: "from", FlagOnly: "a per-run argument",
+		Help: "name: where the name came from: EXE, TRACE or GUESS"})
+	X86NameConfidence = define(Spec{Key: "x86gate.name_confidence", Command: "reddington-x86gate", Flag: "confidence",
+		FlagOnly: "a per-run argument", Help: "name: how sure the name is: high, medium or low"})
+	X86NameAddress = define(Spec{Key: "x86gate.name_address", Command: "reddington-x86gate", Flag: "address",
+		FlagOnly: "a per-run argument", Help: "name: the function's address, for a source with several functions"})
 	// X86Twins adds the twin passes to the rounds.
 	X86Twins = define(Spec{Key: "x86gate.twins", Command: "reddington-x86gate", Flag: "twins", Kind: KindBool,
 		FlagOnly: "a per-run mode", Help: "after the seed rounds, rewrite matched sources onto functions whose code differs only in addresses, until none is new"})

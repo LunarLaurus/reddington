@@ -16,6 +16,8 @@ import (
 	"strings"
 
 	"golang.org/x/arch/x86/x86asm"
+
+	srcnames "reddington/internal/tools/headers"
 )
 
 // Ref is one wildcarded address in a function's bytes.
@@ -143,6 +145,11 @@ func Rewrite(src string, from, to uint32, size int, pairs map[uint32]uint32) (st
 // Rebase is Rewrite for a function that is only close to the matched one: a name whose address pairs does not hold is
 // kept and returned in missing, for a search or a person to settle.
 func Rebase(src string, from, to uint32, size int, pairs map[uint32]uint32) (string, []string, error) {
+	// The donor's guessed name is its own: the twin is named by its address.
+	src, err := srcnames.Unname(src)
+	if err != nil {
+		return "", nil, err
+	}
 	headers := headerLine.FindAllStringSubmatchIndex(src, -1)
 	if len(headers) != 1 {
 		return "", nil, fmt.Errorf("the source has %d header lines, want 1", len(headers))

@@ -85,6 +85,8 @@ func run(args []string, stdout, stderr io.Writer, runner gate.Runner) int {
 			return runUnjump(args[1:], stdout, stderr)
 		case "cleanups":
 			return runCleanups(args[1:], stdout, stderr, runner)
+		case "name":
+			return runName(args[1:], stdout, stderr, runner)
 		case "keep":
 			return runKeep(args[1:], stdout, stderr, runner)
 		case "shapes":

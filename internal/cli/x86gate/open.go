@@ -23,6 +23,7 @@ import (
 	"reddington/internal/adapters/x86/pe"
 	"reddington/internal/layout"
 	"reddington/internal/settings"
+	"reddington/internal/tools/headers"
 )
 
 // runOpen writes a project's open list, .reddington/open.toml: the program functions that no matched list or source
@@ -124,6 +125,18 @@ func runOpen(args []string, stdout, stderr io.Writer) int {
 		if o.Draft, err = draftsOfProgram(*target); err != nil {
 			return usageError(stderr, "open: "+err.Error())
 		}
+	}
+	// A renamed open function is listed under its guessed name.
+	o.Guessed = map[uint32]string{}
+	folder := *sourceDir
+	if folder == "" {
+		folder = "src"
+	}
+	if err := eachName(folder, func(_ string, n headers.Name) error {
+		o.Guessed[n.VA] = n.Name
+		return nil
+	}); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return usageError(stderr, "open: "+err.Error())
 	}
 	text, n, err := openlist.Generate(o)
 	if err != nil {

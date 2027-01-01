@@ -16,6 +16,7 @@ import (
 	"reddington/internal/adapters/x86/gate"
 	"reddington/internal/foreign"
 	"reddington/internal/settings"
+	"reddington/internal/tools/headers"
 )
 
 // leastFloor is the lowest first attempt floor there is, and the floor of every sweep.
@@ -474,13 +475,22 @@ func carry(folder string, started map[string]string) ([]string, error) {
 // was tried and what was guessed. A search writes its result without them. A line the gate would read as a declaration is
 // left out.
 func withNotes(fresh, old string) string {
+	// A guessed name stays with the function: the search may have dropped its marker.
+	if names, err := headers.Names(old); err == nil {
+		for _, n := range names {
+			if renamed, err := headers.Rename(fresh, n); err == nil {
+				fresh = renamed
+			}
+		}
+	}
 	var notes []string
 	for i, line := range strings.Split(strings.ReplaceAll(old, "\r\n", "\n"), "\n") {
 		if !strings.HasPrefix(line, "//") {
 			break
 		}
 		if i == 0 || noteToken.MatchString(line) || strings.HasPrefix(line, "// SYMBOL:") ||
-			strings.HasPrefix(line, "// OPEN:") || strings.HasPrefix(line, "// DISTANCE ") || strings.Contains(fresh, line+"\n") {
+			strings.HasPrefix(line, "// OPEN:") || strings.HasPrefix(line, "// DISTANCE ") || headers.IsMarker(line) ||
+			strings.Contains(fresh, line+"\n") {
 			continue
 		}
 		notes = append(notes, line)

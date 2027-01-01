@@ -1013,6 +1013,59 @@ differs stays visible. It reads the instructions of 32-bit targets only and refu
 disassembly of the program: read it, do not commit it. Exit 0: `SAME`. Exit 1: `DIFFERENT`. Exit 2: the source does
 not compile or is refused. Exit 3: bad arguments.
 
+## `name`: guessed function names
+
+```sh
+reddington-x86gate name --source src/score.cpp --as AddScore --from GUESS --confidence low \
+  --target GAME.EXE --compiler-dir cc
+reddington-x86gate name --list [--src DIR]
+```
+
+A function starts as `fn_00401000`, its name from its address. `name` gives the definition a real name and writes a
+marker directly above it:
+
+```cpp
+// 0x00401000 MATCH flags=/O2 size=12
+// fn_00401000 (src: GUESS, low)
+int AddScore(int points)
+{
+```
+
+The marker keeps the address name and says where the name came from: `EXE` (the program states it, in a debug string
+or a table of names), `TRACE` (runtime evidence) or `GUESS` (chosen by reading the code), each with `high`, `medium` or
+`low` confidence. `grep -rn "src: GUESS" src` lists a group, and `name --list` prints every guessed name. Naming a
+named function again replaces the name and the tag; the address name stays.
+
+This is the convention of the Body Harvest decompilation's `docs/naming-conventions.md`, with these differences:
+
+- The address name is `fn_ADDRESS`, as Reddington's sources spell it, with no region in front. There is no second line
+  for another release: a second program or version has sources and header lines of its own.
+- A marker with no tag is not a marker. Body Harvest treats one as an older, reviewed name; Reddington has none, and an
+  untagged comment that mentions `fn_ADDRESS` is common in drafts.
+- The function's `// 0x...` header line stays as it was, because it is what the gate and the tools read; the marker is a
+  second comment, on the definition.
+- Nothing here makes `TRACE` names by itself, as Reddington has no runtime tracer.
+- Globals, types and enums are not covered: this is about functions.
+
+`name` changes every use of the old name in that source's code (not in comments or strings), then asks the gate about
+every function of the source that the function list has (for an open function give the open list,
+`--functions .reddington/open.toml`). When an answer differs from the one before, as when the new name is part of another
+function's name in the same file, the source is put back. It refuses a name another function of `--src` has (named so by
+a marker, or defined at the top level of another source as a member of the same class, or as no member), a name
+that holds eight or more hex digits with a number among them, or starts `fn_` or `g_`, and a source whose function has no single definition at the top
+level. `--address` says which function, for a source with several. It needs the function list, and the list has to be
+written again afterwards (`reddington tools function-list`, and `open` for an open function): the list then names the
+function by the guessed name, unless the source states a `// SYMBOL:` line.
+
+`name` does not rename callers. Callers in other files keep declaring and calling `fn_ADDRESS`, the address name, which
+the gate resolves from the address as before. A caller changed by hand to call the guessed name needs an entry for the
+compiler's spelling of it in the symbol file. `relink` has not been tried on a renamed source: it tells a file's
+byte-identical functions apart by the address in their names, which a renamed function no longer has.
+
+`keep` and `sweep` carry the name to a rewrite that still spells the address name or has dropped the marker. `twins`,
+`similar` grafts and `port` do not hand it on: the other function is named by its own address. 16-bit programs and
+`.asm` sources cannot be named with this command.
+
 ## `unjump`: a draft with fewer gotos
 
 `unjump --candidate PATH` (a source or a folder; repeat for several) writes each source again with fewer `goto`s and the same control flow, under its own

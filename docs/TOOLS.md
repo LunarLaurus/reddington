@@ -62,6 +62,9 @@ the headers say (a Windows line end reads as a newline, as the script read it), 
 - A source is listed by its path from the repository root, so a second program's list is written with
   `--src OTHER/src --out OTHER/functions.toml`. A `--src` outside the repository is written as `src`. In a repository with
   versions, no flag is needed (see [Versions and several programs](#versions-and-several-programs)).
+- A function with a [guessed name](X86-GATE.md#name-guessed-function-names) is listed with that name as its symbol, as
+  its source no longer defines `fn_ADDRESS`. A `// SYMBOL:` line still wins. A marker with no definition directly under it
+  is an error that names the file.
 - A source that defines `SADDRESS::~SADDRESS(` for a class that declares `virtual ~SADDRESS(` names that destructor's
   symbol, `??1SADDRESS@@UAE@XZ`. A `// SYMBOL:` line still wins.
 - `--symbol source` (the default, the scaffold's rule) names the symbol `fn_ADDRESS` only when the function's source file

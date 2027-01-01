@@ -401,6 +401,12 @@ changed on the way, but anyone on the network can read them. project.repo always
 | x86gate.max_rounds | --max-rounds | REDDINGTON_X86GATE_MAX_ROUNDS | 32 | integer | the most candidates of each function to try |
 | x86gate.min_score | --min-score | REDDINGTON_X86GATE_MIN_SCORE | 60 | integer | basedon: the least score, in percent, of the matched function a draft is written from |
 | x86gate.moved_blocks | --moved-blocks | flag only: a gate strictness: the environment must not loosen a verdict | empty | boolean | compare a function that is not SAME again, following blocks a tool moved after linking; an equal one is SAME-MOVED, never SAME, and exits 4 |
+| x86gate.name_address | --address | flag only: a per-run argument | empty | string | name: the function's address, for a source with several functions |
+| x86gate.name_as | --as | flag only: a per-run argument | empty | string | name: the guessed name |
+| x86gate.name_confidence | --confidence | flag only: a per-run argument | empty | string | name: how sure the name is: high, medium or low |
+| x86gate.name_from | --from | flag only: a per-run argument | empty | string | name: where the name came from: EXE, TRACE or GUESS |
+| x86gate.name_list | --list | flag only: a per-run mode | empty | boolean | name: print the guessed names of the sources under --src (default src) |
+| x86gate.name_source | --source | flag only: a per-run argument | empty | string | name: the source whose function is named |
 | x86gate.no_src | --none | flag only: a per-run mode | empty | boolean | relink: link with no source at all, to check the link itself |
 | x86gate.note | --note | flag only: a per-run argument | empty | string | keep: what still differs, written on the OPEN line of a source that does not match |
 | x86gate.obj_format | --obj-format | flag only: it selects what the gate compares | empty | string | omf (Borland, the default) or coff (MSVC); a --compiler profile implies it |

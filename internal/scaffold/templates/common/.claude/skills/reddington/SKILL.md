@@ -69,6 +69,7 @@ choice and not yours.
 | gather the near misses of all searches, find the missing rewrite | `nearmiss`, then `search --shake` or `--depth` |
 | keep the best of many attempts at a function: a match, or strictly nearer than the one kept | `keep` |
 | see which open sources now match, and which come nearest | `score` |
+| give a function a guessed name, marked with its source and confidence, or list the names | `name`, `name --list` |
 | try the search on every open function, or on a folder of drafts, and keep what improves | `sweep` |
 | tell a decompiler how each function is called | `shapes` |
 | see where a source's instructions differ from the target's | `diff` |

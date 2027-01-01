@@ -56,6 +56,13 @@ func Every(src string) ([]Item, error) {
 		if !strings.Contains(text, symbol) {
 			symbol = ""
 		}
+		marked, ok, err := headers.NameOf(text, h.VA)
+		if err != nil {
+			return nil, &Error{base + ": " + err.Error()}
+		}
+		if ok {
+			symbol = marked.Name
+		}
 		if given := givenSymbol(text, h.VA); given != "" {
 			symbol = given
 		}
@@ -178,6 +185,14 @@ func collect(src, prefix string, rule SymbolRule, state string, sizes map[uint32
 		owner := fmt.Sprintf("S%08x", h.VA)
 		if strings.Contains(text, owner+"::~"+owner+"(") && strings.Contains(text, "virtual ~"+owner+"(") {
 			symbol = "??1" + owner + "@@UAE@XZ"
+		}
+		// A renamed function is found by its guessed name: its source spells the address name only in the marker.
+		marked, ok, err := headers.NameOf(text, h.VA)
+		if err != nil {
+			return nil, &Error{base + ": " + err.Error()}
+		}
+		if ok {
+			symbol = marked.Name
 		}
 		if given != "" {
 			symbol = given

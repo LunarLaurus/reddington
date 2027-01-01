@@ -84,6 +84,7 @@ func readAttempt(list []gate.Function, path string) *attempt {
 		if fn.Address == address {
 			a.listed = fn.Source
 			fn.Source = path
+			fn.Symbol = symbolOf(string(text), address, fn.Symbol)
 			a.fn = fn
 			return a
 		}

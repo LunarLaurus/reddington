@@ -13,6 +13,7 @@ import (
 
 	"reddington/internal/adapters/x86/gate"
 	"reddington/internal/settings"
+	"reddington/internal/tools/headers"
 )
 
 // namesSymbol finds a line that names a function's symbol, in either spelling the function list reads.
@@ -139,7 +140,8 @@ func withRoutines(text, parent string, heads []string) string {
 	}
 	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
 	end := 1
-	for end < len(lines) && strings.HasPrefix(lines[end], "//") {
+	// A guessed name's marker stays on its definition, so the routines go in front of it.
+	for end < len(lines) && strings.HasPrefix(lines[end], "//") && !headers.IsMarker(lines[end]) {
 		end++
 	}
 	out := []string{lines[0]}

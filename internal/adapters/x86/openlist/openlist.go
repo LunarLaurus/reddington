@@ -58,6 +58,8 @@ type Options struct {
 	// is a plain C identifier (after one leading underscore), used by no other start, is listed under it with that
 	// symbol; any other start is named from its address.
 	Names map[uint32]string
+	// Guessed gives a 32-bit function the guessed name its source has, which the gate finds it by in place of fn_ADDRESS.
+	Guessed map[uint32]string
 	// Starts are every start of the program, of any kind, in any order.
 	Starts []Start
 	// Matched holds the addresses that are not open any more.
@@ -280,8 +282,12 @@ func Render(o Options, entries []Entry) string {
 			blocks = append(blocks, b.String())
 			continue
 		}
+		symbol := o.Guessed[e.Address]
+		if symbol == "" {
+			symbol = fmt.Sprintf("fn_%08x", e.Address)
+		}
 		fmt.Fprintf(&b, "[[function]]\nname = \"%[1]s_%08[2]x\"\nsource = \"%[4]s/%[1]s_%08[2]x.cpp\"\naddress = \"0x%08[2]x\"\n"+
-			"gap = %[3]d\nsymbol = \"fn_%08[2]x\"\n", o.Prefix, e.Address, e.Gap, dir)
+			"gap = %[3]d\nsymbol = \"%[5]s\"\n", o.Prefix, e.Address, e.Gap, dir, symbol)
 		if parent, ok := o.Parents[e.Address]; ok {
 			fmt.Fprintf(&b, "lease = \"with-parent\"\nparent = \"%s_%08x\"\n", o.Prefix, parent)
 		}

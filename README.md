@@ -120,6 +120,10 @@ reddington-x86gate <command> ...                   # the x86 function gate: regr
 [Project tools](docs/TOOLS.md)). `reddington-x86gate` compares a compiled function with the target, byte for byte (see
 [the x86 gate](docs/X86-GATE.md) and [x86 projects](docs/X86.md)).
 
+A function whose purpose is worked out can be given a guessed name with `reddington-x86gate name`: a comment above the
+definition keeps its address name and says where the name came from and how sure it is (see
+[guessed names](docs/X86-GATE.md#name-guessed-function-names)).
+
 `reddington-landing` is for the operator of a project: it lands functions that `reddington-x86gate rounds` proved, as one
 pull request that it merges when the project's check is green. The project's repository must allow merge commits (see
 [Landing](docs/LANDING.md#requirement-merge-commits)). A real run trusts the coordinator's manifest only when it is signed by the
