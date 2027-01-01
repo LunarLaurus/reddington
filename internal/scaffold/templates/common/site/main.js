@@ -136,6 +136,12 @@
       if (!s) { return; }
       rows.push([name].concat(STATE_COLUMNS.map(function (key) { return missing(s[key]) ? 'N/A' : number(s[key]); })));
     }
+    // A page over several programs: a row for each, then their sum.
+    if (data.units) {
+      data.units.forEach(function (u) { add(u.label, u.states); });
+      add('All of them', data.states);
+      return rows;
+    }
     add('The program\'s own code', data.states);
     ((data.programs && data.programs.rows) || []).forEach(function (r) {
       if (r.counted && r.file !== data.programs.tables_program) { add(r.file, r.states); }
@@ -259,19 +265,7 @@
     }
     var part = {};
     data.parts.forEach(function (p) { part[p.key] = p; });
-    var body = document.querySelector('#parts tbody');
-    data.parts.concat(data.made || []).forEach(function (p) {
-      var row = el('tr');
-      row.appendChild(el('td', p.label));
-      row.appendChild(el('td', number(p.functions), 'num'));
-      row.appendChild(el('td', number(p.bytes), 'num'));
-      var cell = el('td', number(p.matched) + ' (' +
-        percent(p.bytes ? 100 * p.matched_bytes / p.bytes : 0) + ')');
-      cell.appendChild(bar(p.bytes ? p.matched_bytes / p.bytes : 0));
-      row.appendChild(cell);
-      row.appendChild(el('td', p.basis));
-      body.appendChild(row);
-    });
+    partsTable(data);
     var own = part.program;
     var passed = own.passed === null ? '' : ' Of these, ' + number(own.passed) + ' functions and ' + number(own.passed_bytes) +
       ' bytes also pass tools/check.py; the others use a class name that is not the one in the program.';
@@ -288,6 +282,22 @@
       number(own.matched) + ' functions and ' + number(own.matched_bytes) + ' bytes of it are matched, ' +
       percent(own.bytes ? 100 * own.matched_bytes / own.bytes : 0) + ', the files with several functions included.' +
       passed;
+  }
+
+  function partsTable(data) {
+    var body = document.querySelector('#parts tbody');
+    data.parts.concat(data.made || []).forEach(function (p) {
+      var row = el('tr');
+      row.appendChild(el('td', p.label));
+      row.appendChild(el('td', number(p.functions), 'num'));
+      row.appendChild(el('td', number(p.bytes), 'num'));
+      var cell = el('td', number(p.matched) + ' (' +
+        percent(p.bytes ? 100 * p.matched_bytes / p.bytes : 0) + ')');
+      cell.appendChild(bar(p.bytes ? p.matched_bytes / p.bytes : 0));
+      row.appendChild(cell);
+      row.appendChild(el('td', p.basis));
+      body.appendChild(row);
+    });
   }
 
   function fileName(file) { return file.name || 'Not assigned to a file'; }
@@ -514,12 +524,8 @@
     });
   }
 
-  function renderHistory(data) {
-    var points = data.history || [];
-    if (points.length < 2) {
-      unavailable('history', 'fewer than two commits have changed src/ so far, so there is no curve yet');
-      return;
-    }
+  // The line of a curve in the 1000 by 200 box of its drawing.
+  function curve(points) {
     var times = points.map(function (p) { return Date.parse(p[0]); });
     var first = times[0];
     var span = (times[times.length - 1] - first) || 1;
@@ -530,7 +536,18 @@
       var y = (190 - 180 * p[2] / top).toFixed(1);
       d += i ? 'H' + x + 'V' + y : 'M' + x + ' ' + y;
     });
-    document.getElementById('history-line').setAttribute('d', d);
+    return d;
+  }
+
+  function renderHistory(data) {
+    var points = data.history || [];
+    if (points.length < 2) {
+      unavailable('history', data.units ? 'the commits that changed the programs\' sources carry fewer than two ' +
+        'different times, so there is no curve yet' : 'fewer than two commits have changed src/ so far, so there is no ' +
+        'curve yet');
+      return;
+    }
+    document.getElementById('history-line').setAttribute('d', curve(points));
     var last = points[points.length - 1];
     var sameDay = points[0][0].slice(0, 10) === last[0].slice(0, 10);
     function when(text) { return text.slice(0, 10) + (sameDay ? ' ' + text.slice(11, 16) : ''); }
@@ -579,17 +596,21 @@
   }
 
   function renderMap(data) {
-    var start = data.regions.program.start;
-    var cells = Math.ceil((data.regions.program.end - start) / CELL);
-    if (!data.ranges.length || !(cells > 0)) {
+    var region = data.regions.program;
+    if (!data.ranges.length || !(region.end > region.start)) {
       unavailable('map', data.ranges.length ? 'the program has no function start, so there is no code to map' :
         'no function is matched yet, so the map has nothing to show');
       return;
     }
-    var canvas = document.getElementById('map');
+    drawMap(document.getElementById('map'), document.getElementById('map-caption'), data.ranges, region);
+  }
+
+  function drawMap(canvas, caption, ranges, region) {
+    var start = region.start;
+    var cells = Math.ceil((region.end - start) / CELL);
     var context = canvas.getContext('2d');
     var filled = new Array(cells).fill(0);
-    data.ranges.forEach(function (range) {
+    ranges.forEach(function (range) {
       var from = range[0] - start;
       var to = from + range[1];
       for (var at = from; at < to;) {
@@ -619,7 +640,7 @@
       }
     }
     var touched = filled.filter(function (value) { return value > 0; }).length;
-    document.getElementById('map-caption').textContent = number(touched) + ' of ' + number(cells) +
+    caption.textContent = number(touched) + ' of ' + number(cells) +
       ' cells hold at least one matched function.';
   }
 
@@ -714,7 +735,105 @@
     heading.parentNode.appendChild(el('p')).appendChild(back);
   }
 
-  // The landing view, or one version's view: the totals and the tables. The other sections belong to one program's page.
+  function unitPage(u) {
+    return '?version=' + encodeURIComponent(u.version) + '&target=' + encodeURIComponent(u.prefix);
+  }
+
+  function unitLink(u, text) {
+    var node = el('a', text);
+    node.href = unitPage(u);
+    return node;
+  }
+
+  // The parts of every program that has function tables, added together.
+  function renderSumParts(data) {
+    var none = data.parts_missing;
+    if (!data.parts) {
+      unavailable('parts', 'no program has a tables/functions.csv yet, so none is divided into its parts');
+      return;
+    }
+    if (none.length) { partlyAvailable('parts', 'these have no tables/functions.csv and are left out: ' + none.join(', ')); }
+    document.querySelector('#parts-section h2').textContent = 'What the programs consist of';
+    document.getElementById('counting').textContent = 'The parts of the programs that have function tables, added together.';
+    partsTable(data);
+  }
+
+  function renderSumHelp(data) {
+    if (!data.help.length) {
+      unavailable('help', 'no program has a named source file left to queue; that takes a source-unit table ' +
+        '(tables/modules.csv) with files not yet matched');
+      return;
+    }
+    document.getElementById('help-note').textContent = 'The next source files of the programs. Open a program to see ' +
+      'a file\'s functions.';
+    var list = document.getElementById('help');
+    data.help.forEach(function (file) {
+      var item = el('li');
+      item.appendChild(unitLink(file, file.name + ' in ' + file.label));
+      item.appendChild(el('span', plural(file.left, 'function') + ' left, ' + number(file.bytes_left) + ' bytes', 'note'));
+      list.appendChild(item);
+    });
+  }
+
+  // Source files cannot be added up, so each program has its bar and the way to its own files.
+  function renderSumFiles(data) {
+    var target = document.getElementById('files');
+    document.querySelector('#files-section h2').textContent = 'Each program';
+    document.getElementById('find-line').hidden = true;
+    document.querySelector('#files-data p').textContent = 'The source files and functions of a program are on its own ' +
+      'page.';
+    data.units.forEach(function (u) {
+      var box = target.appendChild(el('div', null, 'unit'));
+      box.appendChild(unitLink(u, u.label));
+      box.appendChild(el('span', number(u.matched_bytes) + ' of ' + number(u.bytes) + ' bytes matched' +
+        (u.source_files ? ', ' + number(u.source_files_matched) + ' of ' + plural(u.source_files, 'named source file') +
+          ' done' : ''), 'size'));
+      box.appendChild(bar(u.bytes ? u.matched_bytes / u.bytes : 0));
+    });
+  }
+
+  function renderSumHistory(data) {
+    renderHistory(data);
+    // Without a curve for the sum, the programs that have one still show it, and the empty box stays away.
+    document.getElementById('history').hidden = data.history.length < 2;
+    var target = document.getElementById('history-data');
+    data.units.forEach(function (u) {
+      if (u.history.length < 2) { return; }
+      target.hidden = false;
+      var box = target.appendChild(el('div', null, 'unit-curve'));
+      box.appendChild(unitLink(u, u.label));
+      var svg = box.appendChild(document.createElementNS('http://www.w3.org/2000/svg', 'svg'));
+      svg.setAttribute('viewBox', '0 0 1000 200');
+      svg.setAttribute('preserveAspectRatio', 'none');
+      svg.setAttribute('aria-hidden', 'true');
+      svg.appendChild(document.createElementNS('http://www.w3.org/2000/svg', 'path')).setAttribute('d', curve(u.history));
+      box.appendChild(el('span', number(u.history[u.history.length - 1][2]) + ' bytes at the last commit', 'note'));
+    });
+  }
+
+  // A map of one program's code says nothing of another's, so each has its own.
+  function renderSumMaps(data) {
+    var drawn = data.units.filter(function (u) { return u.ranges.length && u.region.end > u.region.start; });
+    if (!drawn.length) {
+      unavailable('map', 'no function is matched yet, so the maps have nothing to show');
+      return;
+    }
+    document.getElementById('map').hidden = true;
+    document.getElementById('map-caption').hidden = true;
+    var target = document.getElementById('map-data');
+    drawn.forEach(function (u) {
+      var box = target.appendChild(el('div', null, 'unit-map'));
+      box.appendChild(unitLink(u, u.label));
+      var canvas = box.appendChild(el('canvas'));
+      canvas.width = 960;
+      canvas.height = 200;
+      canvas.setAttribute('role', 'img');
+      canvas.setAttribute('aria-label', 'Map of matched bytes across the code of ' + u.label);
+      drawMap(canvas, box.appendChild(el('p', '', 'note')), u.ranges, u.region);
+    });
+  }
+
+  // The landing view, or one version's view: the totals, the tables, and what a program's page shows, over them all.
   function renderVersions(data) {
     var blocks = data.versions || [data.version];
     document.querySelector('header .sub').textContent = subtitle(data, blocks);
@@ -731,9 +850,21 @@
     parts.forEach(function (node) { after.parentNode.insertBefore(node, next); });
     if (data.version) { renderPrograms(data); }
     renderMeta(data);
+    // The tables of the versions stand for the programs' table. A report written without the programs' sums has no more.
     SECTIONS.slice(1).forEach(function (name) {
-      if (!(data.version && name === 'programs')) { document.getElementById(name + '-section').hidden = true; }
+      var shown = name === 'programs' ? !!data.version : !!data.units;
+      if (!shown) { document.getElementById(name + '-section').hidden = true; }
     });
+    if (!data.units) { return; }
+    renderStates(data);
+    renderSumParts(data);
+    renderSumHelp(data);
+    renderSumFiles(data);
+    renderBands(data);
+    renderSumHistory(data);
+    renderSumMaps(data);
+    renderFlags(data);
+    renderDocuments(data);
   }
 
   // Draws every section of the page from a report.

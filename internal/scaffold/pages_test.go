@@ -69,6 +69,7 @@ global.document = {
     return registry[sel];
   },
   createElement: (tag) => new Node(tag),
+  createElementNS: (ns, tag) => new Node(tag),
   createTextNode: (text) => { const n = new Node('#text'); n.own = text; return n; },
 };
 global.window = {matchMedia: () => ({matches: false}), history: {replaceState() {}}, location: {hash: hash || '', pathname: '/'}};

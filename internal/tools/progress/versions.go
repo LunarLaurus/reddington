@@ -301,9 +301,12 @@ func writeVersions(o Options, r layout.Record, units []layout.Unit, got map[stri
 	}
 	keep := map[string]bool{}
 	versions := []any{}
+	var every []unitResult // each program once, as the first version that ships it names it
+	seen := map[string]bool{}
 	for _, v := range r.Versions {
 		var total figures
 		rows := []any{}
+		var ofVersion []unitResult
 		for _, u := range unitsOf(v, units) {
 			rel := path.Join(targetsDir, v.Name, u.File.Prefix, "progress.json")
 			keep[path.Join(v.Name, u.File.Prefix)] = true
@@ -312,6 +315,19 @@ func writeVersions(o Options, r layout.Record, units []layout.Unit, got map[stri
 			var said bytes.Buffer
 			if code := Run(sub, &said, stderr); code != 0 {
 				return fmt.Errorf("the report of %s could not be written:\n%s", u.Name(), said.String())
+			}
+			read, err := readUnitReport(sub.Output)
+			if err != nil {
+				return fmt.Errorf("the report of %s could not be read back: %w", u.Name(), err)
+			}
+			one := unitResult{v.Name, u.File.Prefix, u.File.Title, u.File.Title, read}
+			ofVersion = append(ofVersion, one)
+			if !seen[u.Dir] {
+				seen[u.Dir] = true
+				if len(r.Versions) > 1 {
+					one.label += " (" + v.Title + ")"
+				}
+				every = append(every, one)
 			}
 			f := got[u.Dir]
 			total.add(f)
@@ -330,6 +346,7 @@ func writeVersions(o Options, r layout.Record, units []layout.Unit, got map[stri
 			return err
 		}
 		report := append(head(), KV{"version", block}, KV{"programs", programs}, KV{"documents", docs})
+		report = append(report, aggregate(ofVersion)...)
 		if err := writeJSON(filepath.Join(top, targetsDir, v.Name, "progress.json"), report); err != nil {
 			return err
 		}
@@ -337,6 +354,7 @@ func writeVersions(o Options, r layout.Record, units []layout.Unit, got map[stri
 	}
 	landing := append(head(), KV{"versions", versions}, KV{"totals", all.obj()},
 		KV{"shared", slices.ContainsFunc(units, func(u layout.Unit) bool { return u.Shared })}, KV{"documents", docs})
+	landing = append(landing, aggregate(every)...)
 	if err := removeStale(filepath.Join(top, targetsDir), keep); err != nil {
 		return err
 	}

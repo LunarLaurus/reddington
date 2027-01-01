@@ -216,6 +216,13 @@ shared program lists it in its own `[[version.file]]`, with the same exe, compil
 - `--output` writes `progress.json` (the totals and every version), `targets/<version>/progress.json` and
   `targets/<version>/<prefix>/progress.json`. The page shows them at `/`, `?version=4.0` and `?version=4.0&target=c1`.
   Folders of a removed version or program are removed.
+- A program's page has every section. The landing and version pages have the same, over their programs: the states (a row
+  for each program and their sum), the parts, the next source files, the sizes, the switches and the curve are added up
+  from the programs' reports (`units`, `history`, `bands`, ... in their `progress.json`), and each program also has its own
+  bar, curve and map, since a map of one program's code says nothing of another's. A page made by an older `site/` shows
+  the totals and tables only; `reddington tools progress` needs the matching `site/`, which `scaffold --refresh` writes.
+- The curve comes from the commit times of the repository that holds the sources. Sources that arrive in a repository in
+  one commit, or in commits that carry one time, start as a single point and have no curve until a later commit.
 - A version adds up the programs it ships; the totals count each distinct program once. A module of kind `binary` (`game` in files from before the rename) with no
   folder yet adds its `code_bytes` to the byte totals and nothing to the function totals; the page lists it as not started.
 - With more than one program, `--status` asks for the `Matched functions:` line of the totals and a table of each version,
