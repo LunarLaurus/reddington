@@ -144,7 +144,7 @@ func members(b *strings.Builder, h Header, start uint32) (end uint32, notes []st
 		}
 		line := fmt.Sprintf("    %s %s;", f.Type, name)
 		if comment != "" {
-			line = fmt.Sprintf("%-40s // +%#x %s", line, f.Offset, comment)
+			line = fmt.Sprintf("%-40s // +%#x %s", line, f.Offset, commentText(comment))
 		}
 		b.WriteString(line + "\n")
 		names[f.Offset] = name
@@ -296,11 +296,18 @@ func writeMethods(b *strings.Builder, h Header) {
 	}
 }
 
+// commentText is text on one line with nothing that continues a // comment onto the next: a backslash, or the trigraph
+// that stands for one. The names in it come from the program.
+func commentText(text string) string {
+	text = strings.ReplaceAll(strings.ReplaceAll(text, `\`, "/"), "??", "? ")
+	return strings.Join(strings.Fields(text), " ")
+}
+
 // wrap writes text as comment lines of at most 120 columns, each starting with prefix.
 func wrap(prefix, text string) string {
 	var b strings.Builder
 	line := prefix
-	for _, word := range strings.Fields(text) {
+	for _, word := range strings.Fields(commentText(text)) {
 		if len(line)+len(word)+1 > 120 && len(line) > len(prefix) {
 			b.WriteString(strings.TrimRight(line, " ") + "\n")
 			line = prefix

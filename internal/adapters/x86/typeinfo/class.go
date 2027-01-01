@@ -150,6 +150,13 @@ func identifier(s string) bool {
 	return s != ""
 }
 
+// writable reports whether a declaration can name the class: a plain identifier, or a template of one with a plain
+// argument.
+func writable(name string) bool {
+	_, ok := mangled(name)
+	return ok
+}
+
 // mangled is the class name as Borland writes it inside a symbol.
 func mangled(name string) (string, bool) {
 	if identifier(name) {
@@ -252,6 +259,7 @@ func (d *declarer) declare(record uint32) {
 		class Class
 	}
 	var bases, members []part
+	var unwritten []string // names of bases and members that no declaration can hold
 	for i, list := range [][]Part{c.Bases, c.Members} {
 		for _, p := range list {
 			pc, err := DecodeClass(d.read, p.Descriptor)
@@ -272,6 +280,10 @@ func (d *declarer) declare(record uint32) {
 				pc = Class{Descriptor: a, VptrOffset: noVptr}
 			} else {
 				d.declare(p.Descriptor)
+			}
+			if of, _ := element(pc.Name); !writable(of) {
+				unwritten = append(unwritten, pc.Name)
+				continue
 			}
 			if i == 0 {
 				bases = append(bases, part{p, pc})
@@ -306,6 +318,9 @@ func (d *declarer) declare(record uint32) {
 		d.symbol("@"+m+"@3", t.Address)
 	}
 
+	for _, n := range unwritten {
+		fmt.Fprintf(&d.header, "// 0x%08x: the name %q of a base or member of %s is not written\n", record, n, plain)
+	}
 	if tname, arg, isTemplate := template(plain); isTemplate {
 		fmt.Fprintf(&d.header, "class %s;\n", arg)
 		if d.named["template "+tname] {

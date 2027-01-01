@@ -2,6 +2,7 @@ package classes
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 
 	"reddington/internal/adapters/x86/demangle"
@@ -43,6 +44,8 @@ func (rep *Report) Headers(prefix string) []HeaderFile {
 		switch {
 		case c.Template:
 			c.NoHeader = "a template instance"
+		case !plainQualified(c.Name):
+			c.NoHeader = "a name that is not a plain identifier"
 		case outer != "" && byName[outer] != nil && !byName[outer].Template:
 			c.NoHeader = "nested in the class " + outer
 		}
@@ -211,13 +214,39 @@ func declarable(m *Method, byName map[string]*Class) string {
 		return "a conversion operator: the target type is part of its name"
 	case strings.Contains(m.Sym.Name, "<"):
 		return "a member function template"
+	case !plainMethod(m.Sym.Name):
+		return "its name is not a plain identifier"
 	}
 	for _, u := range m.Sym.Uses {
+		if !plainQualified(u.Name) {
+			return "its signature uses a name that is not a plain identifier"
+		}
 		if i := strings.LastIndex(u.Name, "::"); i >= 0 && byName[u.Name[:i]] != nil {
 			return "its signature uses " + u.Name + ", a type nested in the class " + u.Name[:i]
 		}
 	}
 	return ""
+}
+
+// The names below come from the program's own bytes and go into a header that is compiled.
+var (
+	plainWord = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+	operator  = regexp.MustCompile(`^operator(?: (?:new|delete)(?:\[\])?|[-+*/%^&|~!=<>,()\[\]]+)$`)
+)
+
+// plainQualified reports whether every part of a qualified name is a plain identifier.
+func plainQualified(name string) bool {
+	for _, part := range strings.Split(name, "::") {
+		if !plainWord.MatchString(part) {
+			return false
+		}
+	}
+	return true
+}
+
+// plainMethod reports whether a header can write the method's name: an identifier, a destructor's or an operator.
+func plainMethod(name string) bool {
+	return plainWord.MatchString(strings.TrimPrefix(name, "~")) || operator.MatchString(name)
 }
 
 // declaration writes a method's declaration without the semicolon.

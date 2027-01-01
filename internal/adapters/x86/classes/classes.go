@@ -128,6 +128,8 @@ type Report struct {
 	// new functions, for the case that none was found.
 	NewSites      int
 	NewCandidates []Candidate
+	// SitesError says why the new-expressions could not be read, so that no size or table in the report came from them.
+	SitesError error
 	// Sites lists every new-expression with a constructor call, by address, tied to a class or not.
 	Sites []SiteRow
 	// Tables are the virtual function tables the constructors of the new-expressions and their base constructors
@@ -380,6 +382,7 @@ func (rep *Report) findSizes(img *pe.Image, opts Options, byAddr map[uint32]*Met
 	}
 	sites, err := opts.Reader.NewSites(img, direct, slots)
 	if err != nil {
+		rep.SitesError = err
 		return
 	}
 	rep.NewSites = len(sites)
@@ -552,7 +555,7 @@ func property(s demangle.Symbol) string {
 	name := s.Name
 	cut := func(prefix string) (string, bool) {
 		rest, ok := strings.CutPrefix(name, prefix)
-		if !ok || rest == "" || !unicode.IsUpper(rune(rest[0])) {
+		if !ok || rest == "" || !unicode.IsUpper(rune(rest[0])) || !plainWord.MatchString(name) {
 			return "", false
 		}
 		return rest, true

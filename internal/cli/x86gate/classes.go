@@ -149,7 +149,8 @@ func runClasses(args []string, stdout, stderr io.Writer) int {
 	say("class sizes checked against the members: %d, contradicted by a member past the end %d", len(checks),
 		contradicted)
 	if n := rep.Count().NoHeader; n > 0 {
-		say("classes without a header: %d (template instances, and classes nested in another class)", n)
+		say("classes without a header: %d (template instances, classes nested in another class, and names that are "+
+			"not plain identifiers)", n)
 	}
 	switch {
 	case len(rep.OperatorNew) > 0:
@@ -163,6 +164,10 @@ func runClasses(args []string, stdout, stderr io.Writer) int {
 			"--operator-new", strings.Join(parts, ", "))
 	default:
 		_, _ = fmt.Fprintln(stdout, "operator new: not named, and no function looks like it; no size was read")
+	}
+	if rep.SitesError != nil {
+		_, _ = fmt.Fprintln(stderr, "classes: the new-expressions were not read, so no size comes from them: "+
+			rep.SitesError.Error())
 	}
 	for _, m := range rep.UnparsedNames {
 		_, _ = fmt.Fprintln(stderr, "not read: "+m)

@@ -15,6 +15,7 @@ import (
 	"reddington/internal/adapters/x86/dtor"
 	"reddington/internal/adapters/x86/gate"
 	"reddington/internal/adapters/x86/pe"
+	"reddington/internal/adapters/x86/seedgen"
 	"reddington/internal/adapters/x86/typeinfo"
 	"reddington/internal/settings"
 )
@@ -65,6 +66,21 @@ func destructorClasses(symbols map[string]uint32) map[uint32]string {
 	return out
 }
 
+// destructorFlags is the switch set the sources are compiled with: the one --flags names, else the one the function list
+// uses most.
+func destructorFlags(given []string, fns []gate.Function) (string, error) {
+	switch {
+	case len(given) == 1:
+		return given[0], nil
+	case len(given) > 1:
+		return "", fmt.Errorf("takes one --flags, not %d", len(given))
+	}
+	if sets := seedgen.CommonFlags(fns, 1); len(sets) == 1 && sets[0] != "" {
+		return sets[0], nil
+	}
+	return "", fmt.Errorf("the function list names no switches: give --flags")
+}
+
 // runDestructors writes the destructor of every class the program's records give one, by searching how each class it is
 // built from declared its own (see the dtor package). A function already in the list is left alone. The gate decides: a
 // source goes to <out>/accepted only when Check says SAME, and the nearest other one to <out>/nearest.
@@ -74,7 +90,7 @@ func runDestructors(args []string, stdout, stderr io.Writer, runner gate.Runner)
 	c := addCommon(fs)
 	table := c.set.String(settings.X86Table)
 	out := c.set.String(settings.X86Out)
-	flags := fs.String("flags", "-3", "the switches the sources are compiled with")
+	given := c.set.List(settings.X86SwitchSets)
 	limit := fs.Int("forms", 200, "how many sets of declarations are tried for one destructor")
 	only := fs.String("only", "", "search only these addresses, comma separated")
 	bodies, declares := perClass{}, perClass{}
@@ -86,6 +102,10 @@ func runDestructors(args []string, stdout, stderr io.Writer, runner gate.Runner)
 	}
 	*c.fromNames = true
 	cfg, fns, err := c.load(stderr)
+	if err != nil {
+		return fail(err)
+	}
+	flags, err := destructorFlags(*given, fns)
 	if err != nil {
 		return fail(err)
 	}
@@ -171,10 +191,10 @@ func runDestructors(args []string, stdout, stderr io.Writer, runner gate.Runner)
 		}
 		source := func(state string, forms map[string]dtor.Form) string {
 			return fmt.Sprintf("// 0x%08x %s flags=%s size=%d\n// symbol=@%s@$bdtr$qv\n%s\nextern %s* g_owned;\n\nvoid use()\n{\n    delete g_owned;\n}\n",
-				va, state, *flags, sizes[va], class, d.Write(class, forms, known), class)
+				va, state, flags, sizes[va], class, d.Write(class, forms, known), class)
 		}
 		cfg.Function = gate.Function{Name: fmt.Sprintf("ww_%08x", va), Symbol: "@" + class + "@$bdtr$qv", Source: "d.cpp",
-			Address: va, Size: sizes[va], Flags: *flags}
+			Address: va, Size: sizes[va], Flags: flags}
 		res := dtor.Search(names, heldClasses(body, va, classes), known, *limit, func(forms map[string]dtor.Form) dtor.Score {
 			if err := os.WriteFile("d.cpp", []byte(source("MATCH", forms)), 0o600); err != nil {
 				return dtor.Score{Distance: 1 << 30, Reason: err.Error()}
