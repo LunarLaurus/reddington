@@ -18,6 +18,7 @@ other tools:
 | `reddington verifier` | `reddington-verifier` | the [verifier](VERIFIER.md) that gates pull requests, on the server host |
 | `reddington worker` | `reddington-worker` | the contribution loop |
 | `reddington x86gate` | `reddington-x86gate` | the [x86 gate](X86-GATE.md) and its tools |
+| `reddington mipsgate` | `reddington-mipsgate` | the [MIPS gate](MIPS-GATE.md) |
 
 A copy of the binary, or a link to it, under a name in the second column is that tool, with the same arguments
 (`.exe` and capital letters do not matter). Any other file name, such as the name of a release download, is

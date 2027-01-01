@@ -29,7 +29,7 @@ func TestTheRegisteredTools(t *testing.T) {
 			t.Errorf("%s: incomplete registration", tool.Name)
 		}
 	}
-	if want := []string{"assets", "config-check", "mcp", "tools", "verifier", "worker", "x86gate"}; !slices.Equal(names, want) {
+	if want := []string{"assets", "config-check", "mcp", "mipsgate", "tools", "verifier", "worker", "x86gate"}; !slices.Equal(names, want) {
 		t.Errorf("tools %v, want %v", names, want)
 	}
 	if !slices.Equal(refreshes, []string{"tools"}) {

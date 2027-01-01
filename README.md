@@ -249,6 +249,7 @@ the source headers. Nothing updates this table; each row is as of its date.
 | [Project tools](docs/TOOLS.md) | `reddington-tools`: the checks and reports a decompilation project runs, as one native program |
 | [Command line](docs/CLI.md) | The one binary, arguments, help, `--update`, `--update-from` and the refresh after an update |
 | [x86 gate](docs/X86-GATE.md) | What the function gate compares and how it reports |
+| [MIPS gate](docs/MIPS-GATE.md) | The function gate for PS2 and N64 programs |
 | [Verifier](docs/VERIFIER.md) | How a project's pull requests are gated, the verdict, author limits and isolation |
 | [Legacy x86 compilers](docs/X86-COMPILERS.md) | Telling MSVC and Borland builds apart, switches that change the code, x87 and calling conventions |
 | [x86 deployment](docs/DEPLOYMENT-X86.md) | The x86 worker container on a shared host |
