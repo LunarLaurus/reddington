@@ -653,7 +653,10 @@ ww_0044081d 0x0044081d 6 SAME 6 bytes at 0x0044081d (resolved 1, masked 0)
 
 A `DIFFERENT` line ends with the function's
 `; DISTANCE order=N size=N slots=N regs_local=N regs_eval=N bytes=N`,
-the same counts single-function mode prints, so a whole list is scored in one run. `--json` gives it as `distance`
+the same counts single-function mode prints, so a whole list is scored in one run. An offset from `esp` is counted
+under `slots` and not under `order`, as a frame local's is, and the size of the frame only under `size` and `bytes`, so
+one local more in code without a frame pointer does not make every line differ. Padding behind the candidate is not
+measured, and jump tables and their index tables are read as data. `--json` gives it as `distance`
 (empty for any other verdict) and keeps it out of `detail`. It also gives the same function's `lanes`: a count each for
 `order`, `size`, `slots`, `regs_local`, `regs_eval`, `bytes` (inside aligned instructions, unlike the `bytes` of
 `distance`), `references`, `data`, `body`, `masked`, `no_ret` and `bases`, with no total. The gate table (`--csv`)

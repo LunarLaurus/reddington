@@ -137,7 +137,14 @@ func spelled(in x86asm.Inst, address func(uint32) bool) (string, string) {
 				both("*" + strconv.Itoa(int(x.Scale)))
 			}
 			both("+")
-			value(x.Disp)
+			// Where a local lies in the frame says nothing about the instruction: one local more or less moves every
+			// other, so the blind form leaves a local's place out. An argument's place above ebp does not move.
+			if x.Index == 0 && (x.Base == x86asm.ESP && x.Disp != 0 || x.Base == x86asm.EBP && x.Disp < 0) {
+				e.WriteString(strconv.FormatInt(x.Disp, 10))
+				b.WriteString("s")
+			} else {
+				value(x.Disp)
+			}
 			both("]")
 		case x86asm.Rel:
 			both("rel")
@@ -183,6 +190,15 @@ func (c *Code) instruction(in x86asm.Inst, address func(uint32) bool, leaves boo
 
 // ObjectCode reads the instructions of a compiled function.
 func ObjectCode(f object.Function) *Code {
+	// __except_list is not an address of the program: the linker puts 0 there, the offset of the exception list in the
+	// thread's block (fs:[0]). Read as an address it was a fault in every function with a handler.
+	kept := f.Fixups[:0:0]
+	for _, fx := range f.Fixups {
+		if fx.Symbol != "__except_list" {
+			kept = append(kept, fx)
+		}
+	}
+	f.Fixups = kept
 	c := newCode()
 	code := append([]byte(nil), f.Bytes...)
 	fixed := map[int]bool{}

@@ -165,6 +165,25 @@ func TestTheDistanceLineRoundTripsThroughParse(t *testing.T) {
 	}
 }
 
+// Without a frame pointer one local more moves every offset from esp. That is a matter of slots, not of wrong
+// instructions: else a draft that is right but for one local ranks behind one with other code.
+func TestAShiftedStackOffsetIsASlotDifferenceNotAnOrderDifference(t *testing.T) {
+	for name, pair := range map[string][2][]byte{
+		"a larger frame": {
+			{0x83, 0xec, 0x0c, 0x8b, 0x44, 0x24, 0x10, 0x89, 0x44, 0x24, 0x08, 0xc3},
+			{0x83, 0xec, 0x08, 0x8b, 0x44, 0x24, 0x0c, 0x89, 0x44, 0x24, 0x04, 0xc3},
+		},
+		"an indexed operand": {
+			{0x8b, 0x44, 0x24, 0x08, 0x89, 0x4c, 0x8c, 0x10, 0xc3},
+			{0x8b, 0x44, 0x24, 0x04, 0x89, 0x4c, 0x8c, 0x0c, 0xc3},
+		},
+	} {
+		if d := Measure(pair[0], nil, pair[1], nil); d.Order != 0 || d.Slots == 0 {
+			t.Errorf("%s: %s", name, d)
+		}
+	}
+}
+
 func TestAConstantOutsideTheImageIsNotMaskedAsAnAddress(t *testing.T) {
 	// and eax, 0x00ffffff against and eax, 0x00ff00ff: both lie between 0x400000 and 0x1000000 but outside this image.
 	cand := code(0x25, 0xff, 0xff, 0xff, 0x00, 0xc3)

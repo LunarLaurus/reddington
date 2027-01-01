@@ -1,6 +1,7 @@
 package gate
 
 import (
+	"encoding/binary"
 	"fmt"
 	"strconv"
 	"strings"
@@ -18,7 +19,7 @@ type Distance struct {
 	Order int
 	// Size is the difference in length in bytes.
 	Size int
-	// Slots counts differences in the multiset of (instruction, frame offset) pairs on [ebp+N] and [ebp-N] operands: a
+	// Slots counts differences in the multiset of (instruction, frame offset) pairs on [ebp+N], [ebp-N] and [esp+N] operands: a
 	// local or a parameter in the wrong place, which the masked sequence cannot see.
 	Slots int
 	// RegsLocal counts aligned instructions that differ only in which register was chosen, where a callee-saved register
@@ -167,6 +168,13 @@ type decoded struct {
 func decode(code []byte, covered []bool, inImage func(uint32) bool, mode int) (out []decoded) {
 	pos := 0
 	for pos < len(code) {
+		if mode == 32 {
+			if tokens, n := switchTables(code, covered, pos, inImage); n > 0 {
+				out = append(out, tokens...)
+				pos += n
+				continue
+			}
+		}
 		inst, err := x86asm.Decode(code[pos:], mode)
 		if err != nil || inst.Len < 1 {
 			break
@@ -177,6 +185,49 @@ func decode(code []byte, covered []bool, inImage func(uint32) bool, mode int) (o
 		pos += inst.Len
 	}
 	return out
+}
+
+// minTableEntries is the fewest addresses in a row that are read as a jump table. Fewer could be an instruction.
+const minTableEntries = 3
+
+// switchTables reads the tables a compiler lays behind a function's code for its switches, so that they are not decoded
+// as instructions: a jump table of four-byte addresses at pos, then, when nothing but padding follows it, the byte table
+// that picks its entries. Each address is one token, masked like any other, and each byte of the second table is one token
+// holding its value. n is the number of bytes read, 0 when there is no table at pos.
+func switchTables(code []byte, covered []bool, pos int, inImage func(uint32) bool) (out []decoded, n int) {
+	entries := 0
+	for p := pos; p+4 <= len(code) && isTableEntry(code, covered, p, inImage); p += 4 {
+		entries++
+	}
+	if entries < minTableEntries {
+		return nil, 0
+	}
+	for i := 0; i < entries; i++ {
+		out = append(out, decoded{token: "dd SYM", pos: pos + 4*i, n: 4})
+	}
+	n = 4 * entries
+	end := len(code)
+	for end > pos+n && (code[end-1] == 0x90 || code[end-1] == 0xcc) {
+		end--
+	}
+	for _, b := range code[pos+n : end] {
+		if int(b) >= entries {
+			return out, n
+		}
+	}
+	for i, b := range code[pos+n : end] {
+		out = append(out, decoded{token: "db " + strconv.Itoa(int(b)), pos: pos + n + i, n: 1})
+	}
+	return out, len(code) - pos
+}
+
+// isTableEntry says whether the four bytes at p are an address: all covered by a fixup, or, with no fixups to go by,
+// pointing into the image.
+func isTableEntry(code []byte, covered []bool, p int, inImage func(uint32) bool) bool {
+	if covered == nil {
+		return inImage != nil && inImage(binary.LittleEndian.Uint32(code[p:]))
+	}
+	return p+4 <= len(covered) && covered[p] && covered[p+1] && covered[p+2] && covered[p+3]
 }
 
 // fixupSpan says which operand fields of one instruction a fixup covers.
@@ -234,6 +285,10 @@ func describe(inst x86asm.Inst, span fixupSpan, inImage func(uint32) bool, mode 
 			break
 		}
 		b.WriteByte(' ')
+		if _, imm := a.(x86asm.Imm); imm && inst.Op == x86asm.SUB && inst.Args[0] == x86asm.ESP {
+			b.WriteString("FRAME") // the size of the frame, which the size and byte counts still see
+			continue
+		}
 		switch v := a.(type) {
 		case x86asm.Reg:
 			name := strings.ToLower(v.String())
@@ -278,6 +333,16 @@ func memToken(m x86asm.Mem, width int, span fixupSpan, inImage func(uint32) bool
 			return "[L]" + w
 		}
 		return "[P" + strconv.FormatInt(m.Disp, 10) + "]" + w
+	}
+	// Without a frame pointer locals and parameters are both reached from esp, and one local or push more moves every
+	// offset. The offset is counted as a slot, as a frame local's is, and left out of the instruction.
+	if m.Base == x86asm.ESP && !span.displacement {
+		d.slot = &slotKey{op: "esp ", disp: m.Disp}
+		index := ""
+		if m.Index != 0 {
+			index = "I" + strconv.Itoa(int(m.Scale))
+		}
+		return "[S" + index + "]" + w
 	}
 	var b strings.Builder
 	if mode == 16 && m.Segment != 0 {
@@ -416,7 +481,7 @@ func slotDifference(a, b []decoded) int {
 			if x.slot == nil {
 				continue
 			}
-			m[slotKey{op: strings.SplitN(x.token, " ", 2)[0], disp: x.slot.disp}]++
+			m[slotKey{op: x.slot.op + strings.SplitN(x.token, " ", 2)[0], disp: x.slot.disp}]++
 		}
 		return m
 	}

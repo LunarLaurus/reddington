@@ -160,7 +160,9 @@ func compareFunction(obj *object.Object, f object.Function, fn Function, img ima
 	// A header may declare that the compiler's symbol holds the file's own unnamed code after the function. The whole extent is
 	// then compared, so those bytes are verified against the target and not trusted.
 	declared := fn.Size + fn.Behind
-	if fn.Behind > 0 && len(f.Bytes) == declared {
+	// The extent is extended also when the candidate has another length, so that a near miss is measured against the whole
+	// of it and not against a cut target.
+	if fn.Behind > 0 {
 		extended, rerr := img.ReadAt(fn.Address, declared)
 		if rerr != nil {
 			return Verdict{}, fmt.Errorf("read the target bytes behind the function: %w", rerr)
@@ -170,7 +172,8 @@ func compareFunction(obj *object.Object, f object.Function, fn Function, img ima
 	if trimmed, ok := withoutPadding(f, fn.Size); ok {
 		f = trimmed
 	}
-	measured := measureWith(f.Bytes, f.Mask, target, nil, img.Contains, 32, wrongReferences(f, fn.Address, target, syms))
+	code, mask := trimPadding(f.Bytes, f.Mask)
+	measured := measureWith(code, mask, target, nil, img.Contains, 32, wrongReferences(f, fn.Address, target, syms))
 	miss := func(v Verdict) (Verdict, error) {
 		measured.floor()
 		v.Distance = &measured
@@ -385,6 +388,17 @@ func wrongReferences(f object.Function, address uint32, target []byte, syms symb
 		}
 		return wrong
 	}
+}
+
+// trimPadding drops the nop and int3 bytes a compiler puts behind a function, for measuring only. withoutPadding takes
+// them off a function whose declared bytes are its end; a near miss ends somewhere else, and its padding would otherwise
+// count as a difference in size.
+func trimPadding(code []byte, mask []bool) ([]byte, []bool) {
+	n := len(code)
+	for n > 0 && n <= len(mask) && (code[n-1] == 0x90 || code[n-1] == 0xcc) && !mask[n-1] {
+		n--
+	}
+	return code[:n], mask[:min(n, len(mask))]
 }
 
 // withoutPadding cuts the object's function to size when everything after size is alignment padding: the declared bytes

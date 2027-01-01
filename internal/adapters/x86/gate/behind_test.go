@@ -94,3 +94,15 @@ func TestTheDeclaredBehindMustEqualTheActualExtra(t *testing.T) {
 		t.Fatalf("a behind that is not the real length must be refused: %+v, %v", v, err)
 	}
 }
+
+func TestANearMissWithBehindIsMeasuredAgainstTheWholeExtent(t *testing.T) {
+	cfg, fn, extra := behindWorkspace(t, "// 0x00401000 MATCH flags=-3 size=10 behind=7")
+	longer := append(append(append([]byte(nil), fn...), extra...), 0x33, 0xc0)
+	v, err := Check(context.Background(), cfg, &stubRunner{object: objectOfCompiled(longer)})
+	if err != nil || v.Same || v.Distance == nil {
+		t.Fatalf("verdict = %+v, err = %v", v, err)
+	}
+	if v.Distance.Size != 2 {
+		t.Fatalf("size distance = %d, want the 2 bytes over size plus behind", v.Distance.Size)
+	}
+}

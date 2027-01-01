@@ -182,3 +182,15 @@ func TestTheOrderOfATableIsSeen(t *testing.T) {
 		t.Error("two cases that go the wrong way were not seen")
 	}
 }
+
+func TestTheExceptionListIsNotAnAddress(t *testing.T) {
+	// mov eax, fs:[0]; ret
+	code := []byte{0x64, 0xa1, 0, 0, 0, 0, 0xc3}
+	m := make(memory, 0x10)
+	copy(m, code)
+	a := ObjectCode(object.Function{Bytes: code, Fixups: []object.Fixup{{Offset: 2, Width: 4, Symbol: "__except_list"}}})
+	b := TargetCode(m, 0x401000, func(uint32) bool { return false })
+	if d := (Against{Code: a, Target: b}).Distance(); d != 0 {
+		t.Errorf("distance %v of the same code", d)
+	}
+}
