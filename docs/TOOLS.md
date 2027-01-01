@@ -177,7 +177,10 @@ case), in the main line, the parts, the history and the function list. A 16-bit 
   Ghidra and the tables together, which is Widget Workshop's way).
 
 With `tables/functions.csv` the headline figure `program_functions` leaves the import thunks and the run-time library
-out, as the byte count does.
+out, as the byte count does. In `carve` mode it also counts the starts below `code_end` that the tables hold and the
+Ghidra list does not: functions the map found by a call or a start-up table, and catch blocks, each matched with the
+function whose header reaches over it, as on the program's own line. The bytes of the main line stay the span of the
+Ghidra list less the library.
 
 ### Versions and several programs
 

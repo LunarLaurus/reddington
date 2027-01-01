@@ -136,8 +136,18 @@ func TestASpellingTheCompilerNeverFinishesIsLeftOut(t *testing.T) {
 	if err != nil || have[13] || len(got) < 35 || !have[0] || !have[39] {
 		t.Errorf("%d compiled (%v), want all but the endless one's group", len(got), err)
 	}
-	if v.Limit = time.Hour; v.limit() > 10*time.Second {
-		t.Errorf("a run may still take %v after quick ones", v.limit())
+	// Once runs have been timed the limit follows them, however long Limit is. How long the runs above took depends on
+	// the machine, so the time is set here.
+	if v.typical <= 0 {
+		t.Error("no run was timed")
+	}
+	for typical, want := range map[time.Duration]time.Duration{
+		time.Millisecond:       1500 * time.Millisecond,
+		200 * time.Millisecond: 2400 * time.Millisecond,
+	} {
+		if v.Limit, v.typical = time.Hour, typical; v.limit() != want {
+			t.Errorf("with runs of %v a run may take %v, want %v", typical, v.limit(), want)
+		}
 	}
 	v.Limit = 40 * time.Millisecond
 	if v.Endless == 0 {

@@ -147,7 +147,7 @@ func intp(v int) *int { return &v }
 
 // summarise counts matches and compares them with the program's own code. Problems are listed, never raised.
 func (p *Project) summarise(entries []entry, ghidra []int, libraryStart int, code *CodeMap,
-	extra ...map[int]bool) Summary {
+	extra ...lineExtra) Summary {
 	starts := map[int]bool{}
 	for _, a := range ghidra {
 		starts[a] = true
@@ -189,7 +189,11 @@ func (p *Project) summarise(entries []entry, ghidra []int, libraryStart int, cod
 			}
 		}
 	}
-	var caught []Function
+	var also lineExtra
+	if len(extra) > 0 {
+		also = extra[0]
+	}
+	caught := also.caught
 	if code != nil {
 		for _, f := range code.Functions {
 			if f.Caught {
@@ -229,7 +233,7 @@ func (p *Project) summarise(entries []entry, ghidra []int, libraryStart int, cod
 		switch {
 		case isLibrary:
 			problems = append(problems, fmt.Sprintf("%s: 0x%08x is library code, not the program's own code", n, va))
-		case !starts[va] && (len(extra) == 0 || !extra[0][va]):
+		case !starts[va] && !also.candidates[va]:
 			where := "the Ghidra list"
 			if code != nil {
 				where = "tables/functions.csv"
@@ -371,9 +375,40 @@ func parts(code *CodeMap, done map[int]int, failed map[int]bool) Parts {
 	return out
 }
 
-// mainLine returns the entries and the counts of the main line. Without the tables every file counts. With them, a function
+// lineExtra is what a count over a plain list of starts takes from the tables.
+type lineExtra struct {
+	// candidates are starts a header may name without a problem.
+	candidates map[int]bool
+	// caught are the catch blocks, which are matched with the function before them.
+	caught []Function
+}
+
+// tableStarts gives what the main line takes from the tables besides the list: the starts below the run-time library that
+// the map found itself, and the catch blocks there. The run-time library and the import thunks are no part of the line.
+func (p *Project) tableStarts(ghidra []int, code *CodeMap) (added []int, caught []Function) {
+	listed := map[int]bool{}
+	for _, a := range ghidra {
+		listed[a] = true
+	}
+	for _, f := range code.Functions {
+		if f.Part == "runtime" || f.Part == "imports" || f.VA >= p.LibraryStart {
+			continue
+		}
+		if f.Caught {
+			caught = append(caught, f)
+		}
+		if !listed[f.VA] {
+			listed[f.VA] = true
+			added = append(added, f.VA)
+		}
+	}
+	return added, caught
+}
+
+// MainLine returns the entries and the counts of the main line. Without the tables every file counts. With them, a function
 // the tables name as run-time library or import thunk is left out, with its bytes, wherever the linker put it: Microsoft's
-// linker places a static library's objects among the program's own, so 'below the run-time library' alone counts them.
+// linker places a static library's objects among the program's own, so 'below the run-time library' alone counts them. The
+// starts only the tables hold are counted too (tableStarts); the bytes are still the span of the list less the library.
 func (p *Project) MainLine(entries []entry, ghidra []int, code *CodeMap) ([]entry, Summary) {
 	if code == nil {
 		return entries, p.summarise(entries, ghidra, p.LibraryStart, nil)
@@ -397,7 +432,7 @@ func (p *Project) MainLine(entries []entry, ghidra []int, code *CodeMap) ([]entr
 			union = append(union, a)
 		}
 		sort.Ints(union)
-		return gated, p.summarise(gated, union, p.LibraryStart, nil, code.Candidates)
+		return gated, p.summarise(gated, union, p.LibraryStart, nil, lineExtra{candidates: code.Candidates})
 	}
 	var gated []entry
 	for _, e := range entries {
@@ -417,7 +452,10 @@ func (p *Project) MainLine(entries []entry, ghidra []int, code *CodeMap) ([]entr
 			rest = append(rest, a)
 		}
 	}
-	summary := p.summarise(gated, rest, p.LibraryStart, nil, code.Candidates)
+	added, caught := p.tableStarts(ghidra, code)
+	rest = append(rest, added...)
+	sort.Ints(rest)
+	summary := p.summarise(gated, rest, p.LibraryStart, nil, lineExtra{candidates: code.Candidates, caught: caught})
 	span, first := 0, -1
 	for _, a := range ghidra {
 		if a < p.LibraryStart && (first < 0 || a < first) {
