@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reddington/internal/adapters/x86/x86fixture"
 	"strings"
 	"testing"
 )
@@ -302,6 +303,9 @@ type dirBatchStub struct {
 }
 
 func (s *dirBatchStub) RunIn(_ context.Context, dir, name string, args, env []string) ([]byte, error) {
+	if out, done := x86fixture.Preprocess(dir, name, args); done {
+		return out, nil
+	}
 	s.dir, s.name, s.args, s.env = dir, name, args, env
 	raw, err := os.ReadFile(unwine(args[0]))
 	if err != nil {

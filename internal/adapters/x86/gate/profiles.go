@@ -100,7 +100,7 @@ func foldedDir(root, rel string) (string, error) {
 		}
 		found := ""
 		for _, e := range entries {
-			if e.IsDir() && strings.EqualFold(e.Name(), part) {
+			if strings.EqualFold(e.Name(), part) && isFolder(dir, e) {
 				found = e.Name()
 				break
 			}
@@ -111,6 +111,15 @@ func foldedDir(root, rel string) (string, error) {
 		dir = filepath.Join(dir, found)
 	}
 	return dir, nil
+}
+
+// isFolder reports whether the entry e of dir is a folder or a link to one: a compile's directory links the tree's.
+func isFolder(dir string, e os.DirEntry) bool {
+	if e.Type()&os.ModeSymlink == 0 {
+		return e.IsDir()
+	}
+	st, err := os.Stat(filepath.Join(dir, e.Name()))
+	return err == nil && st.IsDir()
 }
 
 // checkStamp refuses an object whose @comp.id is not one the profile was measured to write: the compiler directory holds

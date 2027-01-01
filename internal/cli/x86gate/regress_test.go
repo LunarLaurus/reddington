@@ -30,7 +30,10 @@ type listStub struct {
 
 const holdLimit = 5 * time.Second
 
-func (s *listStub) Run(_ context.Context, _ string, args []string) ([]byte, error) {
+func (s *listStub) Run(_ context.Context, name string, args []string) ([]byte, error) {
+	if out, done := x86fixture.Preprocess("", name, args); done {
+		return out, nil
+	}
 	src := args[len(args)-1]
 	s.mu.Lock()
 	s.running++

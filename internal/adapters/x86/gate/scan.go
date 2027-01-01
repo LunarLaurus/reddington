@@ -18,6 +18,9 @@ var sourceExts = map[string]bool{
 	".c": true, ".cpp": true, ".cc": true, ".cxx": true, ".h": true, ".hpp": true, ".hh": true, ".inc": true,
 }
 
+// borlandConfig is the file BCC32 takes switches from in its working directory, read without regard to case.
+const borlandConfig = "bcc32.cfg"
+
 // maxScanFile is the largest source or header the scan reads; a larger one is refused.
 const maxScanFile = 4 << 20
 
@@ -51,14 +54,25 @@ func ScanSourceWith(src []byte, policy Policy) string {
 		return fmt.Sprintf("the forbidden token %q", tok)
 	}
 	text := string(src)
-	for _, m := range pragmaRe.FindAllStringSubmatch(text, -1) {
-		if !allowedPragmas[m[1]] {
-			return fmt.Sprintf("the pragma %q", "#pragma "+m[1])
-		}
+	if lineDirectiveRe.MatchString(spliceRe.ReplaceAllString(text, "")) ||
+		numberDirectiveRe.MatchString(spliceRe.ReplaceAllString(text, "")) {
+		return "a #line directive"
 	}
-	for _, m := range includeRe.FindAllStringSubmatch(text, -1) {
-		if why := badInclude(strings.TrimSpace(m[1])); why != "" {
-			return why
+	// The directives are read as written and again with continued lines joined and other spellings of "#" replaced.
+	for _, form := range []string{text, joinedDirectives(text)} {
+		for _, m := range pragmaRe.FindAllStringSubmatch(form, -1) {
+			if !allowedPragmas[m[1]] {
+				return fmt.Sprintf("the pragma %q", "#pragma "+m[1])
+			}
+		}
+		for _, m := range includeRe.FindAllStringSubmatch(form, -1) {
+			operand := strings.TrimSpace(m[1])
+			if why := badInclude(operand); why != "" {
+				return why
+			}
+			if why := unscannedInclude(operand); why != "" {
+				return why
+			}
 		}
 	}
 	return ""
@@ -109,6 +123,15 @@ func makeScratch(parent string) (dir string, remove func(), err error) {
 	}, nil
 }
 
+// isCompilerPass reports whether name is one of cl's passes, in any case, bare or as a program or a library.
+func isCompilerPass(name string) bool {
+	name = strings.ToLower(name)
+	if ext := filepath.Ext(name); ext == ".exe" || ext == ".dll" {
+		name = strings.TrimSuffix(name, ext)
+	}
+	return name == "c1" || name == "c1xx" || name == "c2"
+}
+
 // ScanTree reads every source and header under root and refuses the first one that ScanSource rejects. A symbolic link
 // with a source extension is refused too, since it could point outside the tree. Directories named .git are skipped.
 func ScanTree(root string) error {
@@ -138,6 +161,15 @@ func ScanTreeWith(root string, policy TreePolicy) error {
 	}
 	for rel, names := range includes {
 		for _, name := range names {
+			if path.Ext(name) == "" {
+				// An angle-bracket name without an extension means a compiler header; the tree may not answer to it.
+				for _, cand := range includeCandidates(rel, name, policy.IncludeDirs) {
+					if treeHolds(root, cand) {
+						return &RefusedError{Token: "an #include of a file in the tree that the scan does not read", Detail: cand}
+					}
+				}
+				continue
+			}
 			for _, cand := range includeCandidates(rel, name, policy.IncludeDirs) {
 				if carriers[cand] && cand != rel {
 					return &RefusedError{Token: "an #include of a source that holds assembly or a based extern", Detail: rel,
@@ -156,6 +188,9 @@ func fileFacts(raw []byte) (carrier bool, includedSources []string) {
 	carrier = firstAsmWord(raw) != "" || len(decls) > 0
 	for _, m := range includeRe.FindAllStringSubmatch(string(raw), -1) {
 		if name := quotedInclude(m[1]); isSourceFile(name) {
+			includedSources = append(includedSources, name)
+		}
+		if name, angle := includedName(m[1]); angle && name != "" && path.Ext(name) == "" {
 			includedSources = append(includedSources, name)
 		}
 	}
@@ -206,6 +241,15 @@ func scanEntryWith(root, p string, d fs.DirEntry, err error, policy TreePolicy, 
 			return filepath.SkipDir
 		}
 		return nil
+	}
+	// BCC32 and CPP32 read switches from this file in the directory they run in, which is the tree.
+	if strings.EqualFold(d.Name(), borlandConfig) && filepath.Clean(filepath.Dir(p)) == filepath.Clean(root) {
+		//nolint:gosec // G101: the text is a refusal, not a credential
+		return &RefusedError{Token: "a compiler configuration file, whose switches no allow list sees", Detail: d.Name()}
+	}
+	// cl starts its passes by name from the directory it runs in, which for a recompiled one holds the tree's entries.
+	if isCompilerPass(d.Name()) && filepath.Clean(filepath.Dir(p)) == filepath.Clean(root) {
+		return &RefusedError{Token: "a file the compiler would run in place of its own pass", Detail: d.Name()}
 	}
 	if !sourceExts[strings.ToLower(filepath.Ext(p))] {
 		return nil

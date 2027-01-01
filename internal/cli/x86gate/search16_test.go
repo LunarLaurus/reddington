@@ -20,7 +20,10 @@ type respeller struct {
 	refuse       bool
 }
 
-func (r respeller) Run(_ context.Context, _ string, args []string) ([]byte, error) {
+func (r respeller) Run(_ context.Context, name string, args []string) ([]byte, error) {
+	if out, done := fx.Preprocess("", name, args); done {
+		return out, nil
+	}
 	var out, source string
 	for _, a := range args {
 		if v, ok := strings.CutPrefix(a, "/Fo"); ok {
@@ -162,7 +165,10 @@ func TestSearchRefusesASourceItCannotRead(t *testing.T) {
 // bySwitch stands for a compiler that makes the target's code under /Oxaz alone, and code of another length for G.
 type bySwitch struct{ right, near, far []byte }
 
-func (r bySwitch) Run(_ context.Context, _ string, args []string) ([]byte, error) {
+func (r bySwitch) Run(_ context.Context, name string, args []string) ([]byte, error) {
+	if out, done := fx.Preprocess("", name, args); done {
+		return out, nil
+	}
 	var out, source string
 	aliasing := false
 	for _, a := range args {

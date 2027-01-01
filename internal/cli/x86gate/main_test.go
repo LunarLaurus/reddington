@@ -19,7 +19,10 @@ type stub struct {
 	args   []string
 }
 
-func (s *stub) Run(_ context.Context, _ string, args []string) ([]byte, error) {
+func (s *stub) Run(_ context.Context, name string, args []string) ([]byte, error) {
+	if out, done := x86fixture.Preprocess("", name, args); done {
+		return out, nil
+	}
 	s.args = args
 	if s.fail != nil {
 		return []byte("Error: syntax error\n"), s.fail

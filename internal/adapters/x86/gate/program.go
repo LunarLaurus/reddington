@@ -168,7 +168,7 @@ func foldedFile(root, rel string) (string, bool) {
 		return "", false
 	}
 	for _, e := range entries {
-		if !e.IsDir() && strings.EqualFold(e.Name(), name) {
+		if strings.EqualFold(e.Name(), name) && !isFolder(d, e) {
 			return filepath.Join(d, e.Name()), true
 		}
 	}

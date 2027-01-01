@@ -46,7 +46,7 @@ func batchTmpExists(batch string) bool {
 func batchWords(batch string) []string {
 	for _, line := range strings.Split(batch, "\r\n") {
 		if line == "" || strings.HasPrefix(line, "@echo") || strings.HasPrefix(line, "set ") ||
-			strings.HasPrefix(line, "exit ") {
+			strings.HasPrefix(line, "if ") || x86fixture.IsPreprocessLine(line) || strings.HasPrefix(line, "exit ") {
 			continue
 		}
 		var words []string
@@ -75,6 +75,9 @@ func (s *stubRunner) RunEnv(ctx context.Context, name string, args, env []string
 }
 
 func (s *stubRunner) Run(_ context.Context, name string, args []string) ([]byte, error) {
+	if out, done := x86fixture.Preprocess("", name, args); done {
+		return out, nil
+	}
 	s.name, s.args, s.batch, s.tmpExists = name, args, "", false
 	if s.fail != nil {
 		return []byte(s.out), s.fail

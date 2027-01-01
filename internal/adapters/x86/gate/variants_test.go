@@ -22,7 +22,10 @@ type spaceRunner struct {
 
 var spaceRE = regexp.MustCompile(`^namespace (v\d+) \{$`)
 
-func (r *spaceRunner) Run(ctx context.Context, _ string, args []string) ([]byte, error) {
+func (r *spaceRunner) Run(ctx context.Context, name string, args []string) ([]byte, error) {
+	if out, done := x86fixture.Preprocess("", name, args); done {
+		return out, nil
+	}
 	r.runs++
 	src, err := os.ReadFile(args[len(args)-1])
 	if err != nil {
@@ -166,7 +169,10 @@ func TestAnUnusableCompilerStopsTheVariants(t *testing.T) {
 // oneRunner is a compiler without namespaces: it gets one spelling at a time and writes OMF.
 type oneRunner struct{ runs int }
 
-func (r *oneRunner) Run(_ context.Context, _ string, args []string) ([]byte, error) {
+func (r *oneRunner) Run(_ context.Context, name string, args []string) ([]byte, error) {
+	if out, done := x86fixture.Preprocess("", name, args); done {
+		return out, nil
+	}
 	r.runs++
 	src, err := os.ReadFile(args[len(args)-1])
 	if err != nil {

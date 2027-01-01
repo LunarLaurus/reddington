@@ -66,16 +66,36 @@ The function list entry has the keys `name`, `source`, `address`, `size` and `fl
    `__based` or `_based`, except the one declaration form of a based extern in a C source of a 16-bit program;
    `__asm`, `_asm` or `asm`, except in a source file whose functions are hand written (both under "Genuine assembly
    and based externs" below); a `#pragma` other than `pack`, `warn`, `argsused`, `message`, `once` and `hdrstop` (so
-   `#pragma option`, `inline`, `startup`, `exit` and `comment` are refused); or an `#include` whose operand is not a quoted
-   or angle-bracket path, is absolute, or has a `..` segment. Comments and strings are scanned too. A symbolic link with
+   `#pragma option`, `inline`, `startup`, `exit` and `comment` are refused); an `#include` whose operand is not a quoted
+   or angle-bracket path, is absolute, or has a `..` segment; an `#include` of a name whose extension is not one of those
+   above (an extensionless name is allowed in angle brackets, for a compiler header, when the tree has no such file); or a
+   `#line` directive in any spelling. Directives are also read with continued lines joined and with `??=` and `%:`
+   taken as `#`. Comments and strings are scanned too. A symbolic link with
    one of those extensions, a file over 4 MiB, and a source that resolves outside the tree through a link are refused.
+   At the top of the tree two more names are refused, in any case: a `BCC32.CFG`, because BCC32 takes switches from it
+   past the allow list; and `c1`, `c1xx` or `c2`, bare or with `.exe` or `.dll`, because `cl` starts its passes by those
+   names from the directory it runs in, so the file would run in the compiler's place.
    The compiler switch text is scanned for the forbidden tokens as well, and there nothing is allowed: `__based`, `_asm`
    and the rest are refused in a switch whatever the compiler and the function.
-3. Compiles the source into an object in a private scratch directory, with no shell. Borland:
+3. Compiles the source into an object in a private scratch directory, with no shell. An original compiler runs in a
+   directory there that holds links to the tree's folders and to the files at its top whose extension the scan reads
+   (copies of those files where no link can be made), not in the tree: a compiler looks for more than sources where it
+   runs, and only the top of that directory is searched. A recompiled compiler sees a directory that links every entry
+   of the tree, which the two refusals above cover. Borland:
    `<dir>/BIN/BCC32.EXE -c <flags> -I<dir>/INCLUDE -o<obj> <src>`. MSVC: `<dir>/bin/cl.exe /c <flags> /I<dir>/include /Fo<obj>
    <src>`. Only switches on a per-compiler allow list are passed (see "Allowed switches"). With `--runner wine` the command
    is prefixed with `wine` and every path is written for Windows (see "Wine"); that path is only unit-tested and has not
    been run on a real Wine.
+   Every C and C++ compile is also preprocessed by the compiler's own preprocessor with the same switches and include
+   directories (`cl /E`; for Borland `CPP32.EXE` beside `BCC32.EXE`), because the compiler reads what the
+   preprocessor makes of a source: a macro, of the tree or of a compiler header, can paste a forbidden word together,
+   and a backslash at a line's end joins two halves of one. In that text a forbidden word passes only when the line it
+   came from, in a scanned source or a compiler header, has it written. A disallowed `#pragma` passes only from a
+   compiler header. Text that cannot be traced, or that cannot be read, refuses the compile. So a compiler header's
+   macro that expands to `__asm` or `__emit__` in a source (such as `disable()` written as emitted bytes) is refused
+   too. A recompiled Borland compiler needs a `cpp32-r` beside it (Anachron-R's `build-borland.sh` builds one); without it
+   such a compile fails. The assembler families take assembly sources under the hand-written rule and are not
+   preprocessed.
 4. Reads the object and finds the function: an exact symbol name first, then a unique part of a name. In an OMF object the
    function's extent is its public symbol in `_TEXT` up to the next public symbol, or the end of the segment. Borland's
    inline functions and template members live in virtual (communal) segments and are found by name too. In a COFF object the

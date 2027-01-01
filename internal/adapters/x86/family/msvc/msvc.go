@@ -40,6 +40,12 @@ func (Family) Args(dir, obj, src, sep string, flags, incs []string) []string {
 	return append(args, "/I"+dir+sep+"include", "/Fo"+obj, src)
 }
 
+// Preprocess turns the compile command into one that writes the preprocessed source, with #line markers, to the
+// standard output. The same program does it.
+func (Family) Preprocess(_ bool, args []string, _ string) (string, []string, bool) {
+	return "", family.PreprocessToOutput(args), false
+}
+
 // CheckSwitches refuses every switch the family does not allow.
 func (Family) CheckSwitches(flags []string) error { return family.CheckSwitches(switches, flags) }
 

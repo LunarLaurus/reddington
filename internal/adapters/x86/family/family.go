@@ -13,6 +13,22 @@ import (
 	"strings"
 )
 
+// PreprocessToOutput turns a Microsoft compile command ("/c", switches, "/Fo<object>", source) into one that writes the
+// preprocessed source to the standard output.
+func PreprocessToOutput(args []string) []string {
+	out := make([]string, 0, len(args)+1)
+	for _, a := range args {
+		if strings.HasPrefix(a, "/Fo") {
+			continue
+		}
+		out = append(out, a)
+		if a == "/c" {
+			out = append(out, "/E")
+		}
+	}
+	return out
+}
+
 // CheckSwitches refuses every switch that allowed does not match, so a switch that names a file, an include path, a macro, an
 // assembler or a response file can never reach the compiler.
 func CheckSwitches(allowed *regexp.Regexp, switches []string) error {

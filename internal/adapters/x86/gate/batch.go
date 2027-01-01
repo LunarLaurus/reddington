@@ -55,8 +55,9 @@ func prebuild(ctx context.Context, base Config, part []Function, run Runner) []*
 			continue
 		}
 		defer j.remove()
-		// A compiler that works in a directory of its own cannot share a batch.
-		if j.prog.Recompiled || j.iso.workDir != "" {
+		// A recompiled compiler works in a directory of its own, which cannot share a batch. The originals' run
+		// directories all hold the same tree, so the batch runs in the first one's.
+		if j.prog.Recompiled {
 			continue
 		}
 		sets, line, err := batchCompile(j.tmp, j.args)
@@ -68,7 +69,18 @@ func prebuild(ctx context.Context, base Config, part []Function, run Runner) []*
 			continue
 		}
 		// The redirection is written first: "echo 0>file" would redirect the stream 0 and write nothing of the status.
+		more, err := batchThen([]*expansion{j.expansion})
+		if err != nil {
+			continue
+		}
 		fmt.Fprintf(&b, "%s%s\r\n>%s echo %%ERRORLEVEL%%\r\n", sets, line, status)
+		if more != "" {
+			expanded, err := batchWord(WinePath(filepath.Join(j.dir, batchExpandStatus)), false)
+			if err != nil {
+				continue
+			}
+			fmt.Fprintf(&b, "%s>%s echo %%ERRORLEVEL%%\r\n", more, expanded)
+		}
 		jobs[i] = j
 		if first == nil {
 			first = j
@@ -96,6 +108,12 @@ func prebuild(ctx context.Context, base Config, part []Function, run Runner) []*
 		if err != nil || strings.TrimSpace(string(status)) != "0" {
 			continue
 		}
+		if j.expansion != nil {
+			status, err = readRegular(filepath.Join(j.dir, batchExpandStatus))
+			if err != nil || strings.TrimSpace(string(status)) != "0" {
+				continue
+			}
+		}
 		if obj, err := j.object(nil); err == nil {
 			objs[i] = obj
 			batchObjects.Add(1)
@@ -106,3 +124,6 @@ func prebuild(ctx context.Context, base Config, part []Function, run Runner) []*
 
 // batchStatus is the file, in a compile's scratch directory, that a batch writes the compiler's exit code into.
 const batchStatus = scratchPrefix + "status"
+
+// batchExpandStatus is the same for the preprocessor's exit code.
+const batchExpandStatus = scratchPrefix + "ppstatus"

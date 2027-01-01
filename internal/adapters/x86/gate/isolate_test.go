@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reddington/internal/adapters/x86/x86fixture"
 	"strings"
 	"sync"
 	"testing"
@@ -27,6 +28,9 @@ type dirStub struct {
 type dirRun struct{ dir, tmp, tmpDir, source string }
 
 func (s *dirStub) Run(ctx context.Context, name string, args []string) ([]byte, error) {
+	if out, done := x86fixture.Preprocess("", name, args); done {
+		return out, nil
+	}
 	return s.RunIn(ctx, "", name, args, nil)
 }
 
@@ -34,7 +38,10 @@ func (s *dirStub) RunEnv(ctx context.Context, name string, args, env []string) (
 	return s.RunIn(ctx, "", name, args, env)
 }
 
-func (s *dirStub) RunIn(_ context.Context, dir, _ string, args, env []string) ([]byte, error) {
+func (s *dirStub) RunIn(_ context.Context, dir, name string, args, env []string) ([]byte, error) {
+	if out, done := x86fixture.Preprocess(dir, name, args); done {
+		return out, nil
+	}
 	src := args[len(args)-1]
 	tmp, tmpDir := "", ""
 	for _, e := range env {
@@ -58,11 +65,11 @@ func (s *dirStub) RunIn(_ context.Context, dir, _ string, args, env []string) ([
 	if _, err := os.Stat(filepath.Join(base, src)); err != nil {
 		return []byte("fatal error C1083: cannot open source file " + src), err
 	}
-	// A compile with a working directory of its own is a recompiled one: it names its temporary directory on drive D:, which
-	// is that working directory. Any other compile is given the host path. Which kind it is is read from dir, never from the
-	// spelling of the path, which a Windows host's own drive letter could imitate.
+	// A recompiled compiler names its temporary directory on drive D:, which is its working directory; an original one is
+	// given the host path, as TMPDIR is. Which kind it is is read from whether the two differ, never from the spelling of
+	// the path, which a Windows host's own drive letter could imitate.
 	hostTmp := tmp
-	if dir != "" {
+	if dir != "" && tmp != tmpDir {
 		hostTmp = filepath.Join(base, filepath.FromSlash(strings.TrimPrefix(strings.ReplaceAll(tmp, `\`, "/"), "D:/")))
 	}
 	if info, err := os.Stat(tmpDir); err != nil || !info.IsDir() || !filepath.IsAbs(tmpDir) {
@@ -173,7 +180,7 @@ func TestTwoRecompiledCompilesAtOnceEachGetTheirOwnWorkingAndTemporaryDirectory(
 	}
 }
 
-func TestACompileOfAnOriginalCompilerGetsItsOwnTemporaryDirectoryAndKeepsTheTree(t *testing.T) {
+func TestACompileOfAnOriginalCompilerRunsOutsideTheTreeWithItsOwnTemporaryDirectory(t *testing.T) {
 	cfg, list, stub := recompiledWorkspace(t, 2)
 	cfg.CompilerKind = KindOriginal
 	for _, r := range RunAll(context.Background(), cfg, list, 2, stub) {
@@ -182,9 +189,16 @@ func TestACompileOfAnOriginalCompilerGetsItsOwnTemporaryDirectoryAndKeepsTheTree
 		}
 	}
 	here, _ := os.Getwd()
+	dirs := map[string]bool{}
+	defer func() {
+		if len(dirs) != len(stub.ran) {
+			t.Errorf("%d compiles ran in %d directories; want one each", len(stub.ran), len(dirs))
+		}
+	}()
 	for _, run := range stub.ran {
-		if run.dir != here {
-			t.Errorf("%s ran in %s, want the tree %s", run.source, run.dir, here)
+		dirs[run.dir] = true
+		if run.dir == here {
+			t.Errorf("%s ran in the tree, want a directory that holds only what the scan read", run.source)
 		}
 		if run.tmp != run.tmpDir {
 			t.Errorf("%s: TMP %q and TMPDIR %q differ; an original compiler is given the host path for both", run.source,

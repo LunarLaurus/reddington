@@ -14,6 +14,11 @@ import (
 
 func main() {
 	args := os.Args[1:]
+	// Installed as CPP32.EXE too: the preprocessing run that goes with every compile.
+	if out, done := x86fixture.Preprocess("", os.Args[0], args); done {
+		_, _ = os.Stdout.Write(out)
+		return
+	}
 	if len(args) == 0 {
 		fmt.Fprintln(os.Stderr, "stubcc: no arguments")
 		os.Exit(1)

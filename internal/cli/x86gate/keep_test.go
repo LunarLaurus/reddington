@@ -23,7 +23,10 @@ type byPath struct {
 	ran     map[string]int
 }
 
-func (b *byPath) Run(_ context.Context, _ string, args []string) ([]byte, error) {
+func (b *byPath) Run(_ context.Context, name string, args []string) ([]byte, error) {
+	if out, done := x86fixture.Preprocess("", name, args); done {
+		return out, nil
+	}
 	var out string
 	for _, a := range args {
 		if p, ok := strings.CutPrefix(a, "-o"); ok {
@@ -333,6 +336,9 @@ type recorder struct {
 }
 
 func (r *recorder) Run(ctx context.Context, dir string, args []string) ([]byte, error) {
+	if out, done := x86fixture.Preprocess("", dir, args); done {
+		return out, nil
+	}
 	*r.seen = args
 	return r.byPath.Run(ctx, dir, args)
 }

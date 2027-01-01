@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"reddington/internal/adapters/x86/x86fixture"
 	"regexp"
 	"strings"
 	"testing"
@@ -18,7 +19,10 @@ type manyStub struct {
 	runs [][]string
 }
 
-func (s *manyStub) Run(_ context.Context, _ string, args []string) ([]byte, error) {
+func (s *manyStub) Run(_ context.Context, name string, args []string) ([]byte, error) {
+	if out, done := x86fixture.Preprocess("", name, args); done {
+		return out, nil
+	}
 	raw, err := os.ReadFile(unwine(args[0]))
 	if err != nil {
 		return nil, err
@@ -36,7 +40,8 @@ func (s *manyStub) Run(_ context.Context, _ string, args []string) ([]byte, erro
 			}
 			continue
 		}
-		if line == "" || strings.HasPrefix(line, "@echo") || strings.HasPrefix(line, "set ") || strings.HasPrefix(line, "exit ") {
+		if line == "" || strings.HasPrefix(line, "@echo") || strings.HasPrefix(line, "set ") ||
+			strings.HasPrefix(line, "if ") || x86fixture.IsPreprocessLine(line) || strings.HasPrefix(line, "exit ") {
 			continue
 		}
 		words := batchWords(line)

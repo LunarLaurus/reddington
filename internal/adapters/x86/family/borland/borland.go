@@ -22,9 +22,9 @@ func (Family) ObjFormat() string { return "omf" }
 // Programs returns the program a Borland compiler directory runs when the profile names none: the original BCC32.
 func (Family) Programs() []family.Program { return []family.Program{{Path: "BIN/BCC32.EXE"}} }
 
-// RecompiledEnv returns the environment an Anachron-R build of BCC32 needs: BORLAND names the Borland folder (the one
-// holding BIN, INCLUDE and LIB), which the program maps as its drive C:.
-func (Family) RecompiledEnv(dir string) []string { return []string{"BORLAND=" + dir} }
+// RecompiledEnv returns the environment the Anachron-R builds of BCC32 and CPP32 need: the Borland folder (the one
+// holding BIN, INCLUDE and LIB), which both programs map as drive C:. bcc*-r reads it from BORLAND, cpp32-r from TOOLSET.
+func (Family) RecompiledEnv(dir string) []string { return []string{"BORLAND=" + dir, "TOOLSET=" + dir} }
 
 // Args builds the argument list for compiling src into obj with the given switches. incs are the project's own include
 // directories, searched before the compiler's. dir is the compiler directory as the program sees it: the folder for the
@@ -35,6 +35,26 @@ func (Family) Args(dir, obj, src, sep string, flags, incs []string) []string {
 		args = append(args, "-I"+inc)
 	}
 	return append(args, "-I"+dir+sep+"INCLUDE", "-o"+obj, src)
+}
+
+// Preprocess turns the compile command into one of CPP32, Borland's preprocessor beside BCC32, which starts every line
+// of its output with the file and line. It reads the same BCC32.CFG in the current directory as the compiler does.
+func (Family) Preprocess(recompiled bool, args []string, out string) (string, []string, bool) {
+	program := "CPP32.EXE"
+	if recompiled {
+		program = "cpp32-r"
+	}
+	var pp []string
+	for _, a := range args {
+		switch {
+		case a == "-c":
+		case strings.HasPrefix(a, "-o"):
+			pp = append(pp, "-o"+out)
+		default:
+			pp = append(pp, a)
+		}
+	}
+	return program, pp, true
 }
 
 // CheckSwitches refuses every switch the family does not allow.

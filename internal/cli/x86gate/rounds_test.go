@@ -17,7 +17,10 @@ import (
 // bytes otherwise, so a round under the wrong set is DIFFERENT and the next one is SAME.
 type flagStub struct{ right string }
 
-func (s flagStub) Run(_ context.Context, _ string, args []string) ([]byte, error) {
+func (s flagStub) Run(_ context.Context, name string, args []string) ([]byte, error) {
+	if out, done := x86fixture.Preprocess("", name, args); done {
+		return out, nil
+	}
 	src, err := os.ReadFile(args[len(args)-1])
 	if err != nil {
 		return nil, err

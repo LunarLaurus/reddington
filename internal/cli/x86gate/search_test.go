@@ -19,7 +19,10 @@ type copyStub struct{}
 
 var copySpace = regexp.MustCompile(`(?s)namespace (v\d+) \{\n(.*?)\n\}\n+\}`)
 
-func (copyStub) Run(_ context.Context, _ string, args []string) ([]byte, error) {
+func (copyStub) Run(_ context.Context, name string, args []string) ([]byte, error) {
+	if out, done := x86fixture.Preprocess("", name, args); done {
+		return out, nil
+	}
 	src, err := os.ReadFile(args[len(args)-1])
 	if err != nil {
 		return nil, err
@@ -137,6 +140,9 @@ func TestSearchTakesItsShard(t *testing.T) {
 type headerStub struct{ copyStub }
 
 func (s headerStub) Run(ctx context.Context, name string, args []string) ([]byte, error) {
+	if out, done := x86fixture.Preprocess("", name, args); done {
+		return out, nil
+	}
 	if _, err := os.Stat(filepath.Join("include", "k.h")); err != nil {
 		return []byte("candidate.cpp(3) : fatal error C1083: cannot open include file: 'k.h'\n"), errors.New("exit status 2")
 	}
@@ -214,6 +220,9 @@ func TestSearchThatKeepsTheMeaningTakesOutWhatItLeavesBehind(t *testing.T) {
 type aloneStub struct{ copyStub }
 
 func (s aloneStub) Run(ctx context.Context, name string, args []string) ([]byte, error) {
+	if out, done := x86fixture.Preprocess("", name, args); done {
+		return out, nil
+	}
 	if strings.HasSuffix(args[len(args)-1], "candidate.cpp") {
 		return []byte("Compiler Version 12\n\ncandidate.cpp(3) : error C2733: second C linkage\n"), errors.New("exit status 2")
 	}

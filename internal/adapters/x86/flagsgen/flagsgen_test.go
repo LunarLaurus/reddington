@@ -273,7 +273,10 @@ func TestEverySetIsOnTheGateAllowListAndHasItsOwnKey(t *testing.T) {
 // stubCompiler stands in for the compiler of the oracle: the function compiles to the original bytes only under -O1.
 type stubCompiler struct{ matching, other []byte }
 
-func (s stubCompiler) Run(_ context.Context, _ string, args []string) ([]byte, error) {
+func (s stubCompiler) Run(_ context.Context, name string, args []string) ([]byte, error) {
+	if out, done := x86fixture.Preprocess("", name, args); done {
+		return out, nil
+	}
 	obj := s.other
 	for _, a := range args {
 		if a == "-O1" {

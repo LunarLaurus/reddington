@@ -3,13 +3,17 @@ package gate
 import (
 	"context"
 	"os"
+	"reddington/internal/adapters/x86/x86fixture"
 	"strings"
 	"testing"
 )
 
 type spellingRecorder struct{ file, text string }
 
-func (r *spellingRecorder) Run(_ context.Context, _ string, args []string) ([]byte, error) {
+func (r *spellingRecorder) Run(_ context.Context, name string, args []string) ([]byte, error) {
+	if out, done := x86fixture.Preprocess("", name, args); done {
+		return out, nil
+	}
 	r.file = args[len(args)-1]
 	raw, err := os.ReadFile(r.file)
 	r.text = string(raw)

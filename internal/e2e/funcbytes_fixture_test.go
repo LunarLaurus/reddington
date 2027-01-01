@@ -120,8 +120,10 @@ func buildFuncBytesFixture(t *testing.T, h *harness, generators []string, verify
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(f.compilerDir, "BIN", "BCC32.EXE"), raw, 0o700); err != nil {
-		t.Fatal(err)
+	for _, name := range []string{"BCC32.EXE", "CPP32.EXE"} {
+		if err := os.WriteFile(filepath.Join(f.compilerDir, "BIN", name), raw, 0o700); err != nil {
+			t.Fatal(err)
+		}
 	}
 	toolchainHash := verify.HashDir(f.compilerDir)
 

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"os"
+	"reddington/internal/adapters/x86/x86fixture"
 	"strings"
 	"testing"
 
@@ -16,6 +17,9 @@ import (
 type tieStub struct{ copyStub }
 
 func (s tieStub) Run(ctx context.Context, name string, args []string) ([]byte, error) {
+	if out, done := x86fixture.Preprocess("", name, args); done {
+		return out, nil
+	}
 	path := args[len(args)-1]
 	src, err := os.ReadFile(path)
 	if err != nil {

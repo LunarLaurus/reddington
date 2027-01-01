@@ -64,6 +64,9 @@ type argRecorder struct {
 }
 
 func (a *argRecorder) Run(ctx context.Context, name string, args []string) ([]byte, error) {
+	if out, done := x86fixture.Preprocess("", name, args); done {
+		return out, nil
+	}
 	*a.seen = append(*a.seen, args...)
 	return a.inner.Run(ctx, name, args)
 }

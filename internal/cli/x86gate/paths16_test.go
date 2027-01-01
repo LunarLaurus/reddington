@@ -114,6 +114,9 @@ func TestSweepTakesTheDraftsAdoptWroteForASixteenBitProgram(t *testing.T) {
 type onlyReturn struct{ right, wrong []byte }
 
 func (o onlyReturn) Run(ctx context.Context, name string, args []string) ([]byte, error) {
+	if out, done := fx.Preprocess("", name, args); done {
+		return out, nil
+	}
 	code := o.wrong
 	for _, a := range args {
 		if strings.HasSuffix(a, ".c") {

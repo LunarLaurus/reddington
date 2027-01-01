@@ -129,7 +129,10 @@ func TestSimilarRunsFindsSharedCodeAndGraftsTheDonor(t *testing.T) {
 // writesObject is a compiler that writes one object whatever it is asked to compile.
 type writesObject []byte
 
-func (w writesObject) Run(_ context.Context, _ string, args []string) ([]byte, error) {
+func (w writesObject) Run(_ context.Context, name string, args []string) ([]byte, error) {
+	if out, done := x86fixture.Preprocess("", name, args); done {
+		return out, nil
+	}
 	for _, a := range args {
 		out, ok := strings.CutPrefix(a, "/Fo")
 		if !ok {

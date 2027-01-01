@@ -187,7 +187,8 @@ func TestARecompiledBorlandIsGivenDriveCAndItsFolder(t *testing.T) {
 	if name != filepath.ToSlash(prog.Path) || strings.Join(args, "|") != strings.Join(want, "|") {
 		t.Fatalf("command %s %q, want args %q", name, args, want)
 	}
-	if len(env) != 1 || env[0] != "BORLAND="+filepath.ToSlash(dir) {
+	// bcc*-r reads the folder from BORLAND, cpp32-r from TOOLSET.
+	if folder := filepath.ToSlash(dir); len(env) != 2 || env[0] != "BORLAND="+folder || env[1] != "TOOLSET="+folder {
 		t.Fatalf("environment %q", env)
 	}
 }

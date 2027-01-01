@@ -36,7 +36,7 @@ var (
 //
 // dir is the scratch directory, tmp the compile's own temporary directory as the Windows program sees it, and args the
 // program and its arguments in Windows form, as buildCommand makes them.
-func wineTempBatch(dir, tmp string, args []string) (string, []string, error) {
+func wineTempBatch(dir, tmp string, args []string, then ...*expansion) (string, []string, error) {
 	if tmp == "" || len(args) == 0 {
 		return "", nil, errors.New("a wine compile needs a temporary directory and a program")
 	}
@@ -45,7 +45,15 @@ func wineTempBatch(dir, tmp string, args []string) (string, []string, error) {
 		return "", nil, err
 	}
 	// exit /b hands the compiler's own exit code to wine; without it the batch file ends with the code of its last line.
-	text := "@echo off\r\n" + sets + line + "\r\nexit /b %ERRORLEVEL%\r\n"
+	more, err := batchThen(then)
+	if err != nil {
+		return "", nil, err
+	}
+	if more != "" {
+		// A failed compile keeps its exit code and messages: nothing runs after it.
+		more = `if not "%ERRORLEVEL%"=="0" exit /b %ERRORLEVEL%` + "\r\n" + more
+	}
+	text := "@echo off\r\n" + sets + line + "\r\n" + more + "exit /b %ERRORLEVEL%\r\n"
 	abs, err := filepath.Abs(filepath.Join(dir, scratchBatch))
 	if err != nil {
 		return "", nil, err
@@ -54,6 +62,37 @@ func wineTempBatch(dir, tmp string, args []string) (string, []string, error) {
 		return "", nil, fmt.Errorf("write %s: %w", scratchBatch, err)
 	}
 	return "wine", []string{WinePath(abs)}, nil
+}
+
+// batchThen writes the command lines that preprocess the sources. They hold no "if": wine's interpreter reports a
+// syntax error for a conditional command with switches such as /I.
+func batchThen(then []*expansion) (string, error) {
+	var lines string
+	for _, e := range then {
+		if e == nil {
+			continue
+		}
+		words := make([]string, len(e.args))
+		for i, a := range e.args {
+			var err error
+			if words[i], err = batchWord(a, i == 0); err != nil {
+				return "", err
+			}
+		}
+		line := strings.Join(words, " ")
+		if e.redirect != "" {
+			to, err := batchWord(e.redirect, false)
+			if err != nil {
+				return "", err
+			}
+			line += " >" + to
+		}
+		if len(line) > maxBatchLine {
+			return "", fmt.Errorf("%w: %d characters, the limit is %d", errBatchLineTooLong, len(line), maxBatchLine)
+		}
+		lines += line + "\r\n"
+	}
+	return lines, nil
 }
 
 // batchCompile writes the lines that set TMP and TEMP for one compile and the compiler's command line.

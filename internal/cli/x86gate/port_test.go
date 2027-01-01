@@ -27,7 +27,10 @@ var (
 	}
 )
 
-func (callStub) Run(_ context.Context, _ string, args []string) ([]byte, error) {
+func (callStub) Run(_ context.Context, program string, args []string) ([]byte, error) {
+	if out, done := x86fixture.Preprocess("", program, args); done {
+		return out, nil
+	}
 	src, err := os.ReadFile(args[len(args)-1])
 	if err != nil {
 		return nil, err
@@ -99,7 +102,10 @@ type countStub struct{}
 
 var ownSpace = regexp.MustCompile(`(?s)namespace (v\d+) \{\n(.*?)\n\}\n+\}`)
 
-func (countStub) Run(_ context.Context, _ string, args []string) ([]byte, error) {
+func (countStub) Run(_ context.Context, name string, args []string) ([]byte, error) {
+	if out, done := x86fixture.Preprocess("", name, args); done {
+		return out, nil
+	}
 	src, err := os.ReadFile(args[len(args)-1])
 	if err != nil {
 		return nil, err

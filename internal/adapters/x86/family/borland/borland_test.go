@@ -1,6 +1,18 @@
 package borland
 
-import "testing"
+import (
+	"reflect"
+	"testing"
+)
+
+// TestRecompiledEnv holds the environment both recompiled programs need: the BCC32 host reads BORLAND, and the generic
+// host that cpp32-r is built on reads TOOLSET.
+func TestRecompiledEnv(t *testing.T) {
+	want := []string{"BORLAND=/bc", "TOOLSET=/bc"}
+	if got := (Family{}).RecompiledEnv("/bc"); !reflect.DeepEqual(got, want) {
+		t.Errorf("RecompiledEnv = %q, want %q", got, want)
+	}
+}
 
 func TestSwitchAllowList(t *testing.T) {
 	good := []string{"-3", "-4", "-5", "-G", "-O", "-O1", "-O2", "-Od", "-Ot", "-Ob", "-O-b", "-r", "-r-", "-rd", "-v-", "-vi", "-vi-",
