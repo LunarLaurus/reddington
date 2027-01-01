@@ -30,6 +30,11 @@ var allowedPragmas = map[string]bool{
 	"pack": true, "warn": true, "argsused": true, "message": true, "once": true, "hdrstop": true,
 }
 
+// libraryRe is the one form of #pragma comment a header may hold: the name of a library for the linker, which changes no
+// code. The name has no folder.
+var libraryRe = regexp.MustCompile(`(?m)^[ \t]*#[ \t]*pragma[ \t]+comment[ \t]*\([ \t]*lib[ \t]*,[ \t]*"[A-Za-z0-9_.+-]+"` +
+	`[ \t]*\)[ \t]*(?://[^\n\\]*)?\r?$`)
+
 var (
 	pragmaRe  = regexp.MustCompile(`(?m)^[ \t]*#[ \t]*pragma(?:[ \t]+|$)([A-Za-z_0-9]*)`)
 	includeRe = regexp.MustCompile(`(?m)^[ \t]*#[ \t]*include[ \t]*(.*)$`)
@@ -57,6 +62,9 @@ func ScanSourceWith(src []byte, policy Policy) string {
 	if lineDirectiveRe.MatchString(spliceRe.ReplaceAllString(text, "")) ||
 		numberDirectiveRe.MatchString(spliceRe.ReplaceAllString(text, "")) {
 		return "a #line directive"
+	}
+	if policy.Header {
+		text = libraryRe.ReplaceAllString(text, "")
 	}
 	// The directives are read as written and again with continued lines joined and other spellings of "#" replaced.
 	for _, form := range []string{text, joinedDirectives(text)} {
@@ -285,7 +293,8 @@ func scanEntryWith(root, p string, d fs.DirEntry, err error, policy TreePolicy, 
 	if note != nil {
 		note(rel, raw)
 	}
-	file := Policy{Judged: policy.HandWritten != nil, BasedExterns: policy.BasedExterns && isSourceFile(rel)}
+	file := Policy{Judged: policy.HandWritten != nil, BasedExterns: policy.BasedExterns && isSourceFile(rel),
+		Header: !isSourceFile(rel)}
 	if isSourceFile(rel) && policy.HandWritten != nil && firstAsmWord(raw) != "" {
 		file.AllowAsm = policy.HandWritten(rel)
 	}

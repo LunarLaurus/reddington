@@ -146,7 +146,7 @@ func TestAListIsCutIntoBatchesAndReadAgainForEach(t *testing.T) {
 	// The first batch is followed by a change to the tree that the scan refuses.
 	run := argsRunner(func(ctx context.Context, name string, args []string) ([]byte, error) {
 		out, err := stub.Run(ctx, name, args)
-		if werr := os.WriteFile("late.h", []byte("#pragma comment(lib, \"x\")\n"), 0o600); werr != nil {
+		if werr := os.WriteFile("late.h", []byte("#pragma code_seg(\"x\")\n"), 0o600); werr != nil {
 			return nil, werr
 		}
 		return out, err

@@ -66,7 +66,8 @@ The function list entry has the keys `name`, `source`, `address`, `size` and `fl
    `__based` or `_based`, except the one declaration form of a based extern in a C source of a 16-bit program;
    `__asm`, `_asm` or `asm`, except in a source file whose functions are hand written (both under "Genuine assembly
    and based externs" below); a `#pragma` other than `pack`, `warn`, `argsused`, `message`, `once` and `hdrstop` (so
-   `#pragma option`, `inline`, `startup`, `exit` and `comment` are refused); an `#include` whose operand is not a quoted
+   `#pragma option`, `inline`, `startup`, `exit` and `comment` are refused, except that a header may name a library with
+   `#pragma comment(lib, "name.lib")`, which changes no code); an `#include` whose operand is not a quoted
    or angle-bracket path, is absolute, or has a `..` segment; an `#include` of a name whose extension is not one of those
    above (an extensionless name is allowed in angle brackets, for a compiler header, when the tree has no such file); or a
    `#line` directive in any spelling. Directives are also read with continued lines joined and with `??=` and `%:`

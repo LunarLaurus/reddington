@@ -124,6 +124,10 @@ func (s *expandedScan) judge(content, file string, n int) string {
 	if m := pragmaRe.FindStringSubmatch(content); m != nil && !allowedPragmas[m[1]] {
 		pragma = m[1]
 	}
+	// A project header's library line (see libraryRe) stands in the preprocessed text as it was written.
+	if pragma == "comment" && file != "" && !isSourceFile(strings.ReplaceAll(file, `\`, "/")) && libraryRe.MatchString(content) {
+		pragma = ""
+	}
 	if len(words) == 0 && pragma == "" {
 		return ""
 	}

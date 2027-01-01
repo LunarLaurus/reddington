@@ -64,6 +64,8 @@ type Policy struct {
 	BasedExterns bool
 	// Judged says the policy was made for this file by the gate, so a refusal of assembly names the rule (ForcedAsmRule).
 	Judged bool
+	// Header says the file is a header, which may name a library with #pragma comment (see libraryRe).
+	Header bool
 }
 
 // ScanForbidden returns the first forbidden token in src, or "" when the source is clean. Comments and string literals
