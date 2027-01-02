@@ -3,7 +3,7 @@
 A reference for matching x86 functions built by Microsoft Visual C++ 5.0, 6.0 and 7.1 and Borland C++ 5.x. It covers
 how to tell compiler builds apart, which switches change the code, and how x87 floating point and the calling
 conventions show up in a function's bytes. [X86.md](X86.md) describes how the gate uses this; [X86-GATE.md](X86-GATE.md)
-lists its flags.
+lists its flags. For measured notes on modern 64-bit MSVC (2012, 2017 and 2019), see [X64-COMPILERS.md](X64-COMPILERS.md).
 
 Each claim is marked with where it comes from:
 

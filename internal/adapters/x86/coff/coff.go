@@ -1,7 +1,8 @@
-// Package coff reads MSVC COFF object files for 32-bit x86 (machine 0x14c) into an object.Object: sections with their
-// bytes, a mask of the bytes a relocation covers, and the function symbols.
+// Package coff reads MSVC COFF object files into an object.Object: sections with their bytes, a mask of the bytes a
+// relocation covers, and the function symbols. Parse reads 32-bit x86 (machine 0x14c); ParseAMD64 reads 64-bit x86-64
+// (machine 0x8664).
 //
-// Big-object files (/bigobj), the import records of an import library, relocation-count overflow sections and non-i386
+// Big-object files (/bigobj), the import records of an import library, relocation-count overflow sections and other
 // machines are refused with a clear error.
 package coff
 
@@ -15,7 +16,8 @@ import (
 )
 
 const (
-	machineI386 = 0x14c
+	machineI386  = 0x14c
+	machineAMD64 = 0x8664
 
 	scnCode       = 0x00000020
 	scnUninit     = 0x00000080
@@ -39,24 +41,63 @@ var ErrUnsupported = errors.New("unsupported COFF feature")
 // ErrCorrupt marks input that is not well-formed COFF.
 var ErrCorrupt = errors.New("corrupt COFF object")
 
-// relocWidth is the number of bytes an i386 relocation overwrites, by type. Type 0 (absolute) overwrites nothing.
-var relocWidth = map[uint16]int{
-	0:  0, // IMAGE_REL_I386_ABSOLUTE
-	1:  2, // DIR16
-	2:  2, // REL16
-	6:  4, // DIR32
-	7:  4, // DIR32NB
-	9:  2, // SEG12
-	10: 2, // SECTION
-	11: 4, // SECREL
-	12: 4, // TOKEN
-	13: 1, // SECREL7
-	20: 4, // REL32
+// relocSpec describes how many bytes a relocation overwrites and whether the field is RIP/EIP-relative.
+// Width 0 marks a relocation (such as ABSOLUTE or AMD64 PAIR) that overwrites no bytes directly.
+type relocSpec struct {
+	width    int
+	relative bool
 }
 
-// Parse reads one COFF object. It never panics on malformed input: every fault is an error wrapping ErrCorrupt or
-// ErrUnsupported.
+// i386Relocs lists the i386 relocation types and widths.
+var i386Relocs = map[uint16]relocSpec{
+	0:  {0, false}, // IMAGE_REL_I386_ABSOLUTE
+	1:  {2, false}, // DIR16
+	2:  {2, true},  // REL16
+	6:  {4, false}, // DIR32
+	7:  {4, false}, // DIR32NB
+	9:  {2, false}, // SEG12
+	10: {2, false}, // SECTION
+	11: {4, false}, // SECREL
+	12: {4, false}, // TOKEN
+	13: {1, false}, // SECREL7
+	20: {4, true},  // REL32
+}
+
+// amd64Relocs lists the AMD64 relocation types and widths. REL32_1 through REL32_5 overwrite a 4-byte RIP-relative
+// displacement that is followed by 1 to 5 bytes of immediate operand; the immediate itself is not overwritten by the linker.
+var amd64Relocs = map[uint16]relocSpec{
+	0:  {0, false}, // IMAGE_REL_AMD64_ABSOLUTE
+	1:  {8, false}, // ADDR64
+	2:  {4, false}, // ADDR32
+	3:  {4, false}, // ADDR32NB
+	4:  {4, true},  // REL32
+	5:  {4, true},  // REL32_1 (1-byte immediate follows disp32)
+	6:  {4, true},  // REL32_2 (2-byte immediate follows disp32)
+	7:  {4, true},  // REL32_3 (3-byte immediate follows disp32)
+	8:  {4, true},  // REL32_4 (4-byte immediate follows disp32)
+	9:  {4, true},  // REL32_5 (5-byte immediate follows disp32)
+	10: {2, false}, // SECTION
+	11: {4, false}, // SECREL
+	12: {1, false}, // SECREL7
+	13: {4, false}, // TOKEN
+	14: {4, true},  // SREL32
+	15: {0, false}, // PAIR
+	16: {4, false}, // SSPAN32
+}
+
+// Parse reads one 32-bit x86 (i386) COFF object. It never panics on malformed input: every fault is an error wrapping
+// ErrCorrupt or ErrUnsupported.
 func Parse(data []byte) (*object.Object, error) {
+	return parse(data, machineI386, "i386 (0x14c)", i386Relocs)
+}
+
+// ParseAMD64 reads one 64-bit AMD64 (x86-64) COFF object. It never panics on malformed input: every fault is an error
+// wrapping ErrCorrupt or ErrUnsupported.
+func ParseAMD64(data []byte) (*object.Object, error) {
+	return parse(data, machineAMD64, "AMD64 (0x8664)", amd64Relocs)
+}
+
+func parse(data []byte, wantMachine uint16, wantName string, relocs map[uint16]relocSpec) (*object.Object, error) {
 	if len(data) < headerSize {
 		return nil, fmt.Errorf("%w: the file is %d bytes, shorter than the %d-byte header", ErrCorrupt, len(data), headerSize)
 	}
@@ -72,8 +113,8 @@ func Parse(data []byte) (*object.Object, error) {
 	}
 	le := binary.LittleEndian
 	machine := le.Uint16(data[0:])
-	if machine != machineI386 {
-		return nil, fmt.Errorf("%w: machine %#x is not i386 (0x14c)", ErrUnsupported, machine)
+	if machine != wantMachine {
+		return nil, fmt.Errorf("%w: machine %#x is not %s", ErrUnsupported, machine, wantName)
 	}
 	nSections16 := le.Uint16(data[2:])
 	nSections := int(nSections16)
@@ -134,20 +175,21 @@ func Parse(data []byte) (*object.Object, error) {
 			at32 := le.Uint32(rel[0:])
 			at := uint64(at32)
 			typ := le.Uint16(rel[8:])
-			w, ok := relocWidth[typ]
+			spec, ok := relocs[typ]
 			if !ok {
 				return nil, fmt.Errorf("%w: relocation type %d in section %q", ErrUnsupported, typ, name)
 			}
+			w := spec.width
 			if w == 0 {
 				continue
 			}
-			if int(at32)+w > len(seg.Data) {
+			if at > uint64(len(seg.Data)) || uint64(w) > uint64(len(seg.Data))-at {
 				return nil, fmt.Errorf("%w: relocation at %#x in section %q lies outside its data", ErrCorrupt, at, name)
 			}
 			for k := 0; k < w; k++ {
 				seg.Mask[at+uint64(k)] = true
 			}
-			fx := object.Fixup{Offset: at32, Width: w, Relative: typ == 2 || typ == 20}
+			fx := object.Fixup{Offset: at32, Width: w, Relative: spec.relative}
 			if sym := uint64(le.Uint32(rel[4:])); sym < nSyms {
 				if section, value, ok := ownLabel(data[symPtr+sym*symbolSize:], nSections); ok {
 					// A label of the object's own sections: a reference into that section at the label's offset, as OMF
